@@ -40,6 +40,7 @@ RADIO_TAKEN=0
 # stays only for a radio with no hci0.
 reload() {
     if /usr/sbin/hciconfig hci0 >/dev/null 2>&1; then
+        /usr/sbin/hciconfig hci0 up 2>/dev/null || true
         /usr/sbin/bccmd -t hci -d hci0 psload -r "$1" >/dev/null || return 1
         killall -9 hciattach 2>/dev/null
         sleep 1
