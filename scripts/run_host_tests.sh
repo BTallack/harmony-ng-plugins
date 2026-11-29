@@ -37,7 +37,7 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$R
 echo "[*] android-tv fake TV"
 E2E="$WORK/atv_e2e"
 rm -rf "$E2E" && mkdir -p "$E2E"
-gcc -Wall -Werror -DATV_RX_STALE_MS=2500 -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+gcc -Wall -Werror -DATV_RX_STALE_MS=2500 -DATV_ACTIVE_MS=6000 -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-tv/android_tv.c" "$LIB" -o "$E2E/android_tv"
 timeout 180 python3 "$ROOT/android-tv/test_fake_tv.py" "$E2E/android_tv" "$E2E" || {
     echo "--- plugin log ---"; cat "$E2E/plugin.log"; exit 1; }

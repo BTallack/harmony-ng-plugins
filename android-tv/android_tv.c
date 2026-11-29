@@ -28,6 +28,13 @@
 #ifndef ATV_RX_STALE_MS
 #define ATV_RX_STALE_MS       15000
 #endif
+/* A stale session is replaced in the idle loop, not at the next send (the TLS handshake took
+ * 1-2 s on a Hub, and the keys pressed meanwhile went out together): only while the TV is in
+ * use, a command sent within this time, so a TV that sleeps without pinging is not reconnected
+ * every 15 s all night. A Shield measured on a Hub pinged every 5-11 s, at times 24 s apart. */
+#ifndef ATV_ACTIVE_MS
+#define ATV_ACTIVE_MS         600000
+#endif
 /* After a failed connect, commands fail at once for this long instead of each waiting for
  * its own connect timeout */
 #define ATV_CONNECT_BACKOFF_MS 3000
@@ -1731,6 +1738,7 @@ int main(int argc, char **argv) {
 
     /* The key down on the TV (START_LONG sent, END_LONG not yet) */
     struct { int keycode; char host[64]; uint64_t last_ms; } held = { 0, "", 0 };
+    uint64_t last_cmd_ms = 0;  /* last key or command from the Hub (0: none yet) */
 
     char buf[4096];
     struct pollfd pfd[2];
@@ -1770,6 +1778,19 @@ int main(int argc, char **argv) {
                     break;
                 }
             } while (s_ctl.connected && (br_ssl_engine_current_state(&s_ctl.sc.eng) & BR_SSL_RECVAPP));
+        }
+
+        /* Stale session while the TV is in use and no key is down: replace it now, so the
+         * next key goes out at once. A failed connect leaves the session closed: the next
+         * command connects (as before), nothing retries here. */
+        if (s_ctl.connected && !held.keycode && last_cmd_ms &&
+            mono_ms() - last_cmd_ms < ATV_ACTIVE_MS && mono_ms() - s_ctl.last_rx_ms > ATV_RX_STALE_MS) {
+            char h[sizeof(s_ctl.host)];
+            snprintf(h, sizeof(h), "%s", s_ctl.host);
+            printf("[-] android-tv: nothing from %s for %u ms, reconnecting now\n",
+                   h, (unsigned)(mono_ms() - s_ctl.last_rx_ms));
+            ctl_disconnect();
+            ctl_connect(h);
         }
 
         /* 2. Handle incoming datagram from Hub daemon */
@@ -1820,6 +1841,7 @@ int main(int argc, char **argv) {
         }
 
         if (!host[0]) continue;
+        last_cmd_ms = mono_ms();
 
         /* Home Assistant direction prefix: SHORT:, START_LONG:, END_LONG: */
         int direction = DIR_SHORT;
