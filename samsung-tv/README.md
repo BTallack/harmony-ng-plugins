@@ -43,8 +43,10 @@ itself, and the plugin releases it when no repeat or release came for 600 ms.
 
 `HDMI 1`-`HDMI 4` go to the TV over the network, and some models take them. Others ignore them
 (seen on a 2019 QE65Q90R, where `HDMI` still steps to the next input). For such a TV, use the
-**Samsung TV** device template on HarmonyNG 4: it makes a combined device that sends the HDMI
-inputs as infrared from the Hub and everything else through this plugin.
+**Samsung Smart TV (Tizen)** device template (Harmony-NG 3.1.1 and later): it makes a combined
+device that sends the HDMI inputs as infrared from the Hub and everything else through this
+plugin. Up to 1.1.0 this plugin sent them as infrared itself (the HDMI via IR setting); a device
+that relied on it should be created again from the template.
 
 ## Wake-on-LAN
 
