@@ -13,7 +13,7 @@ TOKEN = '11223344'
 class TV:
     mode = 'prompt'      # prompt: wait for allow(); deny; auto: connect at once
     power = 'on'
-    model = '19_FAKE_QTV'   # the info page's "model": year prefix (2019)
+    model = '19_FAKE_QTV'   # the info page's "model" (a 2019 TV, as the QE65Q90R reports it)
     msgs = queue.Queue()
     pending = []
 
@@ -97,7 +97,11 @@ try:
     allow()
     st = p.status()
     check('pairing: done after Allow', st and st['ok'] and st['stage'] == 'done')
-    check('pairing a 2019 TV ticks HDMI via IR', st and st.get('config', {}).get('hdmi_via_ir') is True)
+    # HDMI inputs as infrared are a combined device's job (device template), not the plugin's:
+    # pairing a 2019 TV reports neither an hdmi_via_ir setting nor the model year
+    check('pairing reports no hdmi_via_ir and no model year',
+          st and 'config' not in st and 'hdmi_via_ir' not in json.dumps(st) and '2019' not in st.get('message', '')
+          and st.get('message') == 'Paired: the TV allowed the Hub')
     check('pairing: token saved', open(os.path.join(p.data, 'token-127.0.0.1')).read().strip() == TOKEN)
 
     check('no hub_name from the Hub (older firmware): registered as Harmony-NG Hub',
@@ -138,6 +142,9 @@ try:
     check('app:netflix -> ed.apps.launch 3201907018807 once',
           m and m['params']['event'] == 'ed.apps.launch' and m['params']['data']['appId'] == '3201907018807'
           and TV.next(0.5) is None)
+
+    p.send('HDMI 1', config=cfg)
+    check('HDMI 1 goes to the TV over the network -> Click KEY_HDMI1', key(TV.next()) == ('Click', 'KEY_HDMI1'))
 
     p.send('text:héllo', config=cfg)
     m = TV.next()
@@ -200,26 +207,27 @@ try:
     check('PowerOn on a TV off the network -> Wake-on-LAN',
           wait_for(lambda: p.logged('Wake-on-LAN sent to AA:BB:CC:00:11:22'), 6))
 
-    # an older TV keeps the HDMI keys over the network
+    # an older TV: the same answer (no setting, no model year)
     TV.model = '17_FAKE_UHD'
     p.clear_status()
     p.send('pair', 'start_pair', host='127.0.0.1', port=8002, timeout_s=20)
     time.sleep(0.5)
     allow()
     st = p.status()
-    check('pairing a 2017 TV leaves HDMI via IR off', st and st['ok'] and st.get('config', {}).get('hdmi_via_ir') is False)
+    check('pairing a 2017 TV reports no hdmi_via_ir and no model year',
+          st and st['ok'] and 'config' not in st and st.get('message') == 'Paired: the TV allowed the Hub')
     TV.model = '19_FAKE_QTV'
 
-    # the manifest: HDMI 1-4 carry the Samsung IR codes for the Hub, switched by hdmi_via_ir
+    # the manifest: no infrared in the plugin; HDMI 1-4 stay plain plugin commands
     man = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'manifest.json')))
     dd = man['device_definition']
-    field = next((f for f in dd['config_fields'] if f.get('key') == 'hdmi_via_ir'), None)
+    check('manifest: no hdmi_via_ir setting', all(f.get('key') != 'hdmi_via_ir' for f in dd['config_fields']))
+    check('manifest: no irKeyCode, irWhen or hdmi_via_ir anywhere',
+          not any(w in json.dumps(man) for w in ('irKeyCode', 'irWhen', 'hdmi_via_ir')))
     hdmi = {c['name']: c for c in dd['default_commands'] if c['name'].startswith('HDMI ')}
-    codes = {'HDMI 1': '0xE0E09768', 'HDMI 2': '0xE0E07D82', 'HDMI 3': '0xE0E043BC', 'HDMI 4': '0xE0E0A35C'}
-    check('manifest: HDMI via IR is a checkbox field', field is not None and field.get('type') == 'boolean')
-    check('manifest: HDMI 1-4 carry their IR code and irWhen hdmi_via_ir',
-          all(n in hdmi and hdmi[n].get('irWhen') == 'hdmi_via_ir' and code in hdmi[n].get('irKeyCode', '')
-              for n, code in codes.items()))
+    check('manifest: HDMI 1-4 are plain plugin commands',
+          all(hdmi.get('HDMI %d' % i) == {'name': 'HDMI %d' % i, 'keyCode': 'PLUGIN:samsung-tv:HDMI %d' % i}
+              for i in range(1, 5)))
 
     TV.mode = 'deny'
     os.unlink(os.path.join(p.data, 'token-127.0.0.1'))
