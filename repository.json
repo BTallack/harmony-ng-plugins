@@ -678,12 +678,12 @@
     {
       "id": "samsung-tv",
       "name": "Samsung Smart TV (Tizen)",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": "Harmony-NG Community",
       "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, power state, and Wake-on-LAN for PowerOn.",
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.1.0/samsung-tv-plugin.tar.gz",
-      "sha256": "711b269dae8a9fd93efc8661439a2ae1aa1cf73f5050e0182cf5c959567db1d8",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
+      "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
       "device_definition": {
         "device_type": "samsungtv",
         "display_name": "Samsung Smart TV",
@@ -705,12 +705,6 @@
             "label": "MAC Address (optional, for Wake-on-LAN)",
             "type": "string",
             "placeholder": "learned while the TV is on"
-          },
-          {
-            "key": "hdmi_via_ir",
-            "label": "HDMI via IR (2018 and later TVs ignore the HDMI keys over the network)",
-            "type": "boolean",
-            "default": false
           }
         ],
         "default_commands": [
@@ -880,27 +874,19 @@
           },
           {
             "name": "HDMI 1",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 1",
-            "irKeyCode": "G:GoVideoO1 32 Bit:()(0xE0E09768)():3",
-            "irWhen": "hdmi_via_ir"
+            "keyCode": "PLUGIN:samsung-tv:HDMI 1"
           },
           {
             "name": "HDMI 2",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 2",
-            "irKeyCode": "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3",
-            "irWhen": "hdmi_via_ir"
+            "keyCode": "PLUGIN:samsung-tv:HDMI 2"
           },
           {
             "name": "HDMI 3",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 3",
-            "irKeyCode": "G:GoVideoO1 32 Bit:()(0xE0E043BC)():3",
-            "irWhen": "hdmi_via_ir"
+            "keyCode": "PLUGIN:samsung-tv:HDMI 3"
           },
           {
             "name": "HDMI 4",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 4",
-            "irKeyCode": "G:GoVideoO1 32 Bit:()(0xE0E0A35C)():3",
-            "irWhen": "hdmi_via_ir"
+            "keyCode": "PLUGIN:samsung-tv:HDMI 4"
           },
           {
             "name": "Exit",
