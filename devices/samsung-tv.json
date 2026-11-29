@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "id": "samsung-tv",
+  "name": "Samsung Smart TV (Tizen)",
+  "manufacturer": "Samsung",
+  "model": "Tizen TVs, 2016 and later",
+  "category": "tv",
+  "icon": "tv",
+  "description": "Samsung Tizen TVs with the samsung-tv plugin over the network, and infrared for HDMI 1-4, which 2018 and later TVs ignore over the network.",
+  "transports": {
+    "ir": {
+      "label": "Infrared (HDMI inputs)",
+      "default": true
+    },
+    "plugin": {
+      "label": "samsung-tv plugin (network: keys, apps, power, Wake-on-LAN)",
+      "id": "samsung-tv",
+      "default": true,
+      "config": {
+        "host": "{{host}}",
+        "port": "{{port}}",
+        "mac": "{{mac}}"
+      },
+      "default_commands": true
+    }
+  },
+  "setup": {
+    "message": "Point the Hub's infrared at the TV: HDMI 1-4 go out as infrared, because 2018 and later TVs ignore those keys over the network. A TV that switches HDMI inputs over the network does not need infrared: untick it, and the plugin's own HDMI commands are used. Give the TV a fixed address or a host name. Then, with the TV on, press Pair with TV (in the device's settings or on the Plugins page) and choose Allow on the TV; without pairing the TV asks on the first command.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "TV IP address or host name",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.70"
+      },
+      {
+        "key": "port",
+        "label": "Port (8002; 8001 for 2016-2017 models)",
+        "type": "number",
+        "default": 8002
+      },
+      {
+        "key": "mac",
+        "label": "MAC address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the TV is on"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "name": "HDMI 1",
+      "transport": "ir",
+      "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E09768)():3"
+    },
+    {
+      "name": "HDMI 2",
+      "transport": "ir",
+      "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E07D82)():3"
+    },
+    {
+      "name": "HDMI 3",
+      "transport": "ir",
+      "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E043BC)():3"
+    },
+    {
+      "name": "HDMI 4",
+      "transport": "ir",
+      "keyCode": "G:GoVideoO1 32 Bit:()(0xE0E0A35C)():3"
+    }
+  ]
+}

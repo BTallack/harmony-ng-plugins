@@ -58,7 +58,11 @@ refused by the Hub, or when the index is out of date.
   - http: `httpMethod`, `httpPath`, `httpBody` (at most 2048 bytes), `httpContentType`, and
     `httpHeaders` of its own (at most 8 together with the connection's);
   - tcp: `tcpPayload`, and `tcpFormat` `text` (escapes `\r \n \t \xHH`) or `hex`;
-  - plugin: `keyCode` `PLUGIN:<id>:<command>`.
+  - plugin: `keyCode` `PLUGIN:<id>:<command>`;
+  - ir: `keyCode`, a Harmony code `G:<protocol>:(...)(<hex>)():<repeats>` with a protocol the
+    Hub encodes (harmony-ng `payload/source/ir_encoder.c`), raw timings or Pronto hex.
 
   IR, BT and MQTT commands are usually added afterwards in the studio: learned, chosen from the
-  key presets, or named for MQTT.
+  key presets, or named for MQTT. A template ships IR codes only when they are known to work on
+  the model (`samsung-tv.json`: the discrete HDMI codes, which win over the plugin's commands of
+  the same name because `ir` comes first).

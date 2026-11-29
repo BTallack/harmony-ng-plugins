@@ -42,6 +42,20 @@
       "file": "devices/onkyo-eiscp.json"
     },
     {
+      "id": "samsung-tv",
+      "name": "Samsung Smart TV (Tizen)",
+      "manufacturer": "Samsung",
+      "model": "Tizen TVs, 2016 and later",
+      "category": "tv",
+      "description": "Samsung Tizen TVs with the samsung-tv plugin over the network, and infrared for HDMI 1-4, which 2018 and later TVs ignore over the network.",
+      "transports": [
+        "ir",
+        "plugin"
+      ],
+      "file": "devices/samsung-tv.json",
+      "plugin": "samsung-tv"
+    },
+    {
       "id": "sonos",
       "name": "Sonos speaker",
       "manufacturer": "Sonos",
