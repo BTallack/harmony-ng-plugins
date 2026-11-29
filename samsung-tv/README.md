@@ -39,15 +39,14 @@ External Device Manager); remove the Hub there to pair again.
 A held remote button holds the key on the TV (`Press`, then `Release`): the TV repeats it
 itself, and the plugin releases it when no repeat or release came for 600 ms.
 
-## HDMI inputs on 2018 and later TVs
+## HDMI inputs
 
-Samsung TVs from 2018 on ignore the HDMI 1-4 keys over the network (seen on a 2019 QE65Q90R; the
-other keys work, `HDMI` steps to the next input). For these the Hub sends HDMI 1-4 as infrared,
-Samsung's discrete codes, from its own IR blaster: tick **HDMI via IR** on the device. **Pair
-with TV** ticks it by itself for a TV whose info page reports a 2018 or later model, and leaves
-it off for older ones; save the device afterwards. Needs Hub firmware that sends a plugin
-device's IR alternatives (`irKeyCode`, `irWhen`); older firmware sends HDMI over the network as
-before. The Hub's IR blaster must reach the TV.
+`HDMI 1`-`HDMI 4` go to the TV over the network, and some models take them. Others ignore them
+(seen on a 2019 QE65Q90R, where `HDMI` still steps to the next input). For such a TV, use the
+**Samsung Smart TV (Tizen)** device template (Harmony-NG 3.1.1 and later): it makes a combined
+device that sends the HDMI inputs as infrared from the Hub and everything else through this
+plugin. Up to 1.1.0 this plugin sent them as infrared itself (the HDMI via IR setting); a device
+that relied on it should be created again from the template.
 
 ## Wake-on-LAN
 
