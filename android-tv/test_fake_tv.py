@@ -2,7 +2,7 @@
 """End-to-end check of the android-tv plugin against a fake TV (TLS on 127.0.0.1:6466).
 
 Build the plugin for the host with a short liveness timeout and a scratch data dir, then run:
-  gcc -DATV_RX_STALE_MS=2500 -DATV_DATA_DIR='"<dir>"' -I<bearssl>/inc android_tv.c <host libbearssl.a> -o <bin>
+  gcc -DATV_RX_STALE_MS=2500 -DATV_ACTIVE_MS=6000 -DATV_DATA_DIR='"<dir>"' -I<bearssl>/inc android_tv.c <host libbearssl.a> -o <bin>
   python3 test_fake_tv.py <bin> <dir>
 Needs openssl on PATH (makes the fake TV's certificate).
 """
@@ -212,9 +212,26 @@ try:
     check('RemoteError -> new session, next command delivered', key(m) == (19, 3) and m[0] == sessions + 1)
     tv.error_on_key = None
 
-    tv.silent = True                         # TV stops pinging: the session is stale after 2.5 s
-    time.sleep(3.2)
+    # TV stops pinging: the session is stale after 2.5 s. A command was sent just now (the TV is
+    # in use), so the plugin replaces the session by itself, and the next key goes out at once.
     sessions = tv.sessions
+    tv.silent = True
+    time.sleep(3.2)
+    check('stale session while in use -> new session without a command', tv.sessions == sessions + 1)
+    t0 = time.time()
+    send('Left')
+    m = tv.next()
+    check('next key goes out on that session at once',
+          key(m) == (21, 3) and m[0] == sessions + 1 and time.time() - t0 < 0.5)
+    log.flush()
+    check('idle reconnect logged', 'reconnecting now' in open(os.path.join(WORK, 'plugin.log')).read())
+
+    # No command for longer than ATV_ACTIVE_MS (6 s in the test build): a silent session is left
+    # alone (a sleeping TV is not reconnected all night), and the next send reconnects first.
+    time.sleep(6.5)
+    sessions = tv.sessions
+    time.sleep(3.2)
+    check('stale session while idle -> left alone', tv.sessions == sessions)
     send('Left')
     m = tv.next()
     check('stale session -> reconnect before the send, command delivered', key(m) == (21, 3) and m[0] == sessions + 1)
