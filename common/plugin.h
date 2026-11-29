@@ -2,7 +2,7 @@
  * Header only: #include "plugin.h" (build_plugins.sh passes -I common). Every function is static,
  * so a plugin carries only what it calls (-ffunction-sections -Wl,--gc-sections).
  *
- * The plugins run on the Linux 6.18 Hub system (HarmonyNG 4, shared uClibc-ng): <ctype.h>,
+ * The plugins run on the Linux 6.18 Hub system (Harmony-NG 4, shared uClibc-ng): <ctype.h>,
  * threads and blocking waits work. One poll() loop per plugin is still the smallest design. */
 #ifndef HNG_PLUGIN_H
 #define HNG_PLUGIN_H

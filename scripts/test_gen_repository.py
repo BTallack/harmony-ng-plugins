@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """gen_repository.py keeps the release every Hub runs at the top level and the releases that need
-a newer HarmonyNG in "next": run from run_host_tests.sh."""
+a newer Harmony-NG in "next": run from run_host_tests.sh."""
 import os
 import sys
 

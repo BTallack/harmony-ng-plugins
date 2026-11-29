@@ -9,7 +9,7 @@ Native C daemon that wakes a Nintendo Switch 2 from sleep over Bluetooth LE, the
 - **No pairing or keys**: The console checks only that the advertisement comes from a controller it is bonded with.
 
 ## Prerequisites
-- A HarmonyNG core with the plugin Bluetooth helpers `adv ... addr=` and `adv_listen`, and pairing without a host (`"type": "listen"`). On an older core, Wake and Find do nothing; the log names the missing command.
+- A Harmony-NG core with the plugin Bluetooth helpers `adv ... addr=` and `adv_listen`, and pairing without a host (`"type": "listen"`). On an older core, Wake and Find do nothing; the log names the missing command.
 - A Joy-Con 2 or Pro Controller 2 already paired with the Switch 2. The Hub sends the wake as that controller.
 - The Switch 2 in sleep mode (not fully powered off).
 

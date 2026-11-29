@@ -8,7 +8,7 @@ or the assets downloaded from the published releases (release workflow). Each en
 SHA-256 of its archive; the Hub refuses a marketplace download whose SHA-256 differs.
 Release tags are <id>-v<version>.
 
-The top level of an entry is the release every Hub can run: Hubs on HarmonyNG 3.0.0 and older
+The top level of an entry is the release every Hub can run: Hubs on Harmony-NG 3.0.0 and older
 read nothing else. When a release raises min_harmony_version, the top level keeps the previous
 release (the last one without that minimum) and the new one goes into "next", a list of release
 blocks (version, download_url, sha256, min_harmony_version). A Hub that knows "next" takes the
@@ -35,7 +35,7 @@ def release_of(entry):
 
 def place_release(entry, prev):
     """entry (the new release at the top level) with the release every Hub runs at the top level
-    and the releases that need a newer HarmonyNG in "next", from the previous entry of the id"""
+    and the releases that need a newer Harmony-NG in "next", from the previous entry of the id"""
     new_min = version_tuple(entry.get('min_harmony_version'))
     if not prev or not new_min:
         return entry
