@@ -1,0 +1,38 @@
+name: Purge CDN cache of the device templates
+
+# The Hub's web UI reads devices/index.json and the templates through jsDelivr
+# (cdn.jsdelivr.net/gh/iranl/harmony-ng-plugins@main/), which keeps a branch's files for up
+# to 12 hours. After a push to main that changes devices/, ask jsDelivr to drop its copies, so
+# a merged template shows up within a minute.
+on:
+  push:
+    branches: [main]
+    paths: ['devices/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  purge:
+    name: Purge jsDelivr
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Purge devices/ on jsDelivr
+        run: |
+          # every template and the index; a deleted template is gone from the index, which is
+          # what the UI lists, so purging the files that exist is enough
+          fail=0
+          for f in devices/*.json; do
+            url="https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/$f"
+            if out=$(curl -fsS --retry 3 --retry-delay 5 --max-time 30 "$url"); then
+              echo "purged $f: $(printf '%s' "$out" | tr -d ' \n' | head -c 160)"
+            else
+              echo "::warning::jsDelivr purge failed for $f"
+              fail=1
+            fi
+          done
+          # a failed purge only delays the new templates (the cache ends by itself): not an error
+          [ "$fail" = 0 ] || echo "::warning::some purges failed: those files update within 12 hours"
