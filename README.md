@@ -2,7 +2,7 @@
 
 Official plugins repository for [**Harmony-NG**](https://github.com/iranl/harmony-ng).
 
-This repository contains official reference plugins, packaging tools, and the master `repository.json` catalog served to the Harmony Hub Marketplace.
+This repository contains official reference plugins, curated device templates, packaging tools, and the master `repository.json` catalog served to the Harmony Hub Marketplace.
 
 ---
 
@@ -21,11 +21,30 @@ This repository contains official reference plugins, packaging tools, and the ma
 
 ---
 
+## Curated Device Templates
+
+Ready-made combined device configurations for Harmony-NG ([`devices/index.json`](devices/index.json)). In the Hub Web UI, navigate to **Create New Appliance / Device > From template** to configure network control, plugins, and fallback transports without manual command entry.
+
+| Template | ID | Description | Transports | Category |
+| :--- | :--- | :--- | :--- | :--- |
+| **Denon / Marantz AV receiver** | `denon-avr` | Network control of Denon and Marantz AV receivers over Telnet (port 23) or HTTP (port 8080). | TCP, HTTP, IR | `receiver` |
+| **Kodi Media Center** | `kodi` | Kodi media centers over JSON-RPC (HTTP, port 8080 by default) or Bluetooth. | HTTP, BT | `media` |
+| **Onkyo / Pioneer / Integra AV receiver** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later), and Integra network receivers over eISCP (TCP port 60128). | TCP, IR | `receiver` |
+| **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung Tizen TVs with the `samsung-tv` plugin over the network, with IR fallback for HDMI 1-4 inputs. | IR, Plugin | `tv` |
+| **Sonos Speaker** | `sonos` | Sonos speakers over local UPnP control (HTTP, port 1400). | HTTP | `speaker` |
+| **Sony Bravia TV** | `sony-bravia-ircc` | Sony Bravia TVs over IP control (IRCC remote codes and power with PSK), or with the `sony-bravia` plugin. | Plugin, HTTP, IR | `tv` |
+| **Yamaha MusicCast** | `yamaha-musiccast` | Yamaha MusicCast receivers, soundbars, and speakers over the Extended Control HTTP API. | HTTP, IR | `receiver` |
+
+See [`devices/README.md`](devices/README.md) for template schema specifications, field placeholders, and validation tools.
+
+---
+
 ## Repository Structure
 
 ```text
 .
 ├── repository.json              # Marketplace catalog (written by the release workflow)
+├── devices/                     # Curated device templates (devices/*.json) and index.json
 ├── roku-ecp/                    # Roku Wi-Fi ECP plugin source & manifest
 ├── ps5-wake/                    # PS5 Bluetooth Wake plugin source & manifest
 ├── switch2-wake/                # Switch 2 Bluetooth LE Wake plugin source, manifest & self-check
@@ -37,6 +56,7 @@ This repository contains official reference plugins, packaging tools, and the ma
 ├── build_plugins.sh             # Builds every plugin for the Hub and packages dist/*.tar.gz
 ├── scripts/
 │   ├── gen_repository.py        # repository.json from the manifests + archive SHA-256s
+│   ├── device_templates.py      # Checks templates and builds devices/index.json
 │   ├── bearssl_exports.txt      # Names the Hub's libbearssl.so.0 exports (copy of the firmware's)
 │   ├── fake_ws.py               # Fake WebSocket/TLS device and plugin helpers for the tests
 │   └── run_host_tests.sh        # Host tests (every plugin against a fake device)
