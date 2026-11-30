@@ -94,7 +94,7 @@ Start from [`template/`](template/README.md): a working plugin on the shared hea
 `common/`, with its test. See the full [**Harmony-NG Plugin Architecture & Developer Guide**](https://github.com/iranl/harmony-ng/blob/main/docs/PLUGINS.md).
 
 ### 1. Requirements
-- Atheros AR9344 MIPS 24Kc (big-endian) compatibility.
+- Atheros AR9330 MIPS 24Kc (big-endian) compatibility.
 - Light footprint (< 500 KB unpacked).
 - Zero flash wear (sockets and runtime files must use `/tmp/plugins/`).
 - The manifest `entrypoint` is the binary itself. The Hub starts it, keeps it in the foreground and stops it (SIGTERM, then SIGKILL after 1 s): never daemonize, write no pid file. The socket path is `argv[1]` and `HARMONY_SOCKET`.
