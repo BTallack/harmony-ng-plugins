@@ -350,7 +350,10 @@ try:
     check('safety release during the connect backoff is sent once the TV answers',
           key(m) == (22, 2) and m[0] > press_session)
     log.flush()
-    check('safety release result logged', 'released it:' in open(os.path.join(WORK, 'plugin.log')).read())
+    # its own line with the outcome (the VolumeUp check above already logged one for key 24)
+    check('safety release result logged',
+          re.search(r'key 22 had no repeat or release for 600 ms, released it: key-up (sent|owed)',
+                    open(os.path.join(WORK, 'plugin.log')).read()) is not None)
     time.sleep(0.5)
 
     # the plugin socket never blocks the sender: a burst while the plugin is busy is absorbed
