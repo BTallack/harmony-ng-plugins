@@ -717,6 +717,195 @@
       }
     },
     {
+      "id": "ps5-remote",
+      "name": "PlayStation 5 Remote Play",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
+      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.0/ps5-remote-plugin.tar.gz",
+      "sha256": "60ef082c6016437802082cf49053e3572bfd4641528f189ecf9e346a7c5e69e8",
+      "device_definition": {
+        "device_type": "ps5",
+        "display_name": "PlayStation 5 (Remote Play)",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "PS5 IP Address / Hostname",
+            "type": "string",
+            "placeholder": "192.168.1.80"
+          },
+          {
+            "key": "account_id",
+            "label": "PSN Account ID (base64, 0x-hex, or decimal)",
+            "type": "string",
+            "placeholder": "base64 (12 chars) or 0x..."
+          },
+          {
+            "key": "login_pin",
+            "label": "PS5 Console Login Passcode (optional, 4 digits)",
+            "type": "password",
+            "placeholder": "4-digit user login PIN"
+          },
+          {
+            "key": "regist_key",
+            "label": "Registration Key (auto-filled by pairing, or manual)",
+            "type": "string",
+            "placeholder": "auto-filled or manual"
+          },
+          {
+            "key": "morning",
+            "label": "RP-Key / morning (32 hex, auto-filled by pairing, or manual)",
+            "type": "password",
+            "placeholder": "32 lowercase hex chars"
+          },
+          {
+            "key": "idle_timeout_s",
+            "label": "Idle Session Timeout (seconds, 0 = stay connected)",
+            "type": "number",
+            "default": 30
+          },
+          {
+            "key": "probe_port",
+            "label": "Liberation Port Check (TCP port, 0 = always run macro)",
+            "type": "number",
+            "default": 9021
+          },
+          {
+            "key": "liberation_macro",
+            "label": "Liberation Navigation Macro",
+            "type": "string",
+            "default": "home,up,right*3,cross:500,up*2,cross:500,right,cross*3:2000"
+          },
+          {
+            "key": "settle_wait_s",
+            "label": "Wait After PowerOn Before Liberating (seconds)",
+            "type": "number",
+            "default": 20
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:ps5-remote:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:ps5-remote:PowerOff"
+          },
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:ps5-remote:PowerToggle"
+          },
+          {
+            "name": "Liberate",
+            "keyCode": "PLUGIN:ps5-remote:Liberate"
+          },
+          {
+            "name": "PowerOnAndLiberate",
+            "keyCode": "PLUGIN:ps5-remote:PowerOnAndLiberate"
+          },
+          {
+            "name": "Connect",
+            "keyCode": "PLUGIN:ps5-remote:Connect"
+          },
+          {
+            "name": "Disconnect",
+            "keyCode": "PLUGIN:ps5-remote:Disconnect"
+          },
+          {
+            "name": "Home",
+            "keyCode": "PLUGIN:ps5-remote:GoHome"
+          },
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:ps5-remote:Up"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:ps5-remote:Down"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:ps5-remote:Left"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:ps5-remote:Right"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:ps5-remote:Cross"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:ps5-remote:Circle"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:ps5-remote:Options"
+          },
+          {
+            "name": "Cross",
+            "keyCode": "PLUGIN:ps5-remote:Cross"
+          },
+          {
+            "name": "Circle",
+            "keyCode": "PLUGIN:ps5-remote:Circle"
+          },
+          {
+            "name": "Square",
+            "keyCode": "PLUGIN:ps5-remote:Square"
+          },
+          {
+            "name": "Triangle",
+            "keyCode": "PLUGIN:ps5-remote:Triangle"
+          },
+          {
+            "name": "L1",
+            "keyCode": "PLUGIN:ps5-remote:L1"
+          },
+          {
+            "name": "R1",
+            "keyCode": "PLUGIN:ps5-remote:R1"
+          },
+          {
+            "name": "L2",
+            "keyCode": "PLUGIN:ps5-remote:L2"
+          },
+          {
+            "name": "R2",
+            "keyCode": "PLUGIN:ps5-remote:R2"
+          },
+          {
+            "name": "L3",
+            "keyCode": "PLUGIN:ps5-remote:L3"
+          },
+          {
+            "name": "R3",
+            "keyCode": "PLUGIN:ps5-remote:R3"
+          },
+          {
+            "name": "Options",
+            "keyCode": "PLUGIN:ps5-remote:Options"
+          },
+          {
+            "name": "Share",
+            "keyCode": "PLUGIN:ps5-remote:Share"
+          },
+          {
+            "name": "Touchpad",
+            "keyCode": "PLUGIN:ps5-remote:Touchpad"
+          },
+          {
+            "name": "PS",
+            "keyCode": "PLUGIN:ps5-remote:PS"
+          }
+        ]
+      }
+    },
+    {
       "id": "ps5-wake",
       "name": "PlayStation 5 BT Wake",
       "version": "1.2.0",
