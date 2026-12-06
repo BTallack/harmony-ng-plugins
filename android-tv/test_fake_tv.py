@@ -285,14 +285,17 @@ try:
     check('held key on a silent TV: the release reaches the TV', msgs and key(msgs[-1]) == (22, 2))
 
     # A ping that comes in the same TLS record as the TV's last handshake message (BearSSL holds
-    # it decrypted, poll() does not see it) is answered without other traffic from the TV
+    # it decrypted, poll() does not see it) is answered at once, with no other traffic: the TV
+    # ends the session, the plugin opens a new one by itself (the TV is in use) and no command is
+    # sent before the answer is checked (a command would read the ping on its own way out)
     tv.ping_in_handshake = True
     tv.drain()
+    sessions = tv.sessions
     tv.kill()
-    time.sleep(0.5)
-    send('Home')
-    m = tv.next(1.5, want=9)
-    check('ping in the handshake record is answered at once', m is not None)
+    m = tv.next(2.0, want=9)
+    check('ping in the handshake record is answered at once, with no command sent',
+          m is not None and m[0] == sessions + 1)
+    send('Home')                              # a command again: the next check needs the TV in use
     tv.next(1.0, want=10)                     # the Home key, so it is not taken for a later one
     tv.ping_in_handshake = False
     tv.silent = False
