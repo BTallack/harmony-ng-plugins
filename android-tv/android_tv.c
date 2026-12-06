@@ -1326,16 +1326,21 @@ static int send_key_up(const char *host, int keycode) {
 
 static int send_google_tv_key(const char *host, int keycode, int direction) {
     if (direction == DIR_END_LONG) return send_key_up(host, keycode) < 0 ? -1 : 0;
-    /* Another key still down on the TV goes up first: the TV tracks one key down at a time here */
-    if (direction == DIR_START_LONG && s_down.keycode && s_down.keycode != keycode) {
-        send_key_up(s_down.host, s_down.keycode);
-    }
+    /* Another key still down (on this TV or another one) goes up first: the plugin tracks one key
+     * down at a time */
+    int other = s_down.keycode && (s_down.keycode != keycode || strcmp(s_down.host, host) != 0);
+    if (direction == DIR_START_LONG && other) send_key_up(s_down.host, s_down.keycode);
     unsigned char buf[128];
     size_t len = build_remote_key_inject(buf, sizeof(buf), keycode, direction);
     if (len == 0) return -1;
     if (transmit_payload(host, buf, len) != 0) return -1;
     if (s_debug) printf("[d] android-tv: +%u ms: key %d dir %d written\n", ctl_age_ms(), keycode, direction);
     if (direction == DIR_START_LONG) {
+        /* Only when that key-up is still owed to another TV (off the network): one slot */
+        if (s_down.keycode && (s_down.keycode != keycode || strcmp(s_down.host, host) != 0)) {
+            printf("[-] android-tv: key %d release for %s dropped: key %d went down on %s (one key down "
+                   "is tracked)\n", s_down.keycode, s_down.host, keycode, host);
+        }
         s_down.keycode = keycode;
         snprintf(s_down.host, sizeof(s_down.host), "%s", host);
         s_down.owed_ms = 0;

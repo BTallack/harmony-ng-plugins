@@ -172,9 +172,9 @@ def mono_ms():
     return int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000)
 
 
-def send(cmd, action='tap', ts=None):
+def send(cmd, action='tap', ts=None, host='127.0.0.1'):
     msg = {'plugin_id': 'android-tv', 'command': cmd, 'action': action,
-           'ts': mono_ms() if ts is None else ts, 'config': {'host': '127.0.0.1'}}
+           'ts': mono_ms() if ts is None else ts, 'config': {'host': host}}
     s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     s.sendto(json.dumps(msg).encode(), SOCK)
     s.close()
@@ -412,6 +412,30 @@ try:
     tv.refusing = False
     m = tv.next(6.0)
     check('owed key-up: sent once the TV answers', key(m) == (22, 2))
+    time.sleep(0.5)
+
+    # Two TVs ("localhost" is another host for the plugin, the same fake TV here): one key down is
+    # tracked, so a key going down on the other TV while a key-up is owed to this one drops that
+    # key-up, and the log says so
+    tv.drain()
+    send('Right', 'press')
+    tv.next()
+    tv.refusing = True
+    time.sleep(0.1)
+    tv.kill()
+    time.sleep(0.3)
+    send('Right', 'release')                  # refused: owed to 127.0.0.1
+    time.sleep(0.1)
+    tv.refusing = False
+    time.sleep(0.15)
+    send('Up', 'press', host='localhost')
+    m = tv.next()
+    send('Up', 'release', host='localhost')
+    tv.next()
+    log.flush()
+    check('two TVs: the press on the other TV goes out', key(m) == (19, 1))
+    check('two TVs: the dropped key-up of the first TV is logged',
+          'key 22 release for 127.0.0.1 dropped' in open(os.path.join(WORK, 'plugin.log')).read())
     time.sleep(0.5)
 
     # The plugin's own release (no release from the Hub within 600 ms) during the backoff of a
