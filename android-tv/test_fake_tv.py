@@ -6,7 +6,7 @@ Build the plugin for the host with a scratch data dir, then run:
   python3 test_fake_tv.py <bin> <dir>
 Needs openssl on PATH (makes the fake TV's certificate).
 """
-import os, re, socket, ssl, subprocess, sys, threading, time, json, queue
+import os, re, socket, ssl, struct, subprocess, sys, threading, time, json, queue
 
 BIN, WORK = sys.argv[1], sys.argv[2]
 os.makedirs(WORK, exist_ok=True)
@@ -51,8 +51,9 @@ BIG = framed(b'\xa2\x02\x83\x10' + b'y' * 2051)                             # la
 class FakeTV:
     """Accepts sessions, answers the handshake, records every message the plugin sends."""
 
-    def __init__(self, addr='127.0.0.1'):
+    def __init__(self, addr='127.0.0.1', rcvbuf=0):
         self.addr = addr
+        self.rcvbuf = rcvbuf            # small receive buffer: a TV that stops reading fills it soon
         self.msgs = queue.Queue()       # (session number, top field, payload)
         self.sessions = 0
         self.ended = 0                  # number of the last session the plugin closed
@@ -62,6 +63,8 @@ class FakeTV:
         self.refusing = False           # TV off the network: connections refused
         self.ping_in_handshake = False  # a ping in the same TLS record as the TV's set_active
         self.tls_close = False          # end each session with a TLS close_notify after the handshake
+        self.stall = False              # stop reading the session (its receive window fills)
+        self.reset = False              # with stall: then end it with a TCP reset
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.load_cert_chain(CERT, KEY)
         self.srv = None
@@ -73,6 +76,8 @@ class FakeTV:
     def listen(self):
         srv = socket.socket()
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if self.rcvbuf:
+            srv.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, self.rcvbuf)
         srv.bind((self.addr, 6466))
         srv.listen(4)
         srv.settimeout(0.1)
@@ -127,6 +132,12 @@ class FakeTV:
                 raise EOFError
             self.conn = conn
             while True:
+                while self.stall:
+                    if self.reset:
+                        conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                        conn.close()
+                        raise EOFError
+                    time.sleep(0.02)
                 body = f.read(read_varint(f))
                 field = body[0] >> 3 if body[0] < 0x80 else ((body[0] & 0x7F) | (body[1] << 7)) >> 3
                 self.msgs.put((n, field, body))
@@ -471,6 +482,38 @@ try:
             check('two TVs: the dropped key-up of the first TV is logged', dropped)
         tv.refusing = False
         time.sleep(0.5)
+
+    # A key-up the TV's TCP never acknowledged: the TV stops reading (its receive window fills,
+    # what the plugin writes stays in its socket), then resets the session. The plugin sends the
+    # key-up again, first on the next session. (A TV that leaves the network has the same effect
+    # through the TCP timeout; loopback cannot drop packets.)
+    tv3 = FakeTV('127.0.0.3', rcvbuf=2048)
+    tv3.silent = True
+    send('Home', host='127.0.0.3')
+    m = tv3.next()
+    s3 = m[0] if m else -1
+    tv3.stall = True
+    for _ in range(200):                      # fills the TV's window
+        send('Home', host='127.0.0.3')
+    send('Right', 'press', host='127.0.0.3')
+    send('Right', 'release', host='127.0.0.3')
+    time.sleep(0.3)
+    tv3.reset = True
+    for _ in range(100):
+        if tv3.ended == s3:
+            break
+        time.sleep(0.02)
+    tv3.stall = tv3.reset = False
+    m = tv3.next(3.0)
+    while m is not None and m[0] == s3:       # what the TV read before it stopped
+        m = tv3.next(3.0)
+    check('key-up never acknowledged by the TV: sent first on the next session',
+          key(m) == (22, 2) and m[0] == s3 + 1)
+    log.flush()
+    check('key-up never acknowledged by the TV: logged',
+          'key 22 release not acknowledged by the TV before the session ended, sending it again'
+          in open(os.path.join(WORK, 'plugin.log')).read())
+    time.sleep(0.5)
 
     # The plugin's own release (no release from the Hub within 600 ms) during the backoff of a
     # failed connect is not dropped either
