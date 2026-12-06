@@ -386,9 +386,9 @@ try:
     check('key-up right after a failed connect does not wait for the backoff',
           key(m) == (22, 2) and m[0] > press_session and time.time() - t0 < 0.5)
 
-    # A key-up already owed waits for its retry schedule: a key held meanwhile does not start a
-    # connect for it on every press and repeat (against a TV off the network each one blocked the
-    # plugin for the 1.5 s connect timeout and logged it again)
+    # A key-up already owed waits for its retry schedule: a key held meanwhile gives it one try on
+    # its press, not one on every repeat (against a TV off the network each try blocks the plugin
+    # for the 1.5 s connect timeout)
     time.sleep(1.0)
     tv.drain()
     send('Right', 'press')
@@ -400,19 +400,42 @@ try:
     send('Right', 'release')                  # refused: the key-up is owed
     time.sleep(0.3)
     log.flush()
-    before = open(os.path.join(WORK, 'plugin.log')).read().count('release not sent')
+    before = open(os.path.join(WORK, 'plugin.log')).read().count('cannot reach')
     send('Left', 'press')
     for _ in range(6):
         time.sleep(0.3)
         send('Left', 'repeat')
-    send('Left', 'release')
-    time.sleep(0.3)
+    time.sleep(0.2)
     log.flush()
-    after = open(os.path.join(WORK, 'plugin.log')).read().count('release not sent')
-    check('owed key-up: another key held meanwhile does not try it on every repeat', after == before)
+    after = open(os.path.join(WORK, 'plugin.log')).read().count('cannot reach')
+    send('Left', 'release')                   # (the retry schedule may try it again from here)
+    check('owed key-up: another key held meanwhile tries it on its press only, not on every repeat',
+          after - before == 1)
     tv.refusing = False
     m = tv.next(6.0)
     check('owed key-up: sent once the TV answers', key(m) == (22, 2))
+    time.sleep(0.5)
+
+    # The TV answers again before the next scheduled try: a new press goes out at once, after
+    # the owed key-up (it does not wait for the schedule or the connect backoff)
+    tv.drain()
+    send('Right', 'press')
+    tv.next()
+    tv.refusing = True
+    time.sleep(0.1)
+    tv.kill()
+    time.sleep(0.3)
+    send('Right', 'release')                  # refused: owed, next try in 1 s
+    tv.refusing = False
+    time.sleep(0.2)
+    t0 = time.time()
+    send('Left', 'press')
+    m1 = tv.next(2.0)
+    m2 = tv.next(2.0)
+    send('Left', 'release')
+    tv.next()
+    check('owed key-up: a new press sends it at once when the TV answers again, then the press',
+          key(m1) == (22, 2) and key(m2) == (21, 1) and time.time() - t0 < 0.5)
     time.sleep(0.5)
 
     # Two TVs (a second fake TV on 127.0.0.2): one key down is tracked for both. A key going down

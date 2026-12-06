@@ -1351,7 +1351,7 @@ static int transmit_payload(const char *host, const unsigned char *payload, size
  * ATV_UP_RETRY_MS), and any session opened meanwhile writes it first. A key-up already owed is
  * left to that schedule: a connect for it on every press or repeat of another key blocked the
  * plugin for the connect timeout each time (TV off the network). try_owed: try it now anyway
- * (a key going down on another TV, which would drop it).
+ * (a new press, or a key going down on another TV, which would drop it).
  * Returns 0 when written, 1 when the key is not down on the TV (its press never went out, or its
  * up already did: nothing to send), -1 when it is still owed. */
 static int send_key_up_ex(const char *host, int keycode, int try_owed) {
@@ -1387,12 +1387,17 @@ static int send_key_up(const char *host, int keycode) {
     return send_key_up_ex(host, keycode, 0);
 }
 
-static int send_google_tv_key(const char *host, int keycode, int direction) {
+/* new_press: the Hub's press of a key (not a repeat). It gives a key-up owed to the TV one try
+ * first (the TV may answer again), as a key on another TV does; a repeat does not (each try waits
+ * for the connect timeout when the TV is off the network). */
+static int send_google_tv_key(const char *host, int keycode, int direction, int new_press) {
     if (direction == DIR_END_LONG) return send_key_up(host, keycode) < 0 ? -1 : 0;
     /* Another key still down (on this TV or another one) goes up first: the plugin tracks one key
      * down at a time */
     int other = s_down.keycode && (s_down.keycode != keycode || strcmp(s_down.host, host) != 0);
-    if (direction == DIR_START_LONG && other) send_key_up_ex(s_down.host, s_down.keycode, strcmp(s_down.host, host) != 0);
+    if (direction == DIR_START_LONG && other) {
+        send_key_up_ex(s_down.host, s_down.keycode, new_press || strcmp(s_down.host, host) != 0);
+    }
     unsigned char buf[128];
     size_t len = build_remote_key_inject(buf, sizeof(buf), keycode, direction);
     if (len == 0) return -1;
@@ -1482,7 +1487,7 @@ static int send_channel_digits(const char *host, const char *digits) {
         char d = digits[i];
         if (d >= '0' && d <= '9') {
             int kcode = KEYCODE_0 + (d - '0');
-            send_google_tv_key(host, kcode, DIR_SHORT);
+            send_google_tv_key(host, kcode, DIR_SHORT, 0);
             usleep(100000);
         }
     }
@@ -2182,7 +2187,7 @@ int main(int argc, char **argv) {
             char mac[32] = {0};
             extract_json_str(buf, "mac", mac, sizeof(mac));
             if (strcasecmp(cmd, "PowerOn") == 0 && ctl_connect(host, 0) == 0) {
-                if (send_google_tv_key(host, KEYCODE_WAKEUP, DIR_SHORT) != 0) printf("[-] android-tv: wake key not sent\n");
+                if (send_google_tv_key(host, KEYCODE_WAKEUP, DIR_SHORT, 0) != 0) printf("[-] android-tv: wake key not sent\n");
             } else if (wol_wake(ATV_DATA_DIR, host, mac, "", 0) != 0) {
                 printf("[-] android-tv: %s is off the network and its MAC is not known: set the device's "
                        "MAC Address, or turn the TV on once while the plugin runs\n", host);
@@ -2240,7 +2245,7 @@ int main(int argc, char **argv) {
             held.keycode = 0;
         }
         /* A key-up logs itself when it cannot be sent (it stays owed) */
-        if (send_google_tv_key(host, kcode, direction) != 0 && direction != DIR_END_LONG) {
+        if (send_google_tv_key(host, kcode, direction, strcmp(action, "press") == 0) != 0 && direction != DIR_END_LONG) {
             printf("[-] android-tv: key %d not sent\n", kcode);
         }
         /* The hold deadline counts from when the key went out: a connect before it (1-2 s)
