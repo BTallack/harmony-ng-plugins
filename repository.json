@@ -719,13 +719,13 @@
     {
       "id": "ps5-remote",
       "name": "PlayStation 5 Remote Play",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.1/ps5-remote-plugin.tar.gz",
-      "sha256": "844e55c007dd494167e7a20475f1eefddc06f63e13892e007759c390d4d1b0a7",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.2/ps5-remote-plugin.tar.gz",
+      "sha256": "6aa0386a7134a8ac649fac380a178e3da323c540b164de0a221bb5f78694bf6d",
       "device_definition": {
         "device_type": "ps5",
         "display_name": "PlayStation 5 (Remote Play)",
