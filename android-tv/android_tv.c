@@ -30,15 +30,15 @@
  * session every 15 s while the TV was in use, and a replacement or a failed reconnect between a
  * press and its release left the key down on the TV (it kept repeating it).
  * Keepalive runs for the whole session, idle nights included: one small probe every 5 s, about
- * what a TV that pings sends anyway. A Hub test checks that the Shield still sleeps with it.
+ * what a TV that pings sends anyway. Still to check on a Hub: that the Shield sleeps with it.
  * - Keepalive: after ATV_KEEPIDLE_S without traffic the kernel probes the TV, then every
  *   ATV_KEEPINTVL_S. A TV that answers keeps the session; one off the network does not.
  * - User timeout: data (a key, or a keepalive probe) not acknowledged for ATV_USER_TIMEOUT_MS
  *   ends the session with ETIMEDOUT (it overrides the keepalive count). So a TV that left the
  *   network is found about 5-9 s after the last traffic, and poll() reports it.
  * Limits: a key written in the first seconds after the TV left still goes into the socket
- * buffer and is lost (the old 15 s rule had a longer blind window), and TCP proves the TV's
- * network stack, not its remote service. No silence rule is kept: it cannot tell a TV that does
+ * buffer and is lost (the old 15 s rule had a longer blind window); a key-up lost that way is
+ * sent again (ctl_check_up_lost). TCP proves the TV's network stack, not its remote service. No silence rule is kept: it cannot tell a TV that does
  * not ping from a dead one, and TCP finds the dead one. */
 #define ATV_KEEPIDLE_S         5
 #define ATV_KEEPINTVL_S        2

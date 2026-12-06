@@ -47,7 +47,12 @@ Supports explicit direction modifiers:
 
 *Example*: `START_LONG:DPAD_RIGHT` followed by `END_LONG:DPAD_RIGHT`.
 
-A key down on the TV always gets its key-up: the TV repeats a key until it does. The plugin never replaces the session between the two, sends a key-up even right after a failed connect (no 3 s wait), and when the TV does not answer it keeps trying for 30 s; any session opened meanwhile sends the key-up first. An `END_LONG` for a key that is not down on the TV (its press never went out) is not sent.
+The plugin makes sure a key down on the TV gets its key-up: the TV repeats a key until it does.
+- It does not replace a working session between the two. A session that ends anyway (the TV closes it, reports an error, or stops acknowledging, `Disconnect`, a command for another TV) sends the key-up first if it can, and any new session sends it before anything else.
+- It sends a key-up even right after a failed connect (no 3 s wait). When the TV does not answer, it tries again after 1, 2, 4, 8 and 8 s, and gives up after 30 s (logged).
+- A key-up written just after the TV left the network, which the TV never acknowledged, is sent again once the session times out.
+- One key down is tracked for all TVs: a key going down on another TV while a key-up is still owed to this one drops that key-up (logged).
+- An `END_LONG` for a key that is not down on the TV (its press never went out) is not sent.
 
 ### 2. Text Input (`text:<string>`)
 Send text directly into search boxes, text fields, or URL inputs on Android TV without typing letter by letter:
@@ -228,7 +233,7 @@ Versions before 1.2.0 used one RSA key built into the plugin and published with 
 The plugin remembers the key of each TV on the first session after pairing and refuses a TV at that address that shows another key (the log says "different key"). A TV that was reset, or a new TV at the same address, needs pairing again.
 
 ### Commands Not Arriving / Debug Log
-The plugin logs to `/tmp/plugins/android-tv.log`. Lines starting with `[-]` explain a dropped or failed command: TV unreachable, TV error for the last command (the plugin reconnects), key released after a lost release, a key-up the TV did not get yet. Each session that ends logs one line: how long it lasted, why it ended ("closed by the TV", "Connection timed out" when the TV stopped acknowledging, ...), and how many messages and pings came from the TV on it.
+The plugin logs to `/tmp/plugins/android-tv.log`. Lines starting with `[-]` explain a dropped or failed command: TV unreachable, TV error for the last command (the plugin reconnects), key released after a lost release, a key-up the TV did not get yet. Each session that ends logs one line: how long it lasted, why it ended ("closed by the TV", "TLS close from the TV", "Connection timed out" when the TV stopped acknowledging, ...), and how many messages and pings came from the TV on it.
 
 To also log every key sent and every message from the TV (pings included, with the ms since the session started), create the file `/data/harmony/plugin-data/android-tv/debug` and restart the plugin, or start it with `ATV_DEBUG=1` in its environment. Off by default: the log is kept in RAM.
 
