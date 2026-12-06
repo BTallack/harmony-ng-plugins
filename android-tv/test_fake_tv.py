@@ -385,6 +385,35 @@ try:
     check('key-up right after a failed connect does not wait for the backoff',
           key(m) == (22, 2) and m[0] > press_session and time.time() - t0 < 0.5)
 
+    # A key-up already owed waits for its retry schedule: a key held meanwhile does not start a
+    # connect for it on every press and repeat (against a TV off the network each one blocked the
+    # plugin for the 1.5 s connect timeout and logged it again)
+    time.sleep(1.0)
+    tv.drain()
+    send('Right', 'press')
+    m = tv.next()
+    tv.refusing = True
+    time.sleep(0.1)
+    tv.kill()
+    time.sleep(0.3)
+    send('Right', 'release')                  # refused: the key-up is owed
+    time.sleep(0.3)
+    log.flush()
+    before = open(os.path.join(WORK, 'plugin.log')).read().count('release not sent')
+    send('Left', 'press')
+    for _ in range(6):
+        time.sleep(0.3)
+        send('Left', 'repeat')
+    send('Left', 'release')
+    time.sleep(0.3)
+    log.flush()
+    after = open(os.path.join(WORK, 'plugin.log')).read().count('release not sent')
+    check('owed key-up: another key held meanwhile does not try it on every repeat', after == before)
+    tv.refusing = False
+    m = tv.next(6.0)
+    check('owed key-up: sent once the TV answers', key(m) == (22, 2))
+    time.sleep(0.5)
+
     # The plugin's own release (no release from the Hub within 600 ms) during the backoff of a
     # failed connect is not dropped either
     time.sleep(1.0)

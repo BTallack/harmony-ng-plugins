@@ -1290,7 +1290,9 @@ static int transmit_payload(const char *host, const unsigned char *payload, size
 /* Sends the END_LONG of the key down on the TV. It does not wait for the connect backoff, and a
  * failed write gets one new session at once and is written again (as the first message of that
  * session). When the TV does not answer, the key-up stays owed: the idle loop tries again (see
- * ATV_UP_RETRY_MS), and any session opened meanwhile writes it first.
+ * ATV_UP_RETRY_MS), and any session opened meanwhile writes it first. A key-up already owed is
+ * left to that schedule: a connect for it on every press or repeat of another key blocked the
+ * plugin for the connect timeout each time (TV off the network).
  * Returns 0 when written, 1 when the key is not down on the TV (its press never went out, or its
  * up already did: nothing to send), -1 when it is still owed. */
 static int send_key_up(const char *host, int keycode) {
@@ -1298,6 +1300,7 @@ static int send_key_up(const char *host, int keycode) {
         if (s_debug) printf("[d] android-tv: key %d up skipped: not down on the TV\n", keycode);
         return 1;
     }
+    if (s_down.owed_ms && !(s_ctl.connected && strcmp(s_ctl.host, host) == 0)) return -1;
     for (int attempt = 0; attempt < 2 && s_down.keycode; attempt++) {
         if (s_ctl.connected && strcmp(s_ctl.host, host) == 0) ctl_read_pending();
         if (!s_ctl.connected || strcmp(s_ctl.host, host) != 0) {
@@ -2000,15 +2003,16 @@ int main(int argc, char **argv) {
         }
 
         /* A key-up the TV did not get: try again while it is owed (the key repeats on the TV
-         * until it gets it), then give up */
-        if (s_down.keycode && s_down.owed_ms && !held.keycode && !s_ctl.connected &&
-            mono_ms() >= s_down.next_try_ms) {
-            if (mono_ms() - s_down.owed_ms > ATV_UP_GIVEUP_MS) {
-                printf("[-] android-tv: key %d release not sent in %d s, giving up\n", s_down.keycode,
-                       ATV_UP_GIVEUP_MS / 1000);
-                s_down.keycode = 0;
-                s_down.owed_ms = 0;
-            } else if (ctl_connect(s_down.host, 1) != 0) {
+         * until it gets it), then give up. No try while the Hub holds a key (a connect would
+         * stall its repeats) or another session is open; the give-up runs anyway. */
+        if (s_down.keycode && s_down.owed_ms && mono_ms() - s_down.owed_ms > ATV_UP_GIVEUP_MS) {
+            printf("[-] android-tv: key %d release not sent in %d s, giving up\n", s_down.keycode,
+                   ATV_UP_GIVEUP_MS / 1000);
+            s_down.keycode = 0;
+            s_down.owed_ms = 0;
+        } else if (s_down.keycode && s_down.owed_ms && !held.keycode && !s_ctl.connected &&
+                   mono_ms() >= s_down.next_try_ms) {
+            if (ctl_connect(s_down.host, 1) != 0) {
                 s_down.retry_ms = s_down.retry_ms * 2 > ATV_UP_RETRY_MAX_MS ? ATV_UP_RETRY_MAX_MS : s_down.retry_ms * 2;
                 s_down.next_try_ms = mono_ms() + s_down.retry_ms;
             }
