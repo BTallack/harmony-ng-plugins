@@ -782,6 +782,26 @@ def main():
         fake_ws.check('PowerOff sends goto_bed (0x50) and standby transitions',
                       fake_ws.wait_for(lambda: not ps5.awake and any(e[0] == 'CTRL' and e[1] == 0x50 for e in ps5.events), 4))
 
+        print('[*] 6. Auto-pair via link_pin + account_id config fields')
+        cred_file = os.path.join(plg.data, 'cred-127.0.0.1.json')
+        if os.path.exists(cred_file):
+            os.unlink(cred_file)
+        ps5.awake = True
+        ps5.ctrl_conn = None
+        rgst_before = sum(1 for e in ps5.events if e[0] == 'RGST_OK')
+        plg.send('Connect', **base_cfg, account_id='CAcGBQQDAgE=', link_pin='12345678')
+        fake_ws.check('link_pin auto-pairs and connects DualSense(6)',
+                      bool(fake_ws.wait_for(lambda: ps5.ctrl_conn == (1, 6), timeout=5)) and
+                      sum(1 for e in ps5.events if e[0] == 'RGST_OK') == rgst_before + 1)
+        disc_before = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
+        plg.send('Disconnect', **base_cfg)
+        fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before, 3)
+        # Subsequent command with wrong stale link_pin uses cached cred file instead of re-pairing
+        ps5.ctrl_conn = None
+        plg.send('Connect', **base_cfg, account_id='CAcGBQQDAgE=', link_pin='99999999')
+        fake_ws.check('stale link_pin ignored once credentials cached',
+                      bool(fake_ws.wait_for(lambda: ps5.ctrl_conn == (1, 6), timeout=5)))
+
     finally:
         plg.stop()
         ps5.stop()

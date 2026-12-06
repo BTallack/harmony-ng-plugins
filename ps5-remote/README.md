@@ -19,11 +19,12 @@ Control a PlayStation 5 console over the local network using Sony's Remote Play 
 
 ## Pairing & Credentials
 
-You can pair either through the Hub UI or manually:
+You can pair in any of three ways:
 
-1. **Hub `pin_display` pairing:** Set `PSN Account ID` in device settings (or pass `<AccountID>:<8-digit PIN>` directly in the PIN prompt), open **Settings > System > Remote Play > Link Device** on the PS5, and enter the 8-digit PIN. Credentials (`regist_key` and `morning`) are saved in `cred-<host>.json` (`0600`) under `HARMONY_PLUGIN_DATA` and returned to device config.
-2. **Manual credentials:** Enter `regist_key` (1–16 printable ASCII chars) and `morning` (`rp_key`, 32 lowercase hex chars) directly in device settings.
-3. If your PS5 user profile has a 4-digit passcode, set `login_pin`.
+1. **One-step `link_pin` in device settings:** Enter `host`, `account_id`, and the 8-digit `link_pin` from **Settings > System > Remote Play > Link Device**, save the device, and tap `Connect` (or any command). Once paired, `cred-<host>.json` (`0600`) is saved under `HARMONY_PLUGIN_DATA` and any stale `link_pin` left in config is ignored.
+2. **Hub `pin_display` pairing (`pin_length: 8`):** Save `host` and `account_id` first and tap `Connect` once so the Hub caches `acct-<host>.txt`, then click **Pair with PS5** and enter the 8-digit PIN (or pass `<AccountID>:<8-digit PIN>` via `/api/plugins/pair`).
+3. **Manual credentials:** Enter `regist_key` (1–16 printable ASCII chars) and `morning` (`rp_key`, 32 lowercase hex chars) directly in device settings.
+4. If your PS5 user profile has a 4-digit passcode, set `login_pin`.
 
 ## Liberation Macro DSL (`liberation_macro`)
 
