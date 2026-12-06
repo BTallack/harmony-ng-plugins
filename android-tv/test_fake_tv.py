@@ -312,8 +312,13 @@ try:
     m = tv.next()
     check('next key goes out on that session at once',
           key(m) == (21, 3) and m[0] == sessions + 1 and time.time() - t0 < 0.5)
+    # Once per command: the Left above allows one more reconnect, a second loss right after it
+    # gets none
+    tv.kill()
+    time.sleep(1.0)
+    tv.kill()
     time.sleep(1.5)
-    check('no further reconnect without a command', tv.sessions == sessions + 1)
+    check('two session losses with no command between: one reconnect only', tv.sessions == sessions + 2)
 
     # A release after a failed connect: the TV went away after the press. The release does not
     # wait for the 3 s backoff, and when the TV does not answer it is sent once the TV is back.
