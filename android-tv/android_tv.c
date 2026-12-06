@@ -15,6 +15,7 @@
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/ioctl.h>
 #include <errno.h>
 
 #include "bearssl.h"
@@ -766,6 +767,11 @@ static const br_x509_class px509_vtable = {
  * connection, -1 when none failed (reset for each session) */
 static int s_sock_err = -1;
 
+/* Bytes the control session's socket took (counted for the socket s_ctl_tx_fd points to), for
+ * telling whether a key-up written on it was acknowledged by the TV (see ctl_check_up_lost) */
+static uint64_t s_ctl_tx = 0;
+static const int *s_ctl_tx_fd = NULL;
+
 static int sock_read(void *ctx, unsigned char *buf, size_t len) {
     int fd = *(int *)ctx;
     for (;;) {
@@ -788,6 +794,7 @@ static int sock_write(void *ctx, const unsigned char *buf, size_t len) {
             s_sock_err = wlen < 0 ? errno : EPIPE;
             return -1;
         }
+        if (ctx == s_ctl_tx_fd) s_ctl_tx += (uint64_t)wlen;
         return (int)wlen;
     }
 }
@@ -870,6 +877,13 @@ typedef struct {
 
 static ctl_session_t s_ctl;
 
+/* The last key-up written on the session, and the session's byte count right after it */
+static struct {
+    int keycode;
+    char host[64];
+    uint64_t tx_end;
+} s_up_sent;
+
 /* ms since the session was ready, for the logs */
 static unsigned ctl_age_ms(void) {
     return s_ctl.connected ? (unsigned)(mono_ms() - s_ctl.connected_ms) : 0;
@@ -885,6 +899,7 @@ static void ctl_disconnect(const char *why) {
                s_ctl.host, (unsigned)(now - s_ctl.connected_ms), why ? why : "closed", s_ctl.rx_msgs,
                s_ctl.rx_pings, (unsigned)(now - s_ctl.last_rx_ms));
     }
+    s_up_sent.keycode = 0;
     if (s_ctl.connected || s_ctl.fd >= 0) {
         br_ssl_engine_close(&s_ctl.sc.eng);
         if (s_ctl.fd >= 0) close(s_ctl.fd);
@@ -1038,6 +1053,9 @@ static int ctl_connect_once(const char *host) {
 
     s_ctl.fd = fd;
     s_sock_err = -1;
+    s_ctl_tx_fd = &s_ctl.fd;
+    s_ctl_tx = 0;
+    s_up_sent.keycode = 0;
     br_ssl_client_reset(&s_ctl.sc, host, 0);
     br_sslio_init(&s_ctl.ioc, &s_ctl.sc.eng, sock_read, &s_ctl.fd, sock_write, &s_ctl.fd);
 
@@ -1125,11 +1143,46 @@ static int ctl_write_owed_up(const char *note) {
     unsigned char buf[32];
     size_t len = build_remote_key_inject(buf, sizeof(buf), s_down.keycode, DIR_END_LONG);
     if (len == 0 || ctl_write_payload(buf, len) != 0) return -1;
+    s_up_sent.keycode = s_down.keycode;
+    snprintf(s_up_sent.host, sizeof(s_up_sent.host), "%s", s_down.host);
+    s_up_sent.tx_end = s_ctl_tx;
     if (note) printf("[*] android-tv: key %d released %s\n", s_down.keycode, note);
     else if (s_debug) printf("[d] android-tv: +%u ms: key %d up\n", ctl_age_ms(), s_down.keycode);
     s_down.keycode = 0;
     s_down.owed_ms = 0;
     return 0;
+}
+
+/* After the session failed (not closed on purpose), before its socket is closed: a key-up
+ * written on it that the TV's TCP never acknowledged did not reach the TV (it was written into a
+ * TV that had just left the network, and the session then timed out). It is owed again. The
+ * kernel keeps the count of unacknowledged bytes (TIOCOUTQ) after it ended the connection; the
+ * bytes written after the key-up tell whether the key-up is among them. */
+static void ctl_check_up_lost(void) {
+    if (!s_up_sent.keycode || s_ctl.fd < 0) return;
+    int unacked = 0;
+    if (ioctl(s_ctl.fd, TIOCOUTQ, &unacked) != 0 || unacked <= 0) return;
+    if ((uint64_t)unacked <= s_ctl_tx - s_up_sent.tx_end) return;  /* only later bytes */
+    if (!s_down.keycode) {
+        uint64_t now = mono_ms();
+        s_down.keycode = s_up_sent.keycode;
+        snprintf(s_down.host, sizeof(s_down.host), "%s", s_up_sent.host);
+        s_down.owed_ms = now;
+        s_down.retry_ms = ATV_UP_RETRY_MS;
+        s_down.next_try_ms = now + ATV_UP_RETRY_MS;
+        printf("[-] android-tv: key %d release not acknowledged by the TV before the session ended, "
+               "sending it again\n", s_up_sent.keycode);
+    } else if (s_down.keycode != s_up_sent.keycode || strcmp(s_down.host, s_up_sent.host) != 0) {
+        printf("[-] android-tv: key %d release not acknowledged by the TV before the session ended, "
+               "dropped: key %d is down now (one key down is tracked)\n", s_up_sent.keycode, s_down.keycode);
+    }
+    s_up_sent.keycode = 0;
+}
+
+/* Closes a session that failed (why: the reason, for the log) */
+static void ctl_lost(const char *why) {
+    ctl_check_up_lost();
+    ctl_disconnect(why);
 }
 
 /* Closes the session on purpose: a key down on the TV goes up first */
@@ -1264,7 +1317,7 @@ static int ctl_read_pending(void) {
         int r = handle_ctl_read();
         if (r != 0) {
             char why[80];
-            ctl_disconnect(r == -2 ? "the TV reported an error" : ctl_fail_reason(why, sizeof(why)));
+            ctl_lost(r == -2 ? "the TV reported an error" : ctl_fail_reason(why, sizeof(why)));
             return -1;
         }
     }
@@ -1282,7 +1335,7 @@ static int transmit_payload(const char *host, const unsigned char *payload, size
 
         char why[80];
         printf("[-] android-tv: Control write failed, reconnecting...\n");
-        ctl_disconnect(ctl_fail_reason(why, sizeof(why)));
+        ctl_lost(ctl_fail_reason(why, sizeof(why)));
     }
     return -1;
 }
@@ -1310,7 +1363,7 @@ static int send_key_up(const char *host, int keycode) {
         if (ctl_write_owed_up(NULL) == 0) return 0;
         char why[80];
         printf("[-] android-tv: key %d release write failed, new session\n", keycode);
-        ctl_disconnect(ctl_fail_reason(why, sizeof(why)));
+        ctl_lost(ctl_fail_reason(why, sizeof(why)));
     }
     if (!s_down.keycode) return 0;
     uint64_t now = mono_ms();
