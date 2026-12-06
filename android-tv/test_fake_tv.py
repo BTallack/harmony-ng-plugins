@@ -354,6 +354,28 @@ try:
     check('release after a failed connect is sent once the TV answers',
           key(m) == (22, 2) and m[0] > press_session)
 
+    # The key-up does not wait for the 3 s connect backoff: the TV is back right after a failed
+    # connect, and the release goes out at once (the backoff, or the 1 s retry, would hold it)
+    time.sleep(1.0)
+    tv.drain()
+    send('Right', 'press')
+    m = tv.next()
+    press_session = m[0] if m else -1
+    tv.refusing = True
+    time.sleep(0.1)
+    tv.kill()                                 # the plugin's reconnect is refused: backoff
+    time.sleep(0.2)
+    send('Right', 'repeat')                   # still held (the 600 ms deadline must not fire)
+    tv.refusing = False
+    time.sleep(0.3)
+    send('Right', 'repeat')                   # in the backoff: not sent
+    time.sleep(0.2)
+    t0 = time.time()
+    send('Right', 'release')
+    m = tv.next(3.0)
+    check('key-up right after a failed connect does not wait for the backoff',
+          key(m) == (22, 2) and m[0] > press_session and time.time() - t0 < 0.5)
+
     # The plugin's own release (no release from the Hub within 600 ms) during the backoff of a
     # failed connect is not dropped either
     time.sleep(1.0)
