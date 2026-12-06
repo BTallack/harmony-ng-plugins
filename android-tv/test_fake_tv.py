@@ -60,6 +60,7 @@ class FakeTV:
         self.error_on_key = None        # keycode that makes the TV answer with RemoteError
         self.refusing = False           # TV off the network: connections refused
         self.ping_in_handshake = False  # a ping in the same TLS record as the TV's set_active
+        self.tls_close = False          # end each session with a TLS close_notify after the handshake
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.load_cert_chain(CERT, KEY)
         self.srv = None
@@ -115,6 +116,14 @@ class FakeTV:
             f.read(read_varint(f))          # client configure
             conn.sendall(SET_ACTIVE + (PING if self.ping_in_handshake else b''))
             f.read(read_varint(f))          # client set_active
+            if self.tls_close:
+                time.sleep(0.2)
+                conn.settimeout(2.0)
+                try:
+                    conn.unwrap().close()       # close_notify, then the TCP close
+                except (OSError, ssl.SSLError):
+                    conn.close()
+                raise EOFError
             self.conn = conn
             while True:
                 body = f.read(read_varint(f))
@@ -431,6 +440,17 @@ try:
     send('Home')
     m = tv.next()
     check('the next key uses the session Connect opened', key(m) == (3, 3) and m[0] == sessions + 1)
+    # The TV ends a session with a TLS close_notify: the session end names it
+    send('Disconnect')
+    time.sleep(0.3)
+    tv.tls_close = True
+    send('Connect')
+    time.sleep(2.0)                           # the reconnect once gets the same, then nothing
+    tv.tls_close = False
+    log.flush()
+    check('TLS close from the TV: session end logged with that reason',
+          re.search(r'ended after \d+ ms \(TLS close from the TV\)', open(os.path.join(WORK, 'plugin.log')).read())
+          is not None)
     send('PowerOn', 'press')
     send('PowerOn', 'release')
     m = tv.next()
