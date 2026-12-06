@@ -1372,14 +1372,15 @@ static int send_key_up_ex(const char *host, int keycode, int try_owed) {
         ctl_lost(ctl_fail_reason(why, sizeof(why)));
     }
     if (!s_down.keycode) return 0;
+    uint64_t now = mono_ms();
     if (!s_down.owed_ms) {
-        uint64_t now = mono_ms();
         s_down.owed_ms = now;
         s_down.retry_ms = ATV_UP_RETRY_MS;
-        s_down.next_try_ms = now + s_down.retry_ms;
         printf("[-] android-tv: key %d release not sent (the TV does not answer), trying again for %d s\n",
                keycode, ATV_UP_GIVEUP_MS / 1000);
     }
+    /* the next scheduled try counts from this one: no second try right after it */
+    s_down.next_try_ms = now + s_down.retry_ms;
     return -1;
 }
 
