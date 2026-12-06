@@ -49,7 +49,7 @@ Supports explicit direction modifiers:
 
 The plugin makes sure a key down on the TV gets its key-up: the TV repeats a key until it does.
 - It does not replace a working session between the two. A session that ends anyway (the TV closes it, reports an error, or stops acknowledging, `Disconnect`, a command for another TV) sends the key-up first if it can, and any new session sends it before anything else.
-- It sends a key-up even right after a failed connect (no 3 s wait). When the TV does not answer, it tries again after 1, 2, 4, 8 and 8 s, and gives up after 30 s (logged).
+- It sends a key-up even right after a failed connect (no 3 s wait). When the TV does not answer, it tries again after 1, 2, 4, 8 and 8 s, and gives up after 30 s (logged). A session open to another TV holds a try back only while that TV is in use: after 2 s without a command for it, the session is closed for the try (logged), and that TV's next command opens it again.
 - A key-up written just after the TV left the network, which the TV never acknowledged, is sent again once the session times out.
 - One key down is tracked for all TVs: a key going down on another TV while a key-up is still owed to this one drops that key-up (logged).
 - An `END_LONG` for a key that is not down on the TV (its press never went out) is not sent.

@@ -65,6 +65,7 @@ class FakeTV:
         self.tls_close = False          # end each session with a TLS close_notify after the handshake
         self.stall = False              # stop reading the session (its receive window fills)
         self.reset = False              # with stall: then end it with a TCP reset
+        self.ping_then_reset = False    # after the next command: a ping, then a TCP reset at once
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.load_cert_chain(CERT, KEY)
         self.srv = None
@@ -141,6 +142,12 @@ class FakeTV:
                 body = f.read(read_varint(f))
                 field = body[0] >> 3 if body[0] < 0x80 else ((body[0] & 0x7F) | (body[1] << 7)) >> 3
                 self.msgs.put((n, field, body))
+                if self.ping_then_reset and field != 9:
+                    self.ping_then_reset = False
+                    conn.sendall(PING)
+                    conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
+                    conn.close()
+                    raise EOFError
                 if field == 10 and self.error_on_key is not None and body[3] == self.error_on_key:
                     conn.sendall(ERROR)
         except (EOFError, OSError, ssl.SSLError, IndexError):
@@ -482,6 +489,72 @@ try:
             check('two TVs: the dropped key-up of the first TV is logged', dropped)
         tv.refusing = False
         time.sleep(0.5)
+
+    # A key-up owed to a TV while a session to another TV is open: the try waits while that TV
+    # is in use (a command less than 2 s ago), then the other session is closed for it
+    tv.drain()
+    tv2.drain()
+    send('Right', 'press')
+    tv.next()
+    tv.refusing = True
+    time.sleep(0.1)
+    tv.kill()
+    time.sleep(0.3)
+    send('Right', 'release')                  # refused: owed to 127.0.0.1
+    time.sleep(0.1)
+    send('Home', host='127.0.0.2')            # session to the other TV
+    tv2.next()
+    tv.refusing = False
+    sessions2 = tv2.sessions
+    for _ in range(4):                        # the other TV stays in use for 2 s
+        time.sleep(0.5)
+        send('Home', host='127.0.0.2')
+        tv2.next()
+    check('two TVs: an owed key-up waits while the other TV is in use',
+          tv.next(0.1) is None and tv2.sessions == sessions2)
+    m = tv.next(5.0)
+    check('two TVs: then the other TV\'s session is closed and the owed key-up goes out',
+          key(m) == (22, 2) and tv2.conn_closed())
+    send('Home', host='127.0.0.2')
+    check('two TVs: the other TV\'s next command opens its session again', key(tv2.next()) == (3, 3))
+    time.sleep(0.3)
+
+    # The TV resets the session right after a ping: the answer cannot be written, and the
+    # session is ended at once (logged), not at the next read or write
+    tv.drain()
+    tv.silent = True
+    tv.ping_then_reset = True
+    send('Home')
+    tv.next()
+    time.sleep(0.5)
+    log.flush()
+    check('ping answer not written: logged and the session ended',
+          re.search(r'answer to TV ping \d+ not written, session lost', open(os.path.join(WORK, 'plugin.log')).read())
+          is not None)
+    tv.silent = False
+
+    # Another key goes down while a held key's TV stops answering: the held key's up is tried
+    # once (it was tried twice, each try waiting for a connect when the TV is off the network)
+    tv.drain()
+    send('Right', 'press')
+    tv.next()
+    tv.refusing = True
+    time.sleep(0.1)
+    tv.kill()
+    time.sleep(0.3)
+    log.flush()
+    before = open(os.path.join(WORK, 'plugin.log')).read().count('cannot reach')
+    send('Left', 'press')
+    time.sleep(0.3)
+    log.flush()
+    after = open(os.path.join(WORK, 'plugin.log')).read().count('cannot reach')
+    send('Left', 'release')
+    check('another key goes down: the held key-up is tried once on a TV that does not answer',
+          after - before == 1)
+    tv.refusing = False
+    check('another key goes down: that key-up reaches the TV once it answers', key(tv.next(6.0)) == (22, 2))
+    time.sleep(0.5)
+    tv.drain()
 
     # A key-up the TV's TCP never acknowledged: the TV stops reading (its receive window fills,
     # what the plugin writes stays in its socket), then resets the session. The plugin sends the

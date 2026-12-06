@@ -70,6 +70,8 @@
  * meanwhile. It also goes out first on any session opened in that time. */
 #define ATV_UP_RETRY_MS        1000
 #define ATV_UP_RETRY_MAX_MS    8000
+/* A session open to another TV does not hold back the try once that TV had no command this long */
+#define ATV_UP_OTHER_IDLE_MS   2000
 #ifndef ATV_UP_GIVEUP_MS
 #define ATV_UP_GIVEUP_MS       30000
 #endif
@@ -1298,6 +1300,12 @@ static int handle_ctl_read(void) {
                     printf("[d] android-tv: +%u ms: TV ping %u (val1 %llu), %s\n", ctl_age_ms(), s_ctl.rx_pings,
                            (unsigned long long)val1, ok ? "answered" : "answer not written");
                 }
+                /* The answer could not be written: the session is gone (the TV reset or closed it).
+                 * End it now, not at the next read or write. */
+                if (!ok) {
+                    printf("[-] android-tv: answer to TV ping %u not written, session lost\n", s_ctl.rx_pings);
+                    return -1;
+                }
             }
             i += len;
         } else {
@@ -2078,14 +2086,18 @@ int main(int argc, char **argv) {
 
         /* A key-up the TV did not get: try again while it is owed (the key repeats on the TV
          * until it gets it), then give up. No try while the Hub holds a key (a connect would
-         * stall its repeats) or another session is open; the give-up runs anyway. */
+         * stall its repeats). A session open to another TV is closed for the try once that TV
+         * had no command for ATV_UP_OTHER_IDLE_MS (its next command opens it again); while it
+         * is in use the try waits. The give-up runs anyway. */
         if (s_down.keycode && s_down.owed_ms && mono_ms() - s_down.owed_ms > ATV_UP_GIVEUP_MS) {
             printf("[-] android-tv: key %d release not sent in %d s, giving up\n", s_down.keycode,
                    ATV_UP_GIVEUP_MS / 1000);
             s_down.keycode = 0;
             s_down.owed_ms = 0;
-        } else if (s_down.keycode && s_down.owed_ms && !held.keycode && !s_ctl.connected &&
-                   mono_ms() >= s_down.next_try_ms) {
+        } else if (s_down.keycode && s_down.owed_ms && !held.keycode && mono_ms() >= s_down.next_try_ms &&
+                   (!s_ctl.connected ||
+                    (strcmp(s_ctl.host, s_down.host) != 0 && mono_ms() - last_cmd_ms >= ATV_UP_OTHER_IDLE_MS))) {
+            if (s_ctl.connected) ctl_close("a key-up is owed to another TV");
             if (ctl_connect(s_down.host, 1) != 0) {
                 s_down.retry_ms = s_down.retry_ms * 2 > ATV_UP_RETRY_MAX_MS ? ATV_UP_RETRY_MAX_MS : s_down.retry_ms * 2;
                 s_down.next_try_ms = mono_ms() + s_down.retry_ms;
@@ -2239,7 +2251,9 @@ int main(int argc, char **argv) {
         }
         if (s_debug) printf("[d] android-tv: Keycode %d ('%s', dir=%d) -> %s:%d\n", kcode, cmd, direction, host, ATV_PORT_CONTROL);
         if (direction == DIR_START_LONG) {
-            if (held.keycode && held.keycode != kcode) send_key_up(held.host, held.keycode);
+            /* The key the TV still has down (this key on another TV too) goes up first in
+             * send_google_tv_key(), which tracks what is down on the TV (s_down): a key-up sent
+             * here as well tried a TV that does not answer twice */
             held.keycode = kcode;
             snprintf(held.host, sizeof(held.host), "%s", host);
         } else if (direction == DIR_END_LONG && held.keycode == kcode) {
