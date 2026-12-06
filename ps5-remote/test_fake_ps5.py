@@ -392,10 +392,10 @@ class FakePS5:
         while not self.stop_flag:
             try:
                 data, addr = self.udp_reg.recvfrom(256)
+                if data.startswith(b'SRC3'):
+                    self.udp_reg.sendto(b'RES3\x00\x00\x00\x00', addr)
             except OSError:
                 break
-            if data.startswith(b'SRC3'):
-                self.udp_reg.sendto(b'RES3\x00\x00\x00\x00', addr)
 
     def _tcp_loop(self):
         while not self.stop_flag:
@@ -801,6 +801,24 @@ def main():
         plg.send('Connect', **base_cfg, account_id='CAcGBQQDAgE=', link_pin='99999999')
         fake_ws.check('stale link_pin ignored once credentials cached',
                       bool(fake_ws.wait_for(lambda: ps5.ctrl_conn == (1, 6), timeout=5)))
+
+        print('[*] 7. Pairing without UDP 9295 SRC3 responder (Onion HEN fallback)')
+        try:
+            ps5.udp_reg.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        try:
+            ps5.udp_reg.close()
+        except OSError:
+            pass
+        if os.path.exists(cred_file):
+            os.unlink(cred_file)
+        plg.clear_status()
+        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='CAcGBQQDAgE=:12345678')
+        st = plg.status(timeout=5)
+        fake_ws.check('pairing succeeds over TCP 9295 when UDP 9295 refuses SRC3',
+                      st and st.get('ok') and st.get('stage') == 'done' and
+                      st.get('config', {}).get('regist_key') == ps5.regist_key)
 
     finally:
         plg.stop()
