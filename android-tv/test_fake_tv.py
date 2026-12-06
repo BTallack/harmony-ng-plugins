@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """End-to-end check of the android-tv plugin against a fake TV (TLS on 127.0.0.1:6466).
 
-Build the plugin for the host with a short liveness timeout and a scratch data dir, then run:
-  gcc -DATV_RX_STALE_MS=2500 -DATV_ACTIVE_MS=6000 -DATV_DATA_DIR='"<dir>"' -I<bearssl>/inc android_tv.c <host libbearssl.a> -o <bin>
+Build the plugin for the host with a scratch data dir, then run:
+  gcc -DATV_DATA_DIR='"<dir>"' -I<bearssl>/inc -I<repo>/common android_tv.c <host libbearssl.a> -o <bin>
   python3 test_fake_tv.py <bin> <dir>
 Needs openssl on PATH (makes the fake TV's certificate).
 """
-import os, socket, ssl, subprocess, sys, threading, time, json, queue
+import os, re, socket, ssl, subprocess, sys, threading, time, json, queue
 
 BIN, WORK = sys.argv[1], sys.argv[2]
 os.makedirs(WORK, exist_ok=True)
@@ -58,18 +58,40 @@ class FakeTV:
         self.conn = None
         self.silent = False             # stop pinging
         self.error_on_key = None        # keycode that makes the TV answer with RemoteError
+        self.refusing = False           # TV off the network: connections refused
+        self.ping_in_handshake = False  # a ping in the same TLS record as the TV's set_active
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.load_cert_chain(CERT, KEY)
-        self.srv = socket.socket()
-        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.srv.bind(('127.0.0.1', 6466))
-        self.srv.listen(4)
+        self.srv = None
         threading.Thread(target=self.accept_loop, daemon=True).start()
         threading.Thread(target=self.ping_loop, daemon=True).start()
+        while self.srv is None:
+            time.sleep(0.01)
+
+    def listen(self):
+        srv = socket.socket()
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(('127.0.0.1', 6466))
+        srv.listen(4)
+        srv.settimeout(0.1)
+        self.srv = srv
 
     def accept_loop(self):
+        self.listen()
         while True:
-            raw, _ = self.srv.accept()
+            if self.refusing:
+                # no listener: a connect is refused at once
+                if self.srv.fileno() >= 0:
+                    self.srv.close()
+                time.sleep(0.05)
+                continue
+            if self.srv.fileno() < 0:
+                self.listen()
+            try:
+                raw, _ = self.srv.accept()
+            except (socket.timeout, OSError):
+                continue
+            raw.settimeout(None)
             try:
                 conn = self.ctx.wrap_socket(raw, server_side=True)
             except ssl.SSLError:
@@ -77,12 +99,21 @@ class FakeTV:
             self.sessions += 1
             threading.Thread(target=self.serve, args=(conn, self.sessions), daemon=True).start()
 
+    def kill(self):
+        """The TV ends the current session"""
+        c = self.conn
+        if c:
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
     def serve(self, conn, n):
         f = conn.makefile('rb')
         try:
             conn.sendall(CONFIGURE)
             f.read(read_varint(f))          # client configure
-            conn.sendall(SET_ACTIVE)
+            conn.sendall(SET_ACTIVE + (PING if self.ping_in_handshake else b''))
             f.read(read_varint(f))          # client set_active
             self.conn = conn
             while True:
@@ -149,6 +180,10 @@ def key(m):
 
 
 tv = FakeTV()
+# Debug lines on, by the flag file in the data folder (ATV_DATA_DIR is <work>/data in the test
+# build): the way to turn them on for a plugin the Hub starts
+os.makedirs(os.path.join(WORK, 'data'), exist_ok=True)
+open(os.path.join(WORK, 'data', 'debug'), 'w').close()
 log = open(os.path.join(WORK, 'plugin.log'), 'w')
 plugin = subprocess.Popen([BIN, SOCK], stdout=log, stderr=subprocess.STDOUT)
 failures = []
@@ -195,6 +230,10 @@ try:
     tv.conn.sendall(VOLUME + PING)
     check('ping sharing a TLS record is answered', tv.next(1.5, want=9) is not None)
 
+    log.flush()
+    check('debug flag file: every TV ping logged with the ms since the session started',
+          re.search(r'\+\d+ ms: TV ping \d+ \(val1 7\), answered', open(os.path.join(WORK, 'plugin.log')).read()) is not None)
+
     tv.conn.sendall(BIG)
     time.sleep(0.3)
     sessions = tv.sessions
@@ -203,39 +242,113 @@ try:
     check('message larger than the buffer is dropped, session kept', key(m) == (3, 3) and m[0] == sessions)
 
     tv.error_on_key = 20                      # DPAD_DOWN
+    sessions = tv.sessions
     send('Down')
     key(tv.next())
     time.sleep(0.5)
-    sessions = tv.sessions
     send('Up')
     m = tv.next()
     check('RemoteError -> new session, next command delivered', key(m) == (19, 3) and m[0] == sessions + 1)
     tv.error_on_key = None
 
-    # TV stops pinging: the session is stale after 2.5 s. A command was sent just now (the TV is
-    # in use), so the plugin replaces the session by itself, and the next key goes out at once.
-    sessions = tv.sessions
+    # A TV that never pings (a Shield measured on a Hub sent nothing for 15 s on every session):
+    # the session stays while keys are used. The plugin used to replace it after 15 s of silence
+    # (2.5 s in the old test build), and a replacement between a press and its release left the
+    # key repeating on the TV.
     tv.silent = True
-    time.sleep(3.2)
-    check('stale session while in use -> new session without a command', tv.sessions == sessions + 1)
+    tv.drain()
+    sessions = tv.sessions
+    got = []
+    for _ in range(7):
+        send('Left')
+        got.append(tv.next(1.0))
+        time.sleep(0.6)
+    check('silent TV, keys in use for 7 s: every key delivered, no new session',
+          all(key(m) == (21, 3) for m in got) and tv.sessions == sessions and all(m[0] == sessions for m in got))
+
+    # A key held 3 s (press, repeats every 300 ms, release) on a silent TV: one session for all
+    tv.drain()
+    sessions = tv.sessions
+    send('Right', 'press')
+    for _ in range(10):
+        time.sleep(0.3)
+        send('Right', 'repeat')
+    send('Right', 'release')
+    msgs = []
+    while True:
+        m = tv.next(1.0)
+        if m is None:
+            break
+        msgs.append(m)
+    check('held key on a silent TV: no new session between press and release',
+          tv.sessions == sessions and msgs and all(m[0] == sessions for m in msgs))
+    check('held key on a silent TV: the release reaches the TV', msgs and key(msgs[-1]) == (22, 2))
+
+    # A ping that comes in the same TLS record as the TV's last handshake message (BearSSL holds
+    # it decrypted, poll() does not see it) is answered without other traffic from the TV
+    tv.ping_in_handshake = True
+    tv.drain()
+    tv.kill()
+    time.sleep(0.5)
+    send('Home')
+    m = tv.next(1.5, want=9)
+    check('ping in the handshake record is answered at once', m is not None)
+    tv.next(1.0, want=10)                     # the Home key, so it is not taken for a later one
+    tv.ping_in_handshake = False
+    tv.silent = False
+    time.sleep(0.3)
+    tv.drain()
+
+    # The TV ends the session while it is in use: the plugin opens a new one by itself, once
+    sessions = tv.sessions
+    tv.kill()
+    time.sleep(1.0)
+    check('session lost while in use -> one new session without a command', tv.sessions == sessions + 1)
     t0 = time.time()
     send('Left')
     m = tv.next()
     check('next key goes out on that session at once',
           key(m) == (21, 3) and m[0] == sessions + 1 and time.time() - t0 < 0.5)
-    log.flush()
-    check('idle reconnect logged', 'reconnecting now' in open(os.path.join(WORK, 'plugin.log')).read())
+    time.sleep(1.5)
+    check('no further reconnect without a command', tv.sessions == sessions + 1)
 
-    # No command for longer than ATV_ACTIVE_MS (6 s in the test build): a silent session is left
-    # alone (a sleeping TV is not reconnected all night), and the next send reconnects first.
-    time.sleep(6.5)
-    sessions = tv.sessions
-    time.sleep(3.2)
-    check('stale session while idle -> left alone', tv.sessions == sessions)
-    send('Left')
+    # A release after a failed connect: the TV went away after the press. The release does not
+    # wait for the 3 s backoff, and when the TV does not answer it is sent once the TV is back.
+    tv.drain()
+    send('Right', 'press')
     m = tv.next()
-    check('stale session -> reconnect before the send, command delivered', key(m) == (21, 3) and m[0] == sessions + 1)
-    tv.silent = False
+    press_session = m[0] if m else -1
+    tv.refusing = True
+    time.sleep(0.2)
+    tv.kill()
+    time.sleep(0.3)
+    send('Right', 'release')
+    time.sleep(1.5)
+    tv.refusing = False
+    m = tv.next(4.0)
+    check('release after a failed connect is sent once the TV answers',
+          key(m) == (22, 2) and m[0] > press_session)
+
+    # The plugin's own release (no release from the Hub within 600 ms) during the backoff of a
+    # failed connect is not dropped either
+    time.sleep(1.0)
+    tv.drain()
+    send('Right', 'press')
+    m = tv.next()
+    press_session = m[0] if m else -1
+    tv.refusing = True
+    time.sleep(0.2)
+    tv.kill()
+    time.sleep(0.1)
+    send('Home')                              # connect refused: the backoff starts
+    time.sleep(2.0)                           # the 600 ms hold deadline passes meanwhile
+    tv.refusing = False
+    m = tv.next(4.0)
+    check('safety release during the connect backoff is sent once the TV answers',
+          key(m) == (22, 2) and m[0] > press_session)
+    log.flush()
+    check('safety release result logged', 'released it:' in open(os.path.join(WORK, 'plugin.log')).read())
+    time.sleep(0.5)
 
     # the plugin socket never blocks the sender: a burst while the plugin is busy is absorbed
     t0 = time.time()

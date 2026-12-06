@@ -23,24 +23,55 @@
 #define ATV_PORT_CONTROL 6466
 #define ATV_PORT_PAIR    6467
 
-/* The TV pings about every 5 s: a session with nothing from the TV for this long is dead (a
- * TV off the network still takes writes into the socket buffer, and the command is lost) */
-#ifndef ATV_RX_STALE_MS
-#define ATV_RX_STALE_MS       15000
+/* A dead session is found by TCP, not by silence. The TV's pings are no liveness signal: a
+ * Shield measured on a Hub pinged every 5-11 s, at times 24 s apart, and on later sessions
+ * sent nothing at all for 15 s. A rule "nothing from the TV for 15 s = dead" replaced the
+ * session every 15 s while the TV was in use, and a replacement or a failed reconnect between a
+ * press and its release left the key down on the TV (it kept repeating it).
+ * Keepalive runs for the whole session, idle nights included: one small probe every 5 s, about
+ * what a TV that pings sends anyway. A Hub test checks that the Shield still sleeps with it.
+ * - Keepalive: after ATV_KEEPIDLE_S without traffic the kernel probes the TV, then every
+ *   ATV_KEEPINTVL_S. A TV that answers keeps the session; one off the network does not.
+ * - User timeout: data (a key, or a keepalive probe) not acknowledged for ATV_USER_TIMEOUT_MS
+ *   ends the session with ETIMEDOUT (it overrides the keepalive count). So a TV that left the
+ *   network is found about 5-9 s after the last traffic, and poll() reports it.
+ * Limits: a key written in the first seconds after the TV left still goes into the socket
+ * buffer and is lost (the old 15 s rule had a longer blind window), and TCP proves the TV's
+ * network stack, not its remote service. No silence rule is kept: it cannot tell a TV that does
+ * not ping from a dead one, and TCP finds the dead one. */
+#define ATV_KEEPIDLE_S         5
+#define ATV_KEEPINTVL_S        2
+#define ATV_KEEPCNT            3
+#define ATV_USER_TIMEOUT_MS    8000
+#ifndef TCP_USER_TIMEOUT
+#define TCP_USER_TIMEOUT       18
 #endif
-/* A stale session is replaced in the idle loop, not at the next send (the TLS handshake took
- * 1-2 s on a Hub, and the keys pressed meanwhile went out together): only while the TV is in
- * use, a command sent within this time, so a TV that sleeps without pinging is not reconnected
- * every 15 s all night. A Shield measured on a Hub pinged every 5-11 s, at times 24 s apart. */
+/* A session lost while the TV is in use (a command within this time) is opened again once by
+ * the idle loop, so the next key does not wait for the TLS handshake (1-2 s on a Hub, and the
+ * keys pressed meanwhile went out together). Once per command: a TV that closes every session
+ * is not reconnected in a loop. */
 #ifndef ATV_ACTIVE_MS
 #define ATV_ACTIVE_MS         600000
 #endif
 /* After a failed connect, commands fail at once for this long instead of each waiting for
- * its own connect timeout */
+ * its own connect timeout. A key-up owed to the TV does not wait for it. */
+#ifndef ATV_CONNECT_BACKOFF_MS
 #define ATV_CONNECT_BACKOFF_MS 3000
+#endif
 /* A held key with no repeat or release for this long is released (a lost release kept the
  * key down on the TV); the hub's IR hold deadline is the same */
+#ifndef ATV_HOLD_DEADLINE_MS
 #define ATV_HOLD_DEADLINE_MS   600
+#endif
+/* A key-up the TV did not get (it did not answer) is tried again after ATV_UP_RETRY_MS, then
+ * after twice as long each time up to ATV_UP_RETRY_MAX_MS, for ATV_UP_GIVEUP_MS in all: a TV off
+ * the network makes each try wait for the 1.5 s connect timeout, and the plugin reads no command
+ * meanwhile. It also goes out first on any session opened in that time. */
+#define ATV_UP_RETRY_MS        1000
+#define ATV_UP_RETRY_MAX_MS    8000
+#ifndef ATV_UP_GIVEUP_MS
+#define ATV_UP_GIVEUP_MS       30000
+#endif
 /* A repeat that waited this long in the queue is dropped: replayed late, it overshoots */
 #define ATV_STALE_REPEAT_MS    1000
 
@@ -731,12 +762,17 @@ static const br_x509_class px509_vtable = {
     px509_get_pkey
 };
 
+/* Why the last socket read or write of the session failed: an errno, 0 when the TV closed the
+ * connection, -1 when none failed (reset for each session) */
+static int s_sock_err = -1;
+
 static int sock_read(void *ctx, unsigned char *buf, size_t len) {
     int fd = *(int *)ctx;
     for (;;) {
         ssize_t rlen = recv(fd, buf, len, 0);
         if (rlen <= 0) {
             if (rlen < 0 && errno == EINTR) continue;
+            s_sock_err = rlen < 0 ? errno : 0;
             return -1;
         }
         return (int)rlen;
@@ -749,10 +785,25 @@ static int sock_write(void *ctx, const unsigned char *buf, size_t len) {
         ssize_t wlen = send(fd, buf, len, MSG_NOSIGNAL);
         if (wlen <= 0) {
             if (wlen < 0 && errno == EINTR) continue;
+            s_sock_err = wlen < 0 ? errno : EPIPE;
             return -1;
         }
         return (int)wlen;
     }
+}
+
+/* TCP liveness of the control session (see ATV_KEEPIDLE_S). Returns 0 when every option is
+ * set. */
+static int set_liveness_opts(int fd) {
+    int one = 1, idle = ATV_KEEPIDLE_S, intvl = ATV_KEEPINTVL_S, cnt = ATV_KEEPCNT;
+    unsigned int user_timeout = ATV_USER_TIMEOUT_MS;
+    int r = 0;
+    r |= setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+    r |= setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle));
+    r |= setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &intvl, sizeof(intvl));
+    r |= setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &cnt, sizeof(cnt));
+    r |= setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &user_timeout, sizeof(user_timeout));
+    return r ? -1 : 0;
 }
 
 /* Returns the message length, 0 for a message larger than out (read and dropped: failing
@@ -811,12 +862,29 @@ typedef struct {
     unsigned char iobuf[BR_SSL_BUFSIZE_BIDI];
     char host[64];
     int connected;
-    uint64_t last_rx_ms;  /* last message from the TV */
+    uint64_t connected_ms; /* when the session was ready */
+    uint64_t last_rx_ms;   /* last message from the TV */
+    unsigned rx_msgs;      /* messages from the TV on this session, pings included */
+    unsigned rx_pings;
 } ctl_session_t;
 
 static ctl_session_t s_ctl;
 
-static void ctl_disconnect(void) {
+/* ms since the session was ready, for the logs */
+static unsigned ctl_age_ms(void) {
+    return s_ctl.connected ? (unsigned)(mono_ms() - s_ctl.connected_ms) : 0;
+}
+
+/* Closes the control session. A session that was ready logs one line on how it ended, with
+ * what came from the TV on it: on a Hub test it shows whether the TV pings at all. */
+static void ctl_disconnect(const char *why) {
+    if (s_ctl.connected) {
+        uint64_t now = mono_ms();
+        printf("[*] android-tv: session to %s ended after %u ms (%s): %u messages from the TV, %u pings, "
+               "last one %u ms before the end\n",
+               s_ctl.host, (unsigned)(now - s_ctl.connected_ms), why ? why : "closed", s_ctl.rx_msgs,
+               s_ctl.rx_pings, (unsigned)(now - s_ctl.last_rx_ms));
+    }
     if (s_ctl.connected || s_ctl.fd >= 0) {
         br_ssl_engine_close(&s_ctl.sc.eng);
         if (s_ctl.fd >= 0) close(s_ctl.fd);
@@ -824,6 +892,21 @@ static void ctl_disconnect(void) {
         s_ctl.connected = 0;
         s_ctl.host[0] = '\0';
     }
+}
+
+/* Why the session failed, after a failed read or write: the socket error (ETIMEDOUT = the TV
+ * stopped acknowledging, keepalive or user timeout), else the last recv/send error */
+static const char *ctl_fail_reason(char *buf, size_t sz) {
+    int so_err = 0;
+    socklen_t slen = sizeof(so_err);
+    if (s_ctl.fd >= 0) getsockopt(s_ctl.fd, SOL_SOCKET, SO_ERROR, &so_err, &slen);
+    int tls_err = br_ssl_engine_last_error(&s_ctl.sc.eng);
+    if (so_err || s_sock_err > 0) snprintf(buf, sz, "%s", strerror(so_err ? so_err : s_sock_err));
+    else if (s_sock_err == 0) snprintf(buf, sz, "closed by the TV");
+    else if (tls_err != BR_ERR_OK) snprintf(buf, sz, "TLS error %d", tls_err);
+    else if (br_ssl_engine_current_state(&s_ctl.sc.eng) == BR_SSL_CLOSED) snprintf(buf, sz, "TLS close from the TV");
+    else snprintf(buf, sz, "message from the TV not readable");
+    return buf;
 }
 
 static void init_bearssl_client_trimmed(br_ssl_client_context *cc) {
@@ -900,7 +983,7 @@ static int ctl_connect_once(const char *host) {
 
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+    if (set_liveness_opts(fd) != 0) printf("[-] android-tv: TCP keepalive options not set: %s\n", strerror(errno));
 
     /* Non-blocking connect with 1.5s timeout */
     int flags = fcntl(fd, F_GETFL, 0);
@@ -954,6 +1037,7 @@ static int ctl_connect_once(const char *host) {
     }
 
     s_ctl.fd = fd;
+    s_sock_err = -1;
     br_ssl_client_reset(&s_ctl.sc, host, 0);
     br_sslio_init(&s_ctl.ioc, &s_ctl.sc.eng, sock_read, &s_ctl.fd, sock_write, &s_ctl.fd);
 
@@ -966,36 +1050,37 @@ static int ctl_connect_once(const char *host) {
     unsigned char tmp[2048];
     int r = read_delimited_msg(&s_ctl.ioc, tmp, sizeof(tmp));
     if (r < 0) {
-        ctl_disconnect();
+        ctl_disconnect(NULL);
         return -1;
     }
 
     if (br_sslio_write_all(&s_ctl.ioc, s_remote_configure, sizeof(s_remote_configure)) != 0 ||
         br_sslio_flush(&s_ctl.ioc) != 0) {
-        ctl_disconnect();
+        ctl_disconnect(NULL);
         return -1;
     }
 
     r = read_delimited_msg(&s_ctl.ioc, tmp, sizeof(tmp));
     if (r < 0) {
-        ctl_disconnect();
+        ctl_disconnect(NULL);
         return -1;
     }
 
     if (br_sslio_write_all(&s_ctl.ioc, s_remote_set_active, sizeof(s_remote_set_active)) != 0 ||
         br_sslio_flush(&s_ctl.ioc) != 0) {
-        ctl_disconnect();
+        ctl_disconnect(NULL);
         return -1;
     }
 
     if (check_tv_pin(host, &s_ctl.px509) != 0) {
-        ctl_disconnect();
+        ctl_disconnect(NULL);
         return -1;
     }
 
     s_ctl.connected = 1;
-    s_ctl.last_rx_ms = mono_ms();
-    strncpy(s_ctl.host, host, sizeof(s_ctl.host) - 1);
+    s_ctl.connected_ms = s_ctl.last_rx_ms = mono_ms();
+    s_ctl.rx_msgs = s_ctl.rx_pings = 0;
+    snprintf(s_ctl.host, sizeof(s_ctl.host), "%s", host);
     /* The TV's MAC, for Wake-on-LAN when it is off the network later */
     make_data_dir();
     wol_learn(ATV_DATA_DIR, host);
@@ -1003,18 +1088,79 @@ static int ctl_connect_once(const char *host) {
     return 0;
 }
 
-static int ctl_connect(const char *host) {
+/* =========================================================================
+ * Keys down on the TV
+ * ========================================================================= */
+/* The key the TV has down: a START_LONG (press or repeat) went out on a session and no END_LONG
+ * since. Its END_LONG is owed to the TV, which keeps repeating a key whose up it never gets
+ * (on the Shield a replaced session did not seem to lift it: the stuck keys came with session
+ * replacements; whether a key-up on a new session lifts a key pressed on the old one is not
+ * proven either, but it is the only key-up left to send). owed_ms: when the Hub let go of the
+ * key and the up could not be sent (0 while the Hub still holds it). */
+static struct {
+    int keycode;
+    char host[64];
+    uint64_t owed_ms;
+    uint64_t next_try_ms;
+    unsigned retry_ms;
+} s_down;
+
+/* Writes one message on the control session. Returns 0, or -1 when the write failed (the
+ * session is broken then: the caller closes it). */
+static int ctl_write_payload(const unsigned char *payload, size_t payload_len) {
+    unsigned char frame[2048];
+    size_t hdr_len = encode_varint(frame, payload_len);
+    if (hdr_len + payload_len > sizeof(frame)) return -1;
+    memcpy(&frame[hdr_len], payload, payload_len);
+    if (br_sslio_write_all(&s_ctl.ioc, frame, hdr_len + payload_len) != 0 || br_sslio_flush(&s_ctl.ioc) != 0) {
+        return -1;
+    }
+    return 0;
+}
+
+/* Writes the owed key-up on the current session, when the key is down on this host. Returns 0
+ * when written or nothing is owed here, -1 when the write failed. */
+static int ctl_write_owed_up(const char *note) {
+    if (!s_down.keycode || !s_ctl.connected || strcmp(s_ctl.host, s_down.host) != 0) return 0;
+    unsigned char buf[32];
+    size_t len = build_remote_key_inject(buf, sizeof(buf), s_down.keycode, DIR_END_LONG);
+    if (len == 0 || ctl_write_payload(buf, len) != 0) return -1;
+    if (note) printf("[*] android-tv: key %d released %s\n", s_down.keycode, note);
+    else if (s_debug) printf("[d] android-tv: +%u ms: key %d up\n", ctl_age_ms(), s_down.keycode);
+    s_down.keycode = 0;
+    s_down.owed_ms = 0;
+    return 0;
+}
+
+/* Closes the session on purpose: a key down on the TV goes up first */
+static void ctl_close(const char *why) {
+    if (s_ctl.connected && ctl_write_owed_up("before closing the session") != 0) {
+        printf("[-] android-tv: key %d release not written before closing the session\n", s_down.keycode);
+    }
+    ctl_disconnect(why);
+}
+
+/* force: a key-up owed to the TV, which does not wait for the backoff of a failed connect */
+static int ctl_connect(const char *host, int force) {
     static uint64_t s_fail_ms = 0;
     static char s_fail_host[64] = {0};
     if (!host || !host[0]) return -1;
     if (s_ctl.connected && strcmp(s_ctl.host, host) == 0) return 0;
-    ctl_disconnect();
+    if (s_ctl.connected) ctl_close("command for another host");
+    else ctl_disconnect(NULL);
     uint64_t now = mono_ms();
-    if (s_fail_ms && strcmp(s_fail_host, host) == 0 && now - s_fail_ms < ATV_CONNECT_BACKOFF_MS) {
+    if (!force && s_fail_ms && strcmp(s_fail_host, host) == 0 && now - s_fail_ms < ATV_CONNECT_BACKOFF_MS) {
         return -1;
     }
     if (ctl_connect_once(host) == 0) {
         s_fail_ms = 0;
+        /* A key the TV may still have down from the last session goes up before anything else */
+        if (ctl_write_owed_up("on the new session") != 0) {
+            char why[80];
+            printf("[-] android-tv: key %d release not written on the new session\n", s_down.keycode);
+            ctl_disconnect(ctl_fail_reason(why, sizeof(why)));
+            return -1;
+        }
         return 0;
     }
     printf("[-] android-tv: cannot reach %s:%d (TV off the network, or not paired with this Hub)\n",
@@ -1024,7 +1170,8 @@ static int ctl_connect(const char *host) {
     return -1;
 }
 
-/* Handle incoming packets on s_ctl (e.g. RemotePingRequest) */
+/* Reads one message from the TV and answers a ping. Returns 0, -1 on a read error (the session
+ * is gone), -2 when the TV reported an error (RemoteError). */
 static int handle_ctl_read(void) {
     if (!s_ctl.connected || s_ctl.fd < 0) return -1;
 
@@ -1032,7 +1179,11 @@ static int handle_ctl_read(void) {
     int rlen = read_delimited_msg(&s_ctl.ioc, buf, sizeof(buf));
     if (rlen < 0) return -1;
     s_ctl.last_rx_ms = mono_ms();
-    if (rlen == 0) return 0;
+    s_ctl.rx_msgs++;
+    if (rlen == 0) {
+        if (s_debug) printf("[d] android-tv: +%u ms: TV message empty or too large (dropped)\n", ctl_age_ms());
+        return 0;
+    }
 
     /* Parse RemoteMessage fields */
     size_t i = 0;
@@ -1047,11 +1198,13 @@ static int handle_ctl_read(void) {
         }
         int field = (int)(tag >> 3);
         int wire = (int)(tag & 0x07);
-        if (s_debug && field != 8) printf("[d] android-tv: TV message field %d (%d bytes)\n", field, rlen);
+        if (s_debug && field != 8) {
+            printf("[d] android-tv: +%u ms: TV message field %d (%d bytes)\n", ctl_age_ms(), field, rlen);
+        }
         /* RemoteError: the TV refused the last message. Start a clean session for the next one. */
         if (field == 3) {
             printf("[-] android-tv: TV reported an error for the last command, reconnecting\n");
-            return -1;
+            return -2;
         }
 
         if (wire == 0) {
@@ -1077,12 +1230,15 @@ static int handle_ctl_read(void) {
                     if ((b & 0x80) == 0) break;
                     shift += 7;
                 }
+                s_ctl.rx_pings++;
                 /* Echo back RemotePingResponse (Field 9) */
                 unsigned char resp[32];
                 size_t rlen_resp = build_ping_response(resp, sizeof(resp), val1);
-                if (rlen_resp > 0) {
-                    br_sslio_write_all(&s_ctl.ioc, resp, rlen_resp);
-                    br_sslio_flush(&s_ctl.ioc);
+                int ok = rlen_resp > 0 && br_sslio_write_all(&s_ctl.ioc, resp, rlen_resp) == 0 &&
+                         br_sslio_flush(&s_ctl.ioc) == 0;
+                if (s_debug) {
+                    printf("[d] android-tv: +%u ms: TV ping %u (val1 %llu), %s\n", ctl_age_ms(), s_ctl.rx_pings,
+                           (unsigned long long)val1, ok ? "answered" : "answer not written");
                 }
             }
             i += len;
@@ -1093,42 +1249,95 @@ static int handle_ctl_read(void) {
     return 0;
 }
 
+/* Reads every message waiting on the session: on the socket, and what BearSSL already holds
+ * decrypted (poll() sees only the socket: a ping that came in the same TLS record as the TV's
+ * last handshake message waited there until the TV sent something else). Run before each write,
+ * so a session the TV ended (closed, reset, or no longer acknowledging) is found before a key
+ * is written into it. Returns 0 while the session is up, -1 when it ended (it is closed). */
+static int ctl_read_pending(void) {
+    for (;;) {
+        if (!s_ctl.connected || s_ctl.fd < 0) return -1;
+        if (!(br_ssl_engine_current_state(&s_ctl.sc.eng) & BR_SSL_RECVAPP)) {
+            struct pollfd p = { .fd = s_ctl.fd, .events = POLLIN, .revents = 0 };
+            if (poll(&p, 1, 0) <= 0 || !(p.revents & (POLLIN | POLLERR | POLLHUP))) return 0;
+        }
+        int r = handle_ctl_read();
+        if (r != 0) {
+            char why[80];
+            ctl_disconnect(r == -2 ? "the TV reported an error" : ctl_fail_reason(why, sizeof(why)));
+            return -1;
+        }
+    }
+}
+
 static int transmit_payload(const char *host, const unsigned char *payload, size_t payload_len) {
     if (!host || !host[0] || !payload || payload_len == 0) return -1;
 
-    if (s_ctl.connected && mono_ms() - s_ctl.last_rx_ms > ATV_RX_STALE_MS) {
-        printf("[-] android-tv: nothing from %s for %u ms, reconnecting before the send\n",
-               s_ctl.host, (unsigned)(mono_ms() - s_ctl.last_rx_ms));
-        ctl_disconnect();
-    }
-
-    unsigned char frame[2048];
-    size_t hdr_len = encode_varint(frame, payload_len);
-    if (hdr_len + payload_len > sizeof(frame)) return -1;
-    memcpy(&frame[hdr_len], payload, payload_len);
-    size_t frame_total = hdr_len + payload_len;
-
     for (int attempt = 0; attempt < 2; attempt++) {
+        if (s_ctl.connected && strcmp(s_ctl.host, host) == 0) ctl_read_pending();
         if (!s_ctl.connected || strcmp(s_ctl.host, host) != 0) {
-            if (ctl_connect(host) != 0) return -1;
+            if (ctl_connect(host, 0) != 0) return -1;
         }
+        if (ctl_write_payload(payload, payload_len) == 0) return 0;
 
-        if (br_sslio_write_all(&s_ctl.ioc, frame, frame_total) == 0 &&
-            br_sslio_flush(&s_ctl.ioc) == 0) {
-            return 0;
-        }
-
+        char why[80];
         printf("[-] android-tv: Control write failed, reconnecting...\n");
-        ctl_disconnect();
+        ctl_disconnect(ctl_fail_reason(why, sizeof(why)));
     }
     return -1;
 }
 
+/* Sends the END_LONG of the key down on the TV. It does not wait for the connect backoff, and a
+ * failed write gets one new session at once and is written again (as the first message of that
+ * session). When the TV does not answer, the key-up stays owed: the idle loop tries again (see
+ * ATV_UP_RETRY_MS), and any session opened meanwhile writes it first.
+ * Returns 0 when written, 1 when the key is not down on the TV (its press never went out, or its
+ * up already did: nothing to send), -1 when it is still owed. */
+static int send_key_up(const char *host, int keycode) {
+    if (s_down.keycode != keycode || strcmp(s_down.host, host) != 0) {
+        if (s_debug) printf("[d] android-tv: key %d up skipped: not down on the TV\n", keycode);
+        return 1;
+    }
+    for (int attempt = 0; attempt < 2 && s_down.keycode; attempt++) {
+        if (s_ctl.connected && strcmp(s_ctl.host, host) == 0) ctl_read_pending();
+        if (!s_ctl.connected || strcmp(s_ctl.host, host) != 0) {
+            ctl_connect(host, 1);  /* a new session writes the owed up first */
+            break;
+        }
+        if (ctl_write_owed_up(NULL) == 0) return 0;
+        char why[80];
+        printf("[-] android-tv: key %d release write failed, new session\n", keycode);
+        ctl_disconnect(ctl_fail_reason(why, sizeof(why)));
+    }
+    if (!s_down.keycode) return 0;
+    uint64_t now = mono_ms();
+    if (!s_down.owed_ms) {
+        s_down.owed_ms = now;
+        s_down.retry_ms = ATV_UP_RETRY_MS;
+    }
+    s_down.next_try_ms = now + s_down.retry_ms;
+    printf("[-] android-tv: key %d release not sent (the TV does not answer), trying again for %d s\n",
+           keycode, ATV_UP_GIVEUP_MS / 1000);
+    return -1;
+}
+
 static int send_google_tv_key(const char *host, int keycode, int direction) {
+    if (direction == DIR_END_LONG) return send_key_up(host, keycode) < 0 ? -1 : 0;
+    /* Another key still down on the TV goes up first: the TV tracks one key down at a time here */
+    if (direction == DIR_START_LONG && s_down.keycode && s_down.keycode != keycode) {
+        send_key_up(s_down.host, s_down.keycode);
+    }
     unsigned char buf[128];
     size_t len = build_remote_key_inject(buf, sizeof(buf), keycode, direction);
     if (len == 0) return -1;
-    return transmit_payload(host, buf, len);
+    if (transmit_payload(host, buf, len) != 0) return -1;
+    if (s_debug) printf("[d] android-tv: +%u ms: key %d dir %d written\n", ctl_age_ms(), keycode, direction);
+    if (direction == DIR_START_LONG) {
+        s_down.keycode = keycode;
+        snprintf(s_down.host, sizeof(s_down.host), "%s", host);
+        s_down.owed_ms = 0;
+    }
+    return 0;
 }
 
 static int send_google_tv_text(const char *host, const char *text) {
@@ -1617,8 +1826,8 @@ static void do_finish_pair(const char *pin_code) {
     unlink(pin_path);
     write_status_file("pin", "done", "Pairing completed successfully", 1, 1, target_host);
 
-    ctl_disconnect();
-    ctl_connect(target_host);
+    ctl_close("new pairing");
+    ctl_connect(target_host, 0);
 }
 
 /* =========================================================================
@@ -1717,7 +1926,9 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    s_debug = getenv("ATV_DEBUG") != NULL;
+    /* Debug lines: ATV_DEBUG in the environment, or a file "debug" in the plugin's data folder
+     * (on a Hub: touch /data/harmony/plugin-data/android-tv/debug, then restart the plugin) */
+    s_debug = getenv("ATV_DEBUG") != NULL || access(ATV_DATA_DIR "/debug", F_OK) == 0;
     load_state();
     int ident = load_identity();
     if (ident < 0) {
@@ -1733,12 +1944,15 @@ int main(int argc, char **argv) {
 
     /* Pre-connect to paired host if configured */
     if (s_is_paired && s_paired_host[0]) {
-        ctl_connect(s_paired_host);
+        ctl_connect(s_paired_host, 0);
     }
 
-    /* The key down on the TV (START_LONG sent, END_LONG not yet) */
+    /* The key the Hub holds: a press or repeat came, no release yet (for the hold deadline).
+     * What the TV has down is s_down. */
     struct { int keycode; char host[64]; uint64_t last_ms; } held = { 0, "", 0 };
     uint64_t last_cmd_ms = 0;  /* last key or command from the Hub (0: none yet) */
+    char last_cmd_host[64] = {0};
+    int reconnect_once = 0;    /* a session lost while in use may be opened again once */
 
     char buf[4096];
     struct pollfd pfd[2];
@@ -1746,51 +1960,58 @@ int main(int argc, char **argv) {
         int nfds = 1;
         pfd[0].fd = sfd;
         pfd[0].events = POLLIN;
+        pfd[0].revents = 0;
 
         if (s_ctl.connected && s_ctl.fd >= 0) {
             pfd[1].fd = s_ctl.fd;
             pfd[1].events = POLLIN;
+            pfd[1].revents = 0;
             nfds = 2;
         }
 
-        int pr = poll(pfd, nfds, held.keycode ? 100 : 1000);
+        /* Messages BearSSL already decrypted are read without waiting: poll() does not see them */
+        int buffered = nfds > 1 && (br_ssl_engine_current_state(&s_ctl.sc.eng) & BR_SSL_RECVAPP);
+        int timeout = buffered ? 0 : ((held.keycode || s_down.owed_ms) ? 100 : 1000);
+        int pr = poll(pfd, nfds, timeout);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
         }
 
         if (held.keycode && mono_ms() - held.last_ms > ATV_HOLD_DEADLINE_MS) {
-            printf("[-] android-tv: key %d had no repeat or release for %d ms, releasing it\n",
-                   held.keycode, ATV_HOLD_DEADLINE_MS);
             int k = held.keycode;
             held.keycode = 0;
-            send_google_tv_key(held.host, k, DIR_END_LONG);
+            int r = send_key_up(held.host, k);
+            printf("[-] android-tv: key %d had no repeat or release for %d ms, released it: %s\n", k,
+                   ATV_HOLD_DEADLINE_MS, r == 0 ? "key-up sent" : (r > 0 ? "it was not down on the TV" : "key-up owed"));
         }
 
-        /* 1. Handle incoming message or disconnect from TV (pings, etc.) */
-        if (nfds > 1 && (pfd[1].revents & (POLLIN | POLLERR | POLLHUP))) {
-            /* Read every message BearSSL already holds: poll() sees only the socket, and a
-             * ping left in the buffer went unanswered until the TV dropped the session */
-            do {
-                if (handle_ctl_read() != 0) {
-                    printf("[*] android-tv: Control session closed, will reconnect on next command\n");
-                    ctl_disconnect();
-                    break;
-                }
-            } while (s_ctl.connected && (br_ssl_engine_current_state(&s_ctl.sc.eng) & BR_SSL_RECVAPP));
+        /* 1. Messages from the TV (pings, etc.), or the end of the session. Keepalive or the
+         * user timeout ending it shows here as POLLERR. */
+        if (nfds > 1 && (buffered || (pfd[1].revents & (POLLIN | POLLERR | POLLHUP)))) {
+            if (ctl_read_pending() != 0 && reconnect_once && last_cmd_host[0] &&
+                mono_ms() - last_cmd_ms < ATV_ACTIVE_MS) {
+                /* Lost while the TV is in use: open it again now (once per command), so the
+                 * next key goes out at once. A key the TV has down goes up on it first. */
+                reconnect_once = 0;
+                printf("[*] android-tv: session lost while the TV is in use, reconnecting once\n");
+                ctl_connect(last_cmd_host, 0);
+            }
         }
 
-        /* Stale session while the TV is in use and no key is down: replace it now, so the
-         * next key goes out at once. A failed connect leaves the session closed: the next
-         * command connects (as before), nothing retries here. */
-        if (s_ctl.connected && !held.keycode && last_cmd_ms &&
-            mono_ms() - last_cmd_ms < ATV_ACTIVE_MS && mono_ms() - s_ctl.last_rx_ms > ATV_RX_STALE_MS) {
-            char h[sizeof(s_ctl.host)];
-            snprintf(h, sizeof(h), "%s", s_ctl.host);
-            printf("[-] android-tv: nothing from %s for %u ms, reconnecting now\n",
-                   h, (unsigned)(mono_ms() - s_ctl.last_rx_ms));
-            ctl_disconnect();
-            ctl_connect(h);
+        /* A key-up the TV did not get: try again while it is owed (the key repeats on the TV
+         * until it gets it), then give up */
+        if (s_down.keycode && s_down.owed_ms && !held.keycode && !s_ctl.connected &&
+            mono_ms() >= s_down.next_try_ms) {
+            if (mono_ms() - s_down.owed_ms > ATV_UP_GIVEUP_MS) {
+                printf("[-] android-tv: key %d release not sent in %d s, giving up\n", s_down.keycode,
+                       ATV_UP_GIVEUP_MS / 1000);
+                s_down.keycode = 0;
+                s_down.owed_ms = 0;
+            } else if (ctl_connect(s_down.host, 1) != 0) {
+                s_down.retry_ms = s_down.retry_ms * 2 > ATV_UP_RETRY_MAX_MS ? ATV_UP_RETRY_MAX_MS : s_down.retry_ms * 2;
+                s_down.next_try_ms = mono_ms() + s_down.retry_ms;
+            }
         }
 
         /* 2. Handle incoming datagram from Hub daemon */
@@ -1842,6 +2063,8 @@ int main(int argc, char **argv) {
 
         if (!host[0]) continue;
         last_cmd_ms = mono_ms();
+        snprintf(last_cmd_host, sizeof(last_cmd_host), "%s", host);
+        reconnect_once = 1;
 
         /* Home Assistant direction prefix: SHORT:, START_LONG:, END_LONG: */
         int direction = DIR_SHORT;
@@ -1874,8 +2097,8 @@ int main(int argc, char **argv) {
         if (is_conn) {
             if (strcasecmp(cmd, "Disconnect") == 0) {
                 if (s_ctl.connected) printf("[*] android-tv: Disconnected from %s\n", s_ctl.host);
-                ctl_disconnect();
-            } else if (ctl_connect(host) != 0) {
+                ctl_close("Disconnect command");
+            } else if (ctl_connect(host, 0) != 0) {
                 printf("[-] android-tv: Connect to %s failed\n", host);
             }
             continue;
@@ -1886,7 +2109,7 @@ int main(int argc, char **argv) {
         if (is_wake) {
             char mac[32] = {0};
             extract_json_str(buf, "mac", mac, sizeof(mac));
-            if (strcasecmp(cmd, "PowerOn") == 0 && ctl_connect(host) == 0) {
+            if (strcasecmp(cmd, "PowerOn") == 0 && ctl_connect(host, 0) == 0) {
                 if (send_google_tv_key(host, KEYCODE_WAKEUP, DIR_SHORT) != 0) printf("[-] android-tv: wake key not sent\n");
             } else if (wol_wake(ATV_DATA_DIR, host, mac, "", 0) != 0) {
                 printf("[-] android-tv: %s is off the network and its MAC is not known: set the device's "
@@ -1938,18 +2161,23 @@ int main(int argc, char **argv) {
         }
         if (s_debug) printf("[d] android-tv: Keycode %d ('%s', dir=%d) -> %s:%d\n", kcode, cmd, direction, host, ATV_PORT_CONTROL);
         if (direction == DIR_START_LONG) {
-            if (held.keycode && held.keycode != kcode) send_google_tv_key(held.host, held.keycode, DIR_END_LONG);
+            if (held.keycode && held.keycode != kcode) send_key_up(held.host, held.keycode);
             held.keycode = kcode;
             snprintf(held.host, sizeof(held.host), "%s", host);
-            held.last_ms = mono_ms();
         } else if (direction == DIR_END_LONG && held.keycode == kcode) {
             held.keycode = 0;
         }
-        if (send_google_tv_key(host, kcode, direction) != 0) printf("[-] android-tv: key %d not sent\n", kcode);
+        /* A key-up logs itself when it cannot be sent (it stays owed) */
+        if (send_google_tv_key(host, kcode, direction) != 0 && direction != DIR_END_LONG) {
+            printf("[-] android-tv: key %d not sent\n", kcode);
+        }
+        /* The hold deadline counts from when the key went out: a connect before it (1-2 s)
+         * released a key the Hub still held */
+        if (direction == DIR_START_LONG) held.last_ms = mono_ms();
     }
 
     polo_close();
-    ctl_disconnect();
+    ctl_close("plugin stopping");
     close(sfd);
     unlink(sock_path);
     printf("[*] android-tv daemon stopped\n");

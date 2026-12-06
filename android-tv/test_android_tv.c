@@ -87,6 +87,21 @@ int main(int argc, char **argv) {
         assert(write_blob(path, s_cert, s_cert_len, 0644) == 0);
     }
 
+    /* The control session is watched by TCP: keepalive and a user timeout on its socket */
+    int tfd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(tfd >= 0);
+    assert(set_liveness_opts(tfd) == 0);
+    int opt = 0;
+    unsigned int uv = 0;
+    socklen_t vl = sizeof(opt);
+    assert(getsockopt(tfd, SOL_SOCKET, SO_KEEPALIVE, &opt, &vl) == 0 && opt == 1);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_KEEPIDLE, &opt, &vl) == 0 && opt == ATV_KEEPIDLE_S);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_KEEPINTVL, &opt, &vl) == 0 && opt == ATV_KEEPINTVL_S);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_KEEPCNT, &opt, &vl) == 0 && opt == ATV_KEEPCNT);
+    vl = sizeof(uv);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_USER_TIMEOUT, &uv, &vl) == 0 && uv == ATV_USER_TIMEOUT_MS);
+    close(tfd);
+
     printf("android_tv self-check OK\n");
     return 0;
 }
