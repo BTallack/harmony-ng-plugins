@@ -1,7 +1,7 @@
 {
   "id": "ps5-remote",
   "name": "PlayStation 5 Remote Play",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
@@ -21,8 +21,9 @@
     "button_label": "Pair with PS5",
     "description": "Link this Hub as a Remote Play client using the 8-digit PIN from PS5 Settings > System > Remote Play > Link Device.",
     "host_label": "PS5 IP Address / Hostname",
-    "instructions": "Enable Remote Play on your PS5, set your PSN Account ID below (or enter <PSN Account ID>:<8-digit PIN> in the PIN box), then open Link Device on the PS5.",
-    "prompt": "Enter the 8-digit Link Device PIN (or <AccountID>:<PIN>):"
+    "instructions": "Save your PS5 IP and PSN Account ID first and send Connect once (or set Link Device PIN below and save), then open Link Device on the PS5 and enter the 8-digit PIN.",
+    "prompt": "Enter the 8-digit PIN shown on PS5 Link Device:",
+    "pin_length": 8
   },
   "device_definition": {
     "device_type": "ps5",
@@ -39,6 +40,12 @@
         "label": "PSN Account ID (base64, 0x-hex, or decimal)",
         "type": "string",
         "placeholder": "base64 (12 chars) or 0x..."
+      },
+      {
+        "key": "link_pin",
+        "label": "Link Device PIN (optional one-time 8-digit PIN to auto-pair)",
+        "type": "password",
+        "placeholder": "8-digit PIN from PS5 Link Device"
       },
       {
         "key": "login_pin",

@@ -94,12 +94,66 @@ static void release_active_keys(void) {
     }
 }
 
+static int pair_with_pin_str(const char *host, const char *acct_str, const char *pin_str,
+                             const char *login_pin, ps5_creds_t *out, char *err, size_t err_sz) {
+    uint8_t acct_bytes[8];
+    if (!acct_str || !acct_str[0] || ps5_parse_account_id(acct_str, acct_bytes) != 0) {
+        snprintf(err, err_sz, "Missing or invalid PSN Account ID (base64, 0x-hex, or decimal)");
+        return -1;
+    }
+
+    char clean_pin[16] = "";
+    size_t pn = 0;
+    for (const char *p = pin_str ? pin_str : ""; *p && pn + 1 < sizeof(clean_pin); p++) {
+        if (*p >= '0' && *p <= '9') clean_pin[pn++] = *p;
+        else if (*p != ' ' && *p != '\t' && *p != '-') { pn = 99; break; }
+    }
+    clean_pin[pn < sizeof(clean_pin) ? pn : 0] = '\0';
+    if (pn != 8) {
+        snprintf(err, err_sz, "PIN must be 8 digits from PS5 Link Device screen");
+        return -1;
+    }
+    uint32_t pin_val = (uint32_t)strtoul(clean_pin, NULL, 10);
+
+    if (ps5_register_console(host, g_sess_port, acct_bytes, pin_val, 8000, out, err, err_sz) != 0) {
+        return -1;
+    }
+
+    char use_login[16] = "";
+    if (login_pin && login_pin[0]) {
+        snprintf(use_login, sizeof(use_login), "%s", login_pin);
+    } else {
+        ps5_creds_t prev;
+        if (ps5_load_creds(host, &prev) == 0 && prev.login_pin[0]) {
+            snprintf(use_login, sizeof(use_login), "%s", prev.login_pin);
+        }
+    }
+    if (ps5_valid_login_pin(use_login)) {
+        memcpy(out->login_pin, use_login, 5);
+    }
+
+    if (ps5_save_creds(host, out) != 0) {
+        snprintf(err, err_sz, "Failed saving PS5 pairing credentials");
+        return -1;
+    }
+    (void)ps5_save_account_id(host, acct_str);
+
+    char cfg_json[256];
+    snprintf(cfg_json, sizeof(cfg_json), "\"regist_key\":\"%s\",\"morning\":\"%s\"",
+             out->regist_key, out->morning_hex);
+    printf("[+] %s: paired with PS5 %s (%s)\n", PS5_PLUGIN_ID, host,
+           out->nickname[0] ? out->nickname : "console");
+    plg_status(PS5_PLUGIN_ID, 1, "finish_pair", "done", "Paired with PS5.", cfg_json);
+    return 0;
+}
+
 static int resolve_creds(const char *host, const char *buf, ps5_creds_t *out, char *err, size_t err_sz) {
-    char rk[32] = "", morning[48] = "", login_pin[16] = "", acct[64] = "";
+    char rk[32] = "", morning[48] = "", login_pin[16] = "", acct[96] = "", link_pin[32] = "";
     plg_json_str(buf, "regist_key", rk, sizeof(rk));
     plg_json_str(buf, "morning", morning, sizeof(morning));
     plg_json_str(buf, "login_pin", login_pin, sizeof(login_pin));
     plg_json_str(buf, "account_id", acct, sizeof(acct));
+    plg_json_str(buf, "link_pin", link_pin, sizeof(link_pin));
 
     if (host && host[0] && acct[0]) {
         (void)ps5_save_account_id(host, acct);
@@ -120,7 +174,12 @@ static int resolve_creds(const char *host, const char *buf, ps5_creds_t *out, ch
         return 0;
     }
 
-    snprintf(err, err_sz, "Not paired with PS5 (run pairing or set regist_key & morning)");
+    if (host && host[0] && link_pin[0]) {
+        if (!acct[0]) (void)ps5_load_account_id(host, acct, sizeof(acct));
+        return pair_with_pin_str(host, acct, link_pin, login_pin, out, err, err_sz);
+    }
+
+    snprintf(err, err_sz, "Not paired with PS5 (set link_pin + account_id, run pairing, or set regist_key & morning)");
     return -1;
 }
 
@@ -362,58 +421,12 @@ static void handle_pair(const char *buf, const plg_msg_t *m) {
         pin_str = colon + 1;
     }
 
-    uint8_t acct_bytes[8];
-    if (!acct_str[0] || ps5_parse_account_id(acct_str, acct_bytes) != 0) {
-        plg_status(PS5_PLUGIN_ID, 0, "finish_pair", "error",
-                   "Missing or invalid PSN Account ID (base64, 0x-hex, or decimal). Enter <AccountID>:<PIN> or set it in device settings.", "");
-        return;
-    }
-
-    char clean_pin[16] = "";
-    size_t pn = 0;
-    for (const char *p = pin_str; *p && pn + 1 < sizeof(clean_pin); p++) {
-        if (*p >= '0' && *p <= '9') clean_pin[pn++] = *p;
-        else if (*p != ' ' && *p != '\t' && *p != '-') { pn = 99; break; }
-    }
-    clean_pin[pn < sizeof(clean_pin) ? pn : 0] = '\0';
-    if (pn != 8) {
-        plg_status(PS5_PLUGIN_ID, 0, "finish_pair", "error", "PIN must be 8 digits from PS5 Link Device screen.", "");
-        return;
-    }
-    uint32_t pin_val = (uint32_t)strtoul(clean_pin, NULL, 10);
-
     ps5_creds_t creds;
-    char err[256];
-    if (ps5_register_console(m->host, g_sess_port, acct_bytes, pin_val, 8000, &creds, err, sizeof(err)) != 0) {
-        plg_status(PS5_PLUGIN_ID, 0, "finish_pair", "error", err, "");
-        return;
-    }
-
-    /* Preserve any previously saved login_pin for this host or incoming config */
-    char login_pin[16] = "";
+    char login_pin[16] = "", err[256] = "";
     plg_json_str(buf, "login_pin", login_pin, sizeof(login_pin));
-    if (!login_pin[0]) {
-        ps5_creds_t prev;
-        if (ps5_load_creds(m->host, &prev) == 0 && prev.login_pin[0]) {
-            snprintf(login_pin, sizeof(login_pin), "%s", prev.login_pin);
-        }
+    if (pair_with_pin_str(m->host, acct_str, pin_str, login_pin, &creds, err, sizeof(err)) != 0) {
+        plg_status(PS5_PLUGIN_ID, 0, "finish_pair", "error", err, "");
     }
-    if (ps5_valid_login_pin(login_pin)) {
-        memcpy(creds.login_pin, login_pin, 5);
-    }
-
-    if (ps5_save_creds(m->host, &creds) != 0) {
-        plg_status(PS5_PLUGIN_ID, 0, "finish_pair", "error", "Failed saving PS5 pairing credentials.", "");
-        return;
-    }
-    (void)ps5_save_account_id(m->host, acct_str);
-
-    char cfg_json[256];
-    snprintf(cfg_json, sizeof(cfg_json), "\"regist_key\":\"%s\",\"morning\":\"%s\"",
-             creds.regist_key, creds.morning_hex);
-    printf("[+] %s: paired with PS5 %s (%s)\n", PS5_PLUGIN_ID, m->host,
-           creds.nickname[0] ? creds.nickname : "console");
-    plg_status(PS5_PLUGIN_ID, 1, "finish_pair", "done", "Paired with PS5.", cfg_json);
 }
 
 static void handle_command(const char *buf) {
