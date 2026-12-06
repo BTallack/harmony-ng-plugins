@@ -235,7 +235,7 @@ The plugin remembers the key of each TV on the first session after pairing and r
 ### Commands Not Arriving / Debug Log
 The plugin logs to `/tmp/plugins/android-tv.log`. Lines starting with `[-]` explain a dropped or failed command: TV unreachable, TV error for the last command (the plugin reconnects), key released after a lost release, a key-up the TV did not get yet. Each session that ends logs one line: how long it lasted, why it ended ("closed by the TV", "TLS close from the TV", "Connection timed out" when the TV stopped acknowledging, ...), and how many messages and pings came from the TV on it.
 
-To also log every key sent and every message from the TV (pings included, with the ms since the session started), create the file `/data/harmony/plugin-data/android-tv/debug` and restart the plugin, or start it with `ATV_DEBUG=1` in its environment. Off by default: the log is kept in RAM.
+To also log every key sent and every message from the TV (pings included, with the ms since the session started), create the file `/data/harmony/plugin-data/android-tv/debug` and restart the plugin, or start it with `ATV_DEBUG=1` in its environment. Off by default: the log is kept in RAM. The file stays on flash across reboots: delete it and restart the plugin to turn the debug lines off. The Hub empties a plugin log that grows over 256 KB, which with debug lines on and a TV that pings every 5 s takes about 5 hours.
 
 The session is watched by TCP (keepalive after 5 s without traffic, 8 s limit for data the TV does not acknowledge), not by the TV's pings: a TV that does not ping keeps its session, and one that left the network is found within about 10 s.
 
