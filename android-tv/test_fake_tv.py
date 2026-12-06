@@ -65,7 +65,7 @@ class FakeTV:
         self.tls_close = False          # end each session with a TLS close_notify after the handshake
         self.stall = False              # stop reading the session (its receive window fills)
         self.reset = False              # with stall: then end it with a TCP reset
-        self.ping_then_reset = False    # after the next command: a ping, then a TCP reset at once
+        self.ping_then_reset = False    # after the next key: a ping, then a TCP reset at once
         self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.ctx.load_cert_chain(CERT, KEY)
         self.srv = None
@@ -142,7 +142,7 @@ class FakeTV:
                 body = f.read(read_varint(f))
                 field = body[0] >> 3 if body[0] < 0x80 else ((body[0] & 0x7F) | (body[1] << 7)) >> 3
                 self.msgs.put((n, field, body))
-                if self.ping_then_reset and field != 9:
+                if self.ping_then_reset and field == 10:
                     self.ping_then_reset = False
                     conn.sendall(PING)
                     conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
@@ -520,13 +520,15 @@ try:
     time.sleep(0.3)
 
     # The TV resets the session right after a ping: the answer cannot be written, and the
-    # session is ended at once (logged), not at the next read or write
+    # session is ended at once (logged), not at the next read or write. Channel digits go out
+    # 100 ms apart without reading the session: the reset is in before the plugin reads the ping
+    # (before the second digit), so its answer cannot be written (no race with the reset).
     tv.drain()
     tv.silent = True
     tv.ping_then_reset = True
-    send('Home')
+    send('channel:12')
     tv.next()
-    time.sleep(0.5)
+    time.sleep(0.6)
     log.flush()
     check('ping answer not written: logged and the session ended',
           re.search(r'answer to TV ping \d+ not written, session lost', open(os.path.join(WORK, 'plugin.log')).read())
