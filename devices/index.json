@@ -42,6 +42,19 @@
       "file": "devices/onkyo-eiscp.json"
     },
     {
+      "id": "ps5",
+      "name": "Sony PlayStation 5",
+      "manufacturer": "Sony",
+      "model": "PlayStation 5 (Remote Play + BT Wake)",
+      "category": "console",
+      "description": "Control PS5 over LAN via Remote Play (buttons, holds, Rest wake/sleep, liberation macro) with optional Bluetooth cold wake via ps5-wake.",
+      "transports": [
+        "plugin"
+      ],
+      "file": "devices/ps5.json",
+      "plugin": "ps5-remote"
+    },
+    {
       "id": "samsung-tv",
       "name": "Samsung Smart TV (Tizen)",
       "manufacturer": "Samsung",

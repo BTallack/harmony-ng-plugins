@@ -79,6 +79,19 @@ build_tv() {
 build_tv sony-bravia sony_bravia.c test_fake_bravia.py -DBRAVIA_PORT=18080
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
+echo "[*] ps5-remote self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    "$ROOT/ps5-remote/test_ps5_remote.c" "$LIB" -o "$WORK/ps5_remote_selfcheck"
+"$WORK/ps5_remote_selfcheck"
+echo "[*] ps5-remote fake PS5"
+E2E_PS5="$WORK/ps5_remote_e2e"
+rm -rf "$E2E_PS5" && mkdir -p "$E2E_PS5"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    -DPS5_DISCOVERY_PORT=29302 -DPS5_SESSION_PORT=29295 -DPS5_STREAM_PORT=29296 \
+    -DPS5_REGIST_SETTLE_MS=10 -DPS5_WAKE_POLL_MS=80 -DPS5_WAKE_TIMEOUT_MS=3000 -DPS5_INTER_REPEAT_MS=40 \
+    "$ROOT/ps5-remote/ps5_remote.c" "$LIB" -o "$E2E_PS5/ps5_remote"
+timeout 60 python3 "$ROOT/ps5-remote/test_fake_ps5.py" "$E2E_PS5/ps5_remote" "$E2E_PS5" || {
+    echo "--- plugin log ---"; cat "$E2E_PS5/plugin.log"; exit 1; }
 build_tv template my_plugin.c test_my_plugin.py
 
 echo "[+] Host tests passed"
