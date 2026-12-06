@@ -18,6 +18,7 @@ This repository contains official reference plugins, curated device templates, p
 | **LG webOS TV** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
 | **Sony Bravia TV** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
 | **Wake-on-LAN** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
+| **Apple TV (Companion Link)** | `apple-tv` | Apple TV HD & 4K (tvOS 13+): remote keys with holds, apps, power, Wake-on-LAN. 4-digit PIN pairing & mDNS port discovery. | `appletv` |
 
 ---
 
@@ -27,6 +28,7 @@ Ready-made combined device configurations for Harmony-NG ([`devices/index.json`]
 
 | Template | ID | Description | Transports | Category |
 | :--- | :--- | :--- | :--- | :--- |
+| **Apple TV** | `apple-tv` | Apple TV HD and 4K over the network with the `apple-tv` Companion Link plugin (PIN pairing, apps, power, Wake-on-LAN). | Plugin, IR | `media` |
 | **Denon / Marantz AV receiver** | `denon-avr` | Network control of Denon and Marantz AV receivers over Telnet (port 23) or HTTP (port 8080). | TCP, HTTP, IR | `receiver` |
 | **Kodi Media Center** | `kodi` | Kodi media centers over JSON-RPC (HTTP, port 8080 by default) or Bluetooth. | HTTP, BT | `media` |
 | **Onkyo / Pioneer / Integra AV receiver** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later), and Integra network receivers over eISCP (TCP port 60128). | TCP, IR | `receiver` |
@@ -50,6 +52,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── switch2-wake/                # Switch 2 Bluetooth LE Wake plugin source, manifest & self-check
 ├── android-tv/                  # Android TV network controller source, manifest & tests
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
+├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
 ├── wol/                         # Wake-on-LAN plugin
 ├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
