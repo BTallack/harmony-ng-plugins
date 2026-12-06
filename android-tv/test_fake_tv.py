@@ -171,6 +171,20 @@ def send(cmd, action='tap', ts=None):
     s.close()
 
 
+def keepalive_ticks():
+    """Keepalive timer of the plugin's socket to the fake TV, in 1/100 s (/proc/net/tcp), None
+    when not armed. Another timer (an unacknowledged write) hides it for a moment: look a few times."""
+    for _ in range(20):
+        for line in open('/proc/net/tcp').read().splitlines()[1:]:
+            f = line.split()
+            if f[2] == '0100007F:1942' and f[3] == '01':   # to 127.0.0.1:6466, established
+                tr, when = f[5].split(':')
+                if tr == '02':
+                    return int(when, 16)
+        time.sleep(0.05)
+    return None
+
+
 def key(m):
     """(keycode, direction) of a RemoteKeyInject message, None for anything else"""
     if m is None or m[1] != 10:
@@ -204,6 +218,9 @@ try:
 
     send('Home')
     check('tap Home -> SHORT keycode 3', key(tv.next()) == (3, 3))
+    # the session's socket is watched by TCP keepalive after 5 s idle (the kernel default is 2 h)
+    ticks = keepalive_ticks()
+    check('control session socket: keepalive armed within 5 s', ticks is not None and ticks <= 500)
 
     send('app:netflix')
     m = tv.next()
