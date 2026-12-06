@@ -47,6 +47,13 @@ Supports explicit direction modifiers:
 
 *Example*: `START_LONG:DPAD_RIGHT` followed by `END_LONG:DPAD_RIGHT`.
 
+The plugin makes sure a key down on the TV gets its key-up: the TV repeats a key until it does.
+- It does not replace a working session between the two. A session that ends anyway (the TV closes it, reports an error, or stops acknowledging, `Disconnect`, a command for another TV) sends the key-up first if it can, and any new session sends it before anything else.
+- It sends a key-up even right after a failed connect (no 3 s wait). When the TV does not answer, it tries again after 1, 2, 4, 8 and 8 s, and gives up after 30 s (logged). A session open to another TV holds a try back only while that TV is in use: after 2 s without a command for it, the session is closed for the try (logged), and that TV's next command opens it again.
+- A key-up written just after the TV left the network, which the TV never acknowledged, is sent again once the session times out.
+- One key down is tracked for all TVs: a key going down on another TV while a key-up is still owed to this one drops that key-up (logged).
+- An `END_LONG` for a key that is not down on the TV (its press never went out) is not sent.
+
 ### 2. Text Input (`text:<string>`)
 Send text directly into search boxes, text fields, or URL inputs on Android TV without typing letter by letter:
 - `text:Stranger Things`
@@ -101,7 +108,7 @@ You can bind any custom app launcher to a Harmony Activity (such as a "Watch App
 
 ### 4. Connection (`Connect`, `Disconnect`)
 - `Connect` opens the control session and sends no key: the next key goes out at once, without a TLS handshake first. Already connected: nothing changes.
-- `Disconnect` closes the session. Nothing reconnects until the next command.
+- `Disconnect` closes the session (a key down on the TV goes up first). Nothing reconnects until the next command.
 
 ### 5. Wake-on-LAN (`PowerOn`, `WakeOnLan`)
 - `PowerOn` sends the wake key when the TV answers. When it does not (switched off, or a standby that turns its network off), the plugin sends a Wake-on-LAN packet instead.
@@ -226,7 +233,11 @@ Versions before 1.2.0 used one RSA key built into the plugin and published with 
 The plugin remembers the key of each TV on the first session after pairing and refuses a TV at that address that shows another key (the log says "different key"). A TV that was reset, or a new TV at the same address, needs pairing again.
 
 ### Commands Not Arriving / Debug Log
-The plugin logs to `/tmp/plugins/android-tv.log`. Lines starting with `[-]` explain a dropped or failed command: TV unreachable, TV error for the last command (the plugin reconnects), session silent for 15 s (the plugin reconnects before the next send), key released after a lost release. Start the plugin with `ATV_DEBUG=1` in its environment to also log every key sent and every message the TV sends (off by default: the log is kept in RAM).
+The plugin logs to `/tmp/plugins/android-tv.log`. Lines starting with `[-]` explain a dropped or failed command: TV unreachable, TV error for the last command (the plugin reconnects), key released after a lost release, a key-up the TV did not get yet. Each session that ends logs one line: how long it lasted, why it ended ("closed by the TV", "TLS close from the TV", "Connection timed out" when the TV stopped acknowledging, ...), and how many messages and pings came from the TV on it.
+
+To also log every key sent and every message from the TV (pings included, with the ms since the session started), create the file `/data/harmony/plugin-data/android-tv/debug` and restart the plugin, or start it with `ATV_DEBUG=1` in its environment. Off by default: the log is kept in RAM. The file stays on flash across reboots: delete it and restart the plugin to turn the debug lines off. The Hub empties a plugin log that grows over 256 KB, which with debug lines on and a TV that pings every 5 s takes about 5 hours.
+
+The session is watched by TCP (keepalive after 5 s without traffic, 8 s limit for data the TV does not acknowledge), not by the TV's pings: a TV that does not ping keeps its session, and one that left the network is found within about 10 s.
 
 ### Firewall & VLAN Configuration
 Ensure local network firewalls permit traffic between your Harmony Hub and Android TV on:

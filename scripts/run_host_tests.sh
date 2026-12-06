@@ -3,8 +3,8 @@
 #  - device templates: checked against the Hub's limits, devices/index.json up to date
 #  - gen_repository.py: the release every Hub runs at the top level, newer ones in "next"
 #  - android-tv key names, app links and generated client certificate (test_android_tv.c)
-#  - android-tv against a fake TV over TLS (test_fake_tv.py: holds, stale repeats, errors,
-#    dead sessions)
+#  - android-tv against a fake TV over TLS (test_fake_tv.py: holds, releases owed to the TV,
+#    stale repeats, errors, a TV that does not ping, lost sessions)
 # Needs gcc, python3, openssl, and BearSSL sources in BEARSSL_DIR. Host BearSSL is built once
 # into $WORK/bearssl_host.
 set -euo pipefail
@@ -37,7 +37,7 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$R
 echo "[*] android-tv fake TV"
 E2E="$WORK/atv_e2e"
 rm -rf "$E2E" && mkdir -p "$E2E"
-gcc -Wall -Werror -DATV_RX_STALE_MS=2500 -DATV_ACTIVE_MS=6000 -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+gcc -Wall -Werror -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-tv/android_tv.c" "$LIB" -o "$E2E/android_tv"
 timeout 180 python3 "$ROOT/android-tv/test_fake_tv.py" "$E2E/android_tv" "$E2E" || {
     echo "--- plugin log ---"; cat "$E2E/plugin.log"; exit 1; }
