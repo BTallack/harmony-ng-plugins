@@ -504,6 +504,10 @@ try:
     check('TLS close from the TV: session end logged with that reason',
           re.search(r'ended after \d+ ms \(TLS close from the TV\)', open(os.path.join(WORK, 'plugin.log')).read())
           is not None)
+    # those sessions got no message: the line says so instead of a "last one" time
+    check('session end with no message from the TV: logged as such',
+          re.search(r'\(TLS close from the TV\): no message from the TV$', open(os.path.join(WORK, 'plugin.log')).read(),
+                    re.M) is not None)
     send('PowerOn', 'press')
     send('PowerOn', 'release')
     m = tv.next()

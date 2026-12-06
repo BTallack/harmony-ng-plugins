@@ -894,10 +894,15 @@ static unsigned ctl_age_ms(void) {
 static void ctl_disconnect(const char *why) {
     if (s_ctl.connected) {
         uint64_t now = mono_ms();
-        printf("[*] android-tv: session to %s ended after %u ms (%s): %u messages from the TV, %u pings, "
-               "last one %u ms before the end\n",
-               s_ctl.host, (unsigned)(now - s_ctl.connected_ms), why ? why : "closed", s_ctl.rx_msgs,
-               s_ctl.rx_pings, (unsigned)(now - s_ctl.last_rx_ms));
+        if (s_ctl.rx_msgs) {
+            printf("[*] android-tv: session to %s ended after %u ms (%s): %u messages from the TV, %u pings, "
+                   "last one %u ms before the end\n",
+                   s_ctl.host, (unsigned)(now - s_ctl.connected_ms), why ? why : "closed", s_ctl.rx_msgs,
+                   s_ctl.rx_pings, (unsigned)(now - s_ctl.last_rx_ms));
+        } else {
+            printf("[*] android-tv: session to %s ended after %u ms (%s): no message from the TV\n",
+                   s_ctl.host, (unsigned)(now - s_ctl.connected_ms), why ? why : "closed");
+        }
     }
     s_up_sent.keycode = 0;
     if (s_ctl.connected || s_ctl.fd >= 0) {
