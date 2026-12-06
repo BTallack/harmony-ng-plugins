@@ -337,6 +337,10 @@ PLG_FN int ps5_search_regist(const char *host, int port, int timeout_ms) {
     sin.sin_family = AF_INET;
     sin.sin_port = htons((uint16_t)port);
     sin.sin_addr = dst;
+    if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) != 0) {
+        close(fd);
+        return -1;
+    }
 
     static const uint8_t probe[5] = {'S', 'R', 'C', '3', 0};
     uint64_t deadline = plg_mono_ms() + (uint64_t)timeout_ms;
@@ -346,21 +350,32 @@ PLG_FN int ps5_search_regist(const char *host, int port, int timeout_ms) {
         uint64_t now = plg_mono_ms();
         if (now >= deadline) break;
         if (now >= next_send) {
-            (void)sendto(fd, probe, sizeof(probe), 0, (struct sockaddr *)&sin, sizeof(sin));
-            next_send = now + 800;
+            if (send(fd, probe, sizeof(probe), 0) < 0) {
+                close(fd);
+                return -1;
+            }
+            next_send = now + 500;
         }
         int64_t rem = (int64_t)(deadline - now);
         struct pollfd pfd = { .fd = fd, .events = POLLIN };
-        int wait_ms = rem > 400 ? 400 : (int)rem;
+        int wait_ms = rem > 300 ? 300 : (int)rem;
         int pr = poll(&pfd, 1, wait_ms);
-        if (pr == 1 && (pfd.revents & POLLIN)) {
-            char rbuf[256];
-            struct sockaddr_in from;
-            socklen_t flen = sizeof(from);
-            ssize_t n = recvfrom(fd, rbuf, sizeof(rbuf), 0, (struct sockaddr *)&from, &flen);
-            if (n >= 4 && from.sin_addr.s_addr == sin.sin_addr.s_addr && memcmp(rbuf, "RES3", 4) == 0) {
+        if (pr == 1) {
+            if (pfd.revents & (POLLERR | POLLHUP)) {
                 close(fd);
-                return 0;
+                return -1;
+            }
+            if (pfd.revents & POLLIN) {
+                char rbuf[256];
+                ssize_t n = recv(fd, rbuf, sizeof(rbuf), 0);
+                if (n < 0) {
+                    close(fd);
+                    return -1;
+                }
+                if (n >= 4 && memcmp(rbuf, "RES3", 4) == 0) {
+                    close(fd);
+                    return 0;
+                }
             }
         }
     }
@@ -370,16 +385,19 @@ PLG_FN int ps5_search_regist(const char *host, int port, int timeout_ms) {
 
 PLG_FN int ps5_map_app_reason(const char *reason, char *err, size_t err_sz) {
     if (!reason || !reason[0]) return 0;
-    if (ps5_strcasecmp(reason, "0x80108b09") == 0) {
+    const char *r = (reason[0] == '0' && (reason[1] == 'x' || reason[1] == 'X')) ? reason + 2 : reason;
+    if (ps5_strcasecmp(r, "80108b09") == 0) {
         snprintf(err, err_sz, "Invalid or expired PS5 Link Device PIN (0x80108b09)");
-    } else if (ps5_strcasecmp(reason, "0x80108b02") == 0) {
+    } else if (ps5_strcasecmp(r, "80108b02") == 0) {
         snprintf(err, err_sz, "Invalid PSN Account ID for this PS5 profile (0x80108b02)");
-    } else if (ps5_strcasecmp(reason, "0x80108b11") == 0) {
+    } else if (ps5_strcasecmp(r, "80108b11") == 0) {
         snprintf(err, err_sz, "Remote Play protocol version mismatch (0x80108b11)");
-    } else if (ps5_strcasecmp(reason, "0x80108b10") == 0) {
+    } else if (ps5_strcasecmp(r, "80108b10") == 0) {
         snprintf(err, err_sz, "Another Remote Play session is already active (0x80108b10)");
-    } else if (ps5_strcasecmp(reason, "0x80108b15") == 0) {
+    } else if (ps5_strcasecmp(r, "80108b15") == 0) {
         snprintf(err, err_sz, "PS5 Remote Play service temporarily unavailable (0x80108b15)");
+    } else if (ps5_strcasecmp(r, "80108bff") == 0) {
+        snprintf(err, err_sz, "PS5 pairing mode not active or malformed request (0x80108bff)");
     } else {
         snprintf(err, err_sz, "PS5 refused request (reason %s)", reason);
     }
@@ -390,12 +408,13 @@ PLG_FN int ps5_register_console(const char *host, int port, const uint8_t accoun
                                 uint32_t pin, int timeout_ms, ps5_creds_t *out,
                                 char *err, size_t err_sz) {
     memset(out, 0, sizeof(*out));
-    int search_ms = timeout_ms < 3000 ? timeout_ms : 3000;
-    if (ps5_search_regist(host, port, search_ms) != 0) {
-        snprintf(err, err_sz, "No response to Remote Play pairing search on port %d UDP; open Link Device on PS5", port);
-        return -1;
+    int search_ms = timeout_ms < 1200 ? timeout_ms : 1200;
+    /* Stock Link Device responds to UDP SRC3 with RES3; Onion HEN / direct IP
+     * exposes TCP /sie/ps5/rp/sess/rgst without binding UDP 9295, so continue
+     * directly to TCP if UDP search fails or gets ECONNREFUSED. */
+    if (ps5_search_regist(host, port, search_ms) == 0) {
+        if (PS5_REGIST_SETTLE_MS > 0) usleep((useconds_t)PS5_REGIST_SETTLE_MS * 1000);
     }
-    if (PS5_REGIST_SETTLE_MS > 0) usleep((useconds_t)PS5_REGIST_SETTLE_MS * 1000);
 
     uint8_t payload[640];
     if (plg_random(payload, 0x1e0) != 0) {

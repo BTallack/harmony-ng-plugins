@@ -186,6 +186,11 @@ static void test_macro_and_creds(void) {
     char acct[64] = "";
     assert(ps5_load_account_id("192.168.1.99", acct, sizeof(acct)) == 0);
     assert(strcmp(acct, "CAcGBQQDAgE=") == 0);
+
+    char rerr[128] = "";
+    assert(ps5_map_app_reason("80108b09", rerr, sizeof(rerr)) == 1 && strstr(rerr, "0x80108b09") != NULL);
+    assert(ps5_map_app_reason("0x80108B09", rerr, sizeof(rerr)) == 1 && strstr(rerr, "0x80108b09") != NULL);
+    assert(ps5_map_app_reason("80108bff", rerr, sizeof(rerr)) == 1 && strstr(rerr, "0x80108bff") != NULL);
     printf("  PASS macro DSL & credential storage roundtrip\n");
 }
 
