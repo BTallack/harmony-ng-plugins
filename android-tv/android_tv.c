@@ -1350,15 +1350,16 @@ static int transmit_payload(const char *host, const unsigned char *payload, size
  * session). When the TV does not answer, the key-up stays owed: the idle loop tries again (see
  * ATV_UP_RETRY_MS), and any session opened meanwhile writes it first. A key-up already owed is
  * left to that schedule: a connect for it on every press or repeat of another key blocked the
- * plugin for the connect timeout each time (TV off the network).
+ * plugin for the connect timeout each time (TV off the network). try_owed: try it now anyway
+ * (a key going down on another TV, which would drop it).
  * Returns 0 when written, 1 when the key is not down on the TV (its press never went out, or its
  * up already did: nothing to send), -1 when it is still owed. */
-static int send_key_up(const char *host, int keycode) {
+static int send_key_up_ex(const char *host, int keycode, int try_owed) {
     if (s_down.keycode != keycode || strcmp(s_down.host, host) != 0) {
         if (s_debug) printf("[d] android-tv: key %d up skipped: not down on the TV\n", keycode);
         return 1;
     }
-    if (s_down.owed_ms && !(s_ctl.connected && strcmp(s_ctl.host, host) == 0)) return -1;
+    if (s_down.owed_ms && !try_owed && !(s_ctl.connected && strcmp(s_ctl.host, host) == 0)) return -1;
     for (int attempt = 0; attempt < 2 && s_down.keycode; attempt++) {
         if (s_ctl.connected && strcmp(s_ctl.host, host) == 0) ctl_read_pending();
         if (!s_ctl.connected || strcmp(s_ctl.host, host) != 0) {
@@ -1371,15 +1372,19 @@ static int send_key_up(const char *host, int keycode) {
         ctl_lost(ctl_fail_reason(why, sizeof(why)));
     }
     if (!s_down.keycode) return 0;
-    uint64_t now = mono_ms();
     if (!s_down.owed_ms) {
+        uint64_t now = mono_ms();
         s_down.owed_ms = now;
         s_down.retry_ms = ATV_UP_RETRY_MS;
+        s_down.next_try_ms = now + s_down.retry_ms;
+        printf("[-] android-tv: key %d release not sent (the TV does not answer), trying again for %d s\n",
+               keycode, ATV_UP_GIVEUP_MS / 1000);
     }
-    s_down.next_try_ms = now + s_down.retry_ms;
-    printf("[-] android-tv: key %d release not sent (the TV does not answer), trying again for %d s\n",
-           keycode, ATV_UP_GIVEUP_MS / 1000);
     return -1;
+}
+
+static int send_key_up(const char *host, int keycode) {
+    return send_key_up_ex(host, keycode, 0);
 }
 
 static int send_google_tv_key(const char *host, int keycode, int direction) {
@@ -1387,7 +1392,7 @@ static int send_google_tv_key(const char *host, int keycode, int direction) {
     /* Another key still down (on this TV or another one) goes up first: the plugin tracks one key
      * down at a time */
     int other = s_down.keycode && (s_down.keycode != keycode || strcmp(s_down.host, host) != 0);
-    if (direction == DIR_START_LONG && other) send_key_up(s_down.host, s_down.keycode);
+    if (direction == DIR_START_LONG && other) send_key_up_ex(s_down.host, s_down.keycode, strcmp(s_down.host, host) != 0);
     unsigned char buf[128];
     size_t len = build_remote_key_inject(buf, sizeof(buf), keycode, direction);
     if (len == 0) return -1;

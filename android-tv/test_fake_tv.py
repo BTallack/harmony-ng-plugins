@@ -51,7 +51,8 @@ BIG = framed(b'\xa2\x02\x83\x10' + b'y' * 2051)                             # la
 class FakeTV:
     """Accepts sessions, answers the handshake, records every message the plugin sends."""
 
-    def __init__(self):
+    def __init__(self, addr='127.0.0.1'):
+        self.addr = addr
         self.msgs = queue.Queue()       # (session number, top field, payload)
         self.sessions = 0
         self.ended = 0                  # number of the last session the plugin closed
@@ -72,7 +73,7 @@ class FakeTV:
     def listen(self):
         srv = socket.socket()
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind(('127.0.0.1', 6466))
+        srv.bind((self.addr, 6466))
         srv.listen(4)
         srv.settimeout(0.1)
         self.srv = srv
@@ -414,29 +415,39 @@ try:
     check('owed key-up: sent once the TV answers', key(m) == (22, 2))
     time.sleep(0.5)
 
-    # Two TVs ("localhost" is another host for the plugin, the same fake TV here): one key down is
-    # tracked, so a key going down on the other TV while a key-up is owed to this one drops that
-    # key-up, and the log says so
-    tv.drain()
-    send('Right', 'press')
-    tv.next()
-    tv.refusing = True
-    time.sleep(0.1)
-    tv.kill()
-    time.sleep(0.3)
-    send('Right', 'release')                  # refused: owed to 127.0.0.1
-    time.sleep(0.1)
-    tv.refusing = False
-    time.sleep(0.15)
-    send('Up', 'press', host='localhost')
-    m = tv.next()
-    send('Up', 'release', host='localhost')
-    tv.next()
-    log.flush()
-    check('two TVs: the press on the other TV goes out', key(m) == (19, 1))
-    check('two TVs: the dropped key-up of the first TV is logged',
-          'key 22 release for 127.0.0.1 dropped' in open(os.path.join(WORK, 'plugin.log')).read())
-    time.sleep(0.5)
+    # Two TVs (a second fake TV on 127.0.0.2): one key down is tracked for both. A key going down
+    # on the other TV while a key-up is owed to this one gets that key-up tried first, once (it
+    # would be dropped otherwise); when this TV still does not answer, the drop is logged.
+    tv2 = FakeTV('127.0.0.2')
+    tv2.silent = True
+    for answers in (True, False):
+        tv.drain()
+        tv2.drain()
+        send('Right', 'press')
+        tv.next()
+        tv.refusing = True
+        time.sleep(0.1)
+        tv.kill()
+        time.sleep(0.3)
+        send('Right', 'release')              # refused: owed to 127.0.0.1
+        time.sleep(0.1)
+        tv.refusing = not answers
+        time.sleep(0.15)
+        send('Up', 'press', host='127.0.0.2')
+        m2 = tv2.next()
+        m1 = tv.next(0.5)
+        send('Up', 'release', host='127.0.0.2')
+        tv2.next()
+        log.flush()
+        dropped = 'key 22 release for 127.0.0.1 dropped' in open(os.path.join(WORK, 'plugin.log')).read()
+        if answers:
+            check('two TVs: an owed key-up goes out before a key goes down on the other TV',
+                  key(m1) == (22, 2) and key(m2) == (19, 1) and not dropped)
+        else:
+            check('two TVs: the press on the other TV goes out while the first does not answer', key(m2) == (19, 1))
+            check('two TVs: the dropped key-up of the first TV is logged', dropped)
+        tv.refusing = False
+        time.sleep(0.5)
 
     # The plugin's own release (no release from the Hub within 600 ms) during the backoff of a
     # failed connect is not dropped either
