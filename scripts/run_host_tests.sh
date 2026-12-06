@@ -76,6 +76,11 @@ build_tv() {
     timeout 120 python3 "$ROOT/$d/$t" "$WORK/$d" "$WORK/${d}_e2e" || {
         echo "--- plugin log ---"; cat "$WORK/${d}_e2e/plugin.log"; exit 1; }
 }
+echo "[*] apple-tv self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/apple-tv/test_apple_tv.c" "$LIB" -o "$WORK/apple_tv_selfcheck"
+"$WORK/apple_tv_selfcheck"
+
+build_tv apple-tv apple_tv.c test_fake_apple_tv.py
 build_tv sony-bravia sony_bravia.c test_fake_bravia.py -DBRAVIA_PORT=18080
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500

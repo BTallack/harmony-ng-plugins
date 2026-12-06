@@ -2,6 +2,20 @@
   "schema": 1,
   "templates": [
     {
+      "id": "apple-tv",
+      "name": "Apple TV",
+      "manufacturer": "Apple",
+      "model": "Apple TV HD / 4K (tvOS 13 and later)",
+      "category": "media",
+      "description": "Apple TV HD and 4K over the network with the apple-tv Companion Link plugin (PIN pairing, remote holds, apps, power, Wake-on-LAN).",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/apple-tv.json",
+      "plugin": "apple-tv"
+    },
+    {
       "id": "denon-avr",
       "name": "Denon / Marantz AV receiver",
       "manufacturer": "Denon",

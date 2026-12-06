@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "apple-tv",
+  "name": "Apple TV",
+  "manufacturer": "Apple",
+  "model": "Apple TV HD / 4K (tvOS 13 and later)",
+  "category": "media",
+  "icon": "tv",
+  "description": "Apple TV HD and 4K over the network with the apple-tv Companion Link plugin (PIN pairing, remote holds, apps, power, Wake-on-LAN).",
+  "transports": {
+    "plugin": {
+      "label": "apple-tv plugin (Companion Link: keys, apps, power, Wake-on-LAN)",
+      "id": "apple-tv",
+      "default": true,
+      "config": {
+        "host": "{{host}}",
+        "port": "{{port}}",
+        "mac": "{{mac}}"
+      },
+      "default_commands": true
+    },
+    "ir": {
+      "label": "Infrared (Apple Remote fallback, learn or add codes later)"
+    }
+  },
+  "setup": {
+    "message": "Give your Apple TV a fixed IP address or hostname on the same LAN as the Hub. Leave Companion Port at 0 for automatic mDNS port discovery, then wake the Apple TV and press Pair with Apple TV to enter the 4-digit PIN shown on screen.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "Apple TV IP address or host name",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.50"
+      },
+      {
+        "key": "port",
+        "label": "Companion Port (0 = auto-discover via mDNS)",
+        "type": "number",
+        "default": 0
+      },
+      {
+        "key": "mac",
+        "label": "MAC address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while Apple TV is on"
+      }
+    ]
+  },
+  "commands": []
+}
