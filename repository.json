@@ -719,13 +719,13 @@
     {
       "id": "ps5-remote",
       "name": "PlayStation 5 Remote Play",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.0/ps5-remote-plugin.tar.gz",
-      "sha256": "60ef082c6016437802082cf49053e3572bfd4641528f189ecf9e346a7c5e69e8",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.1/ps5-remote-plugin.tar.gz",
+      "sha256": "844e55c007dd494167e7a20475f1eefddc06f63e13892e007759c390d4d1b0a7",
       "device_definition": {
         "device_type": "ps5",
         "display_name": "PlayStation 5 (Remote Play)",
@@ -741,6 +741,12 @@
             "label": "PSN Account ID (base64, 0x-hex, or decimal)",
             "type": "string",
             "placeholder": "base64 (12 chars) or 0x..."
+          },
+          {
+            "key": "link_pin",
+            "label": "Link Device PIN (optional one-time 8-digit PIN to auto-pair)",
+            "type": "password",
+            "placeholder": "8-digit PIN from PS5 Link Device"
           },
           {
             "key": "login_pin",
