@@ -111,7 +111,7 @@ typedef struct {
     uint16_t hist_seq;
     ps5_hist_ev_t hist_ring[PS5_HIST_MAX_EVENTS];
     size_t hist_ring_count;
-    uint8_t hist_last_pkt[32];
+    uint8_t hist_last_pkt[48];
     size_t hist_last_len;
     uint8_t hist_last_count;
     uint16_t hist_last_seq;
@@ -123,6 +123,8 @@ typedef struct {
     int retry_count;
     uint64_t next_hb_ms;
     uint64_t next_fb_ms;
+    uint64_t next_cg_ms;
+    uint32_t av_rx_count;
     uint64_t last_rx_ms;
     uint64_t last_cmd_ms;
 } ps5_session_t;
@@ -260,8 +262,24 @@ PLG_FN int ps5_tk_send_data_ack(ps5_session_t *s, uint32_t ack_seq) {
     ps5_put_u32_be(pkt + 17, ack_seq);
     ps5_put_u32_be(pkt + 21, PS5_TAKION_A_RWND);
     uint64_t key_pos = 0;
-    if (s->gk_ready && ps5_tk_advance_key_pos(s, 0, &key_pos) != 0) return -1;
+    if (s->gk_ready && ps5_tk_advance_key_pos(s, sizeof(pkt), &key_pos) != 0) return -1;
     return ps5_tk_mac_and_send_ctrl(s, pkt, sizeof(pkt), key_pos);
+}
+
+PLG_FN int ps5_tk_send_congestion(ps5_session_t *s, uint16_t received, uint16_t lost) {
+    if (!s->gk_ready || s->state != PS5_SESS_CONNECTED) return -1;
+    uint8_t pkt[15];
+    uint64_t key_pos = 0;
+    if (ps5_tk_advance_key_pos(s, sizeof(pkt), &key_pos) != 0) return -1;
+    memset(pkt, 0, sizeof(pkt));
+    pkt[0] = PS5_PKT_CONGESTION;
+    ps5_put_u16_be(pkt + 3, received);
+    ps5_put_u16_be(pkt + 5, lost);
+    uint8_t tag[4];
+    ps5_gkcrypt_gmac(&s->gk_local, key_pos, pkt, sizeof(pkt), tag);
+    memcpy(pkt + 7, tag, 4);
+    ps5_put_u32_be(pkt + 11, (uint32_t)key_pos);
+    return ps5_tk_send_raw(s, pkt, sizeof(pkt));
 }
 
 PLG_FN int ps5_tk_send_message_data(ps5_session_t *s, uint16_t channel, const uint8_t *pb, size_t pb_len) {
@@ -536,15 +554,12 @@ PLG_FN int ps5_session_open(ps5_session_t *s, const char *host, int sess_port, i
         return -1;
     }
     ps5_rpcrypt_init_auth(&s->rc, nonce, creds->morning);
+    /* Match chiaki-ng: PS4/PS5 ctrl listener needs a brief settle beat after /sess/init. */
+    usleep(10000);
 
     /* 2. HTTP GET /sie/ps5/rp/sess/ctrl (kept open for binary control stream) */
     s->ctrl_ctr_local = 0;
     s->ctrl_ctr_remote = 0;
-    int cfd = plg_tcp_connect(host, sess_port, timeout_ms < 2500 ? timeout_ms : 2500);
-    if (cfd < 0) {
-        snprintf(err, err_sz, "Cannot connect PS5 ctrl channel on port %d", sess_port);
-        return -1;
-    }
 
     uint8_t auth_plain[16];
     memset(auth_plain, 0, sizeof(auth_plain));
@@ -563,7 +578,6 @@ PLG_FN int ps5_session_open(ps5_session_t *s, const char *host, int sess_port, i
         ps5_ctrl_encrypt_hdr_b64(s, os_plain, sizeof(os_plain), os_b64, sizeof(os_b64)) != 0 ||
         ps5_ctrl_encrypt_hdr_b64(s, br_plain, sizeof(br_plain), br_b64, sizeof(br_b64)) != 0 ||
         ps5_ctrl_encrypt_hdr_b64(s, st_plain, sizeof(st_plain), st_b64, sizeof(st_b64)) != 0) {
-        close(cfd);
         snprintf(err, err_sz, "Failed encrypting ctrl headers");
         return -1;
     }
@@ -585,35 +599,54 @@ PLG_FN int ps5_session_open(ps5_session_t *s, const char *host, int sess_port, i
                         "RP-StartBitrate: %s\r\n"
                         "RP-StreamingType: %s\r\n\r\n",
                         host, sess_port, auth_b64, did_b64, os_b64, br_b64, st_b64);
-    if (clen <= 0 || plg_send_all(cfd, req, (size_t)clen) != 0) {
-        close(cfd);
-        snprintf(err, err_sz, "Failed sending ctrl request");
+    if (clen <= 0 || (size_t)clen >= sizeof(req)) {
+        snprintf(err, err_sz, "Internal ctrl request overflow");
         return -1;
     }
 
-    /* Read only HTTP headers of /ctrl; any trailing binary frames stay in ctrl_rx. */
-    size_t used = 0;
-    size_t chdr_end = 0;
-    uint64_t deadline = plg_mono_ms() + (uint64_t)timeout_ms;
-    while (used + 1 < sizeof(s->ctrl_rx)) {
-        int64_t rem = (int64_t)(deadline - plg_mono_ms());
-        if (rem <= 0) break;
-        struct pollfd pfd = { .fd = cfd, .events = POLLIN };
-        int pr = poll(&pfd, 1, (int)(rem > 400 ? 400 : rem));
-        if (pr < 0) { if (errno == EINTR) continue; break; }
-        if (pr == 0) continue;
-        ssize_t n = recv(cfd, s->ctrl_rx + used, sizeof(s->ctrl_rx) - 1 - used, 0);
-        if (n <= 0) break;
-        used += (size_t)n;
-        s->ctrl_rx[used] = '\0';
-        char *sep = strstr((char *)s->ctrl_rx, "\r\n\r\n");
-        if (sep) {
-            chdr_end = (size_t)(sep - (char *)s->ctrl_rx) + 4;
-            break;
+    int cfd = -1;
+    size_t used = 0, chdr_end = 0;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        int cto = (attempt == 0 && timeout_ms > 1000) ? 1000 : timeout_ms;
+        cfd = plg_tcp_connect(host, sess_port, cto < 2500 ? cto : 2500);
+        if (cfd < 0) {
+            snprintf(err, err_sz, "Cannot connect PS5 ctrl channel on port %d", sess_port);
+            return -1;
         }
-    }
-    if (chdr_end == 0) {
+        if (plg_send_all(cfd, req, (size_t)clen) != 0) {
+            close(cfd);
+            snprintf(err, err_sz, "Failed sending ctrl request");
+            return -1;
+        }
+
+        /* Read only HTTP headers of /ctrl; any trailing binary frames stay in ctrl_rx. */
+        used = 0;
+        chdr_end = 0;
+        uint64_t deadline = plg_mono_ms() + (uint64_t)cto;
+        int eof_or_err = 0;
+        while (used + 1 < sizeof(s->ctrl_rx)) {
+            int64_t rem = (int64_t)(deadline - plg_mono_ms());
+            if (rem <= 0) break;
+            struct pollfd pfd = { .fd = cfd, .events = POLLIN };
+            int pr = poll(&pfd, 1, (int)(rem > 400 ? 400 : rem));
+            if (pr < 0) { if (errno == EINTR) continue; eof_or_err = 1; break; }
+            if (pr == 0) continue;
+            ssize_t n = recv(cfd, s->ctrl_rx + used, sizeof(s->ctrl_rx) - 1 - used, 0);
+            if (n <= 0) { eof_or_err = 1; break; }
+            used += (size_t)n;
+            s->ctrl_rx[used] = '\0';
+            char *sep = strstr((char *)s->ctrl_rx, "\r\n\r\n");
+            if (sep) {
+                chdr_end = (size_t)(sep - (char *)s->ctrl_rx) + 4;
+                break;
+            }
+        }
+        if (chdr_end > 0) break;
         close(cfd);
+        cfd = -1;
+        if (eof_or_err && attempt == 1) break;
+    }
+    if (chdr_end == 0 || cfd < 0) {
         snprintf(err, err_sz, "Timed out reading ctrl HTTP response");
         return -1;
     }
@@ -749,6 +782,8 @@ PLG_FN void ps5_session_handle_tk_data(ps5_session_t *s, const uint8_t *pb, size
         s->state = PS5_SESS_CONNECTED;
         s->next_hb_ms = now + PS5_HEARTBEAT_INTERVAL_MS;
         s->next_fb_ms = now + 20;
+        s->next_cg_ms = now + PS5_FEEDBACK_INTERVAL_MS;
+        s->av_rx_count = 0;
     } else if (msg.type == TK_MSG_DISCONNECT) {
         char ebuf[192];
         snprintf(ebuf, sizeof(ebuf), "PS5 disconnected session: %s",
@@ -758,9 +793,13 @@ PLG_FN void ps5_session_handle_tk_data(ps5_session_t *s, const uint8_t *pb, size
 }
 
 PLG_FN void ps5_session_handle_udp(ps5_session_t *s, uint8_t *pkt, size_t len) {
-    if (len < 17) return;
+    if (len < 1) return;
     uint8_t ptype = pkt[0] & 0x0f;
-    if (ptype != PS5_PKT_CONTROL) return;
+    if (ptype == PS5_PKT_VIDEO || ptype == PS5_PKT_AUDIO) {
+        s->av_rx_count++;
+        return;
+    }
+    if (len < 17 || ptype != PS5_PKT_CONTROL) return;
 
     if (s->gk_ready) {
         uint8_t got_mac[4], exp_mac[4];
@@ -836,32 +875,31 @@ PLG_FN void ps5_session_pump(ps5_session_t *s) {
         if (s->state == PS5_SESS_ERROR || s->state == PS5_SESS_CLOSED) return;
     }
 
-    struct pollfd pfds[2];
-    int nfds = 0;
-    int ctrl_i = -1, udp_i = -1;
-    if (s->ctrl_fd >= 0) { ctrl_i = nfds; pfds[nfds++] = (struct pollfd){ .fd = s->ctrl_fd, .events = POLLIN }; }
-    if (s->udp_fd >= 0)  { udp_i  = nfds; pfds[nfds++] = (struct pollfd){ .fd = s->udp_fd,  .events = POLLIN }; }
-    if (nfds > 0 && poll(pfds, (nfds_t)nfds, 0) > 0) {
-        if (ctrl_i >= 0 && (pfds[ctrl_i].revents & (POLLIN | POLLERR | POLLHUP))) {
+    if (s->ctrl_fd >= 0) {
+        for (int iter = 0; iter < 8; iter++) {
             ssize_t n = recv(s->ctrl_fd, s->ctrl_rx + s->ctrl_rx_len,
                              sizeof(s->ctrl_rx) - s->ctrl_rx_len, MSG_DONTWAIT);
             if (n > 0) {
                 s->ctrl_rx_len += (size_t)n;
                 s->last_rx_ms = plg_mono_ms();
                 ps5_session_pump_ctrl_frames(s);
-            } else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-                ps5_session_set_err(s, "PS5 ctrl connection closed");
+                if (s->state == PS5_SESS_ERROR || s->ctrl_rx_len >= sizeof(s->ctrl_rx)) break;
+            } else {
+                if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+                    ps5_session_set_err(s, "PS5 ctrl connection closed");
+                }
+                break;
             }
         }
-        if (s->state != PS5_SESS_ERROR && udp_i >= 0 && (pfds[udp_i].revents & POLLIN)) {
-            uint8_t udp_buf[2048];
-            for (int iter = 0; iter < 32; iter++) {
-                ssize_t n = recv(s->udp_fd, udp_buf, sizeof(udp_buf), MSG_DONTWAIT);
-                if (n <= 0) break;
-                s->last_rx_ms = plg_mono_ms();
-                ps5_session_handle_udp(s, udp_buf, (size_t)n);
-                if (s->state == PS5_SESS_ERROR) break;
-            }
+    }
+    if (s->state != PS5_SESS_ERROR && s->udp_fd >= 0) {
+        uint8_t udp_buf[2048];
+        for (int iter = 0; iter < 128; iter++) {
+            ssize_t n = recv(s->udp_fd, udp_buf, sizeof(udp_buf), MSG_DONTWAIT);
+            if (n <= 0) break;
+            s->last_rx_ms = plg_mono_ms();
+            ps5_session_handle_udp(s, udp_buf, (size_t)n);
+            if (s->state == PS5_SESS_ERROR) break;
         }
     }
 
@@ -906,6 +944,12 @@ PLG_FN void ps5_session_pump(ps5_session_t *s) {
         if (now >= s->next_fb_ms) {
             (void)ps5_tk_send_feedback_state(s);
         }
+        if (now >= s->next_cg_ms) {
+            uint16_t rec = s->av_rx_count > 0xffffU ? 0xffffU : (uint16_t)s->av_rx_count;
+            s->av_rx_count = 0;
+            (void)ps5_tk_send_congestion(s, rec, 0);
+            s->next_cg_ms = now + PS5_FEEDBACK_INTERVAL_MS;
+        }
         static const uint64_t tail_ms[4] = {20, 50, 100, 200};
         if (s->hist_last_len > 0 && s->hist_tail_idx < 4 &&
             now >= s->hist_last_sent_ms + tail_ms[s->hist_tail_idx]) {
@@ -920,12 +964,17 @@ PLG_FN int ps5_session_next_timeout_ms(const ps5_session_t *s) {
     if (s->state == PS5_SESS_CLOSED || s->state == PS5_SESS_ERROR) return -1;
     uint64_t now = plg_mono_ms();
     uint64_t soonest = now + 500;
+    if (s->state == PS5_SESS_WAIT_CTRL || s->state == PS5_SESS_TK_BIG || s->state == PS5_SESS_TK_STREAMINFO) {
+        uint64_t t = s->state_enter_ms + 5050;
+        if (t < soonest) soonest = t;
+    }
     if (s->state == PS5_SESS_TK_INIT || s->state == PS5_SESS_TK_COOKIE) {
         if (s->next_retry_ms < soonest) soonest = s->next_retry_ms;
     }
     if (s->state == PS5_SESS_CONNECTED) {
         if (s->next_hb_ms < soonest) soonest = s->next_hb_ms;
         if (s->next_fb_ms < soonest) soonest = s->next_fb_ms;
+        if (s->next_cg_ms < soonest) soonest = s->next_cg_ms;
         static const uint64_t tail_ms[4] = {20, 50, 100, 200};
         if (s->hist_last_len > 0 && s->hist_tail_idx < 4) {
             uint64_t t = s->hist_last_sent_ms + tail_ms[s->hist_tail_idx];
@@ -970,15 +1019,12 @@ PLG_FN int ps5_session_set_button(ps5_session_t *s, uint32_t btn_mask, int press
     else s->buttons &= ~btn_mask;
     s->last_cmd_ms = plg_mono_ms();
 
-    if (s->hist_ring_count < PS5_HIST_MAX_EVENTS) {
-        memcpy(s->hist_ring[s->hist_ring_count].bytes, ev_bytes, ev_len);
-        s->hist_ring[s->hist_ring_count].len = (uint8_t)ev_len;
-        s->hist_ring_count++;
-    } else {
-        memmove(&s->hist_ring[0], &s->hist_ring[1], sizeof(ps5_hist_ev_t) * (PS5_HIST_MAX_EVENTS - 1));
-        memcpy(s->hist_ring[PS5_HIST_MAX_EVENTS - 1].bytes, ev_bytes, ev_len);
-        s->hist_ring[PS5_HIST_MAX_EVENTS - 1].len = (uint8_t)ev_len;
-    }
+    /* Sony Remote Play expects newest event first at offset 0 of FeedbackHistory. */
+    size_t keep = s->hist_ring_count < PS5_HIST_MAX_EVENTS ? s->hist_ring_count : PS5_HIST_MAX_EVENTS - 1;
+    if (keep > 0) memmove(&s->hist_ring[1], &s->hist_ring[0], sizeof(ps5_hist_ev_t) * keep);
+    memcpy(s->hist_ring[0].bytes, ev_bytes, ev_len);
+    s->hist_ring[0].len = (uint8_t)ev_len;
+    s->hist_ring_count = keep + 1;
 
     size_t plen = 0;
     for (size_t i = 0; i < s->hist_ring_count && plen + s->hist_ring[i].len <= sizeof(s->hist_last_pkt); i++) {
@@ -987,14 +1033,12 @@ PLG_FN int ps5_session_set_button(ps5_session_t *s, uint32_t btn_mask, int press
     }
     s->hist_last_len = plen;
     s->hist_last_count = (uint8_t)s->hist_ring_count;
-    s->hist_last_seq = ++s->hist_seq;
+    s->hist_last_seq = s->hist_seq++;
     s->hist_last_sent_ms = s->last_cmd_ms;
     s->hist_tail_idx = 0;
 
-    int rc = ps5_tk_send_history_packet(s, s->hist_last_seq, s->hist_last_count,
-                                        s->hist_last_pkt, s->hist_last_len);
-    (void)ps5_tk_send_feedback_state(s);
-    return rc;
+    return ps5_tk_send_history_packet(s, s->hist_last_seq, s->hist_last_count,
+                                       s->hist_last_pkt, s->hist_last_len);
 }
 
 PLG_FN int ps5_session_go_home(ps5_session_t *s) {
