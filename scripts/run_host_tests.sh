@@ -97,6 +97,17 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/ps5-remote/ps5_remote.c" "$LIB" -o "$E2E_PS5/ps5_remote"
 timeout 60 python3 "$ROOT/ps5-remote/test_fake_ps5.py" "$E2E_PS5/ps5_remote" "$E2E_PS5" || {
     echo "--- plugin log ---"; cat "$E2E_PS5/plugin.log"; exit 1; }
+echo "[*] ps5-ava self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" -I"$ROOT/ps5-ava" \
+    "$ROOT/ps5-ava/test_ps5_ava.c" "$ROOT/ps5-ava/third_party/monocypher/monocypher.c" -o "$WORK/ps5_ava_selfcheck"
+"$WORK/ps5_ava_selfcheck"
+echo "[*] ps5-ava fake PS5"
+E2E_PS5_AVA="$WORK/ps5_ava_e2e"
+rm -rf "$E2E_PS5_AVA" && mkdir -p "$E2E_PS5_AVA"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" -I"$ROOT/ps5-ava" \
+    "$ROOT/ps5-ava/ps5_ava.c" "$ROOT/ps5-ava/third_party/monocypher/monocypher.c" -o "$E2E_PS5_AVA/ps5_ava"
+timeout 60 python3 "$ROOT/ps5-ava/test_fake_ps5_ava.py" "$E2E_PS5_AVA/ps5_ava" "$E2E_PS5_AVA" || {
+    echo "--- plugin log ---"; cat "$E2E_PS5_AVA/plugin.log"; exit 1; }
 build_tv template my_plugin.c test_my_plugin.py
 
 echo "[+] Host tests passed"

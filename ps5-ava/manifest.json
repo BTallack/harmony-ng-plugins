@@ -1,0 +1,60 @@
+{
+  "id": "ps5-ava",
+  "name": "PlayStation 5 (AVA1 / ps5upload)",
+  "version": "1.0.0",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",
+  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
+  "entrypoint": "bin/ps5_ava",
+  "files": [
+    "manifest.json",
+    "bin/ps5_ava"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "pin_display",
+    "title": "Pair PS5 (AVA1 / ps5upload)",
+    "button_label": "Pair with PS5",
+    "description": "Pair this Hub with the ps5upload payload running on your PS5 (TCP port 9120) using the 6-digit CPace pairing code.",
+    "host_label": "PS5 IP Address / Hostname",
+    "instructions": "Make sure ps5upload is running on your PS5. If another client is already paired, open the pairing window first, then press Pair with PS5 and enter the 6-digit code shown on your PS5.",
+    "prompt": "Enter the 6-digit pairing code shown on your PS5:",
+    "pin_length": 6
+  },
+  "device_definition": {
+    "device_type": "ps5",
+    "display_name": "PlayStation 5 (AVA1)",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "PS5 IP Address / Hostname",
+        "type": "string",
+        "placeholder": "192.168.1.80"
+      },
+      {
+        "key": "port",
+        "label": "AVA1 TCP Port",
+        "type": "number",
+        "default": 9120
+      },
+      {
+        "key": "idle_timeout_s",
+        "label": "Idle Session Timeout (seconds, 0 = stay connected)",
+        "type": "number",
+        "default": 300
+      }
+    ],
+    "default_commands": [
+      { "name": "PowerOff", "keyCode": "PLUGIN:ps5-ava:PowerOff" },
+      { "name": "Standby", "keyCode": "PLUGIN:ps5-ava:Standby" },
+      { "name": "Reboot", "keyCode": "PLUGIN:ps5-ava:Reboot" },
+      { "name": "Connect", "keyCode": "PLUGIN:ps5-ava:Connect" },
+      { "name": "Disconnect", "keyCode": "PLUGIN:ps5-ava:Disconnect" },
+      { "name": "KillCurrent", "keyCode": "PLUGIN:ps5-ava:KillCurrent" },
+      { "name": "Browser", "keyCode": "PLUGIN:ps5-ava:Browser" },
+      { "name": "RefreshApps", "keyCode": "PLUGIN:ps5-ava:RefreshApps" },
+      { "name": "Status", "keyCode": "PLUGIN:ps5-ava:Status" }
+    ]
+  }
+}
