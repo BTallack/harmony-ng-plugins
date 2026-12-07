@@ -282,7 +282,7 @@ class FakePS5:
         self.awake = True
 
         self.events = []
-        self.button_seq_seen = 0
+        self.button_seq_seen = None
         self.buttons_history = []
         self.ctrl_conn = None
         self.probe_enabled = False
@@ -658,7 +658,7 @@ class FakePS5:
                         self.tak_gk_remote = None
                         self.tak_gk_local = None
             elif ptype == 1 and self.tak_gk_remote is not None and len(pkt) > 12:
-                # FEEDBACK_HISTORY
+                # FEEDBACK_HISTORY: Sony wire format puts newest event at offset 0.
                 seq = int.from_bytes(pkt[1:3], 'big')
                 ev_count = pkt[3] + 1
                 kpos = int.from_bytes(pkt[4:8], 'big')
@@ -667,8 +667,8 @@ class FakePS5:
                 chk[8:12] = b'\x00' * 4
                 assert got_mac == self.tak_gk_remote.gmac(kpos, bytes(chk)), 'feedback history GMAC mismatch'
                 plain = self.tak_gk_remote.crypt(kpos + 16, pkt[12:])
-                if seq > self.button_seq_seen:
-                    # Parse last event (or newly arrived delta)
+                delta = (seq + 1) if self.button_seq_seen is None else ((seq - self.button_seq_seen) & 0xFFFF)
+                if 0 < delta < 0x8000:
                     evs = []
                     pos = 0
                     while pos < len(plain):
@@ -682,8 +682,8 @@ class FakePS5:
                             pos += 2
                         else:
                             pos += 2
-                    delta = seq - self.button_seq_seen
-                    newly = evs[-delta:] if delta <= len(evs) else evs
+                    assert len(evs) == ev_count, f'event count {len(evs)} != header {ev_count}'
+                    newly = list(reversed(evs[:delta])) if delta <= len(evs) else list(reversed(evs))
                     self.button_seq_seen = seq
                     with self.lock:
                         self.buttons_history.extend(newly)
@@ -759,19 +759,31 @@ def main():
         ok_wake = fake_ws.wait_for(lambda: ps5.awake and ps5.ctrl_conn == (1, 6), timeout=6)
         fake_ws.check('PowerOn wakes PS5, answers login PIN, connects DualSense(6)', bool(ok_wake))
 
-        print('[*] 3. Hold press / repeat / 600ms release + GoHome + text')
+        print('[*] 3. Hold press / repeat / release, GoHome once on hold, and text')
         plg.send('Cross', action='press', **base_cfg)
         fake_ws.check('hold press received', fake_ws.wait_for(lambda: ('Cross', True) in ps5.buttons_history, 3))
         time.sleep(0.35)
         plg.send('Cross', action='repeat', **base_cfg)
-        time.sleep(0.35)
-        fake_ws.check('repeat keeps button held past 600ms', ('Cross', False) not in ps5.buttons_history)
-        fake_ws.check('auto-release fires after 600ms without repeat',
+        time.sleep(0.45)
+        fake_ws.check('repeat keeps button held past 750ms window', ('Cross', False) not in ps5.buttons_history)
+        fake_ws.check('auto-release fires after hold deadline without repeat',
                       fake_ws.wait_for(lambda: ('Cross', False) in ps5.buttons_history, 2))
 
-        plg.send('GoHome', **base_cfg)
-        fake_ws.check('GoHome ctrl 0x14 received',
-                      fake_ws.wait_for(lambda: any(e[0] == 'CTRL' and e[1] == 0x14 for e in ps5.events), 3))
+        # Explicit press -> short release (<40ms) still holds >=40ms and releases cleanly
+        ps5.buttons_history.clear()
+        plg.send('Right', action='press', **base_cfg)
+        time.sleep(0.01)
+        plg.send('Right', action='release', **base_cfg)
+        fake_ws.check('short press+release produces paired Down then Up in newest-first order',
+                      fake_ws.wait_for(lambda: ps5.buttons_history == [('Right', True), ('Right', False)], 2))
+
+        gohome_before = sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14)
+        plg.send('GoHome', action='press', **base_cfg)
+        time.sleep(0.05)
+        plg.send('GoHome', action='repeat', **base_cfg)
+        plg.send('GoHome', action='release', **base_cfg)
+        fake_ws.check('GoHome ctrl 0x14 received once even on press/repeat/release',
+                      fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14) == gohome_before + 1, 3))
 
         plg.send('text:hello ps5', **base_cfg)
         fake_ws.check('OSK text + accept ctrl 0x23/0x24 received',
@@ -819,6 +831,11 @@ def main():
         disc_before = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
         plg.send('Disconnect', **base_cfg)
         fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before, 3)
+        # Releasing a button while disconnected must not open a session
+        ps5.ctrl_conn = None
+        plg.send('Cross', action='release', **base_cfg)
+        time.sleep(0.15)
+        fake_ws.check('release while disconnected does not open session', ps5.ctrl_conn is None)
         # Subsequent command with wrong stale link_pin uses cached cred file instead of re-pairing
         ps5.ctrl_conn = None
         plg.send('Connect', **base_cfg, account_id='CAcGBQQDAgE=', link_pin='99999999')

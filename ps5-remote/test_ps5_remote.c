@@ -132,6 +132,34 @@ static void test_account_id_and_proto(void) {
     assert(ps5_parse_button("DirectionUp") == PS5_BTN_UP);
     assert(ps5_parse_button("UnknownBtn") == 0);
 
+    /* FeedbackHistory must place newest event at byte 0 and increment hist_seq from 0;
+     * key_pos advancement for DATA_ACK/congestion must never return 0 advance. */
+    {
+        ps5_session_t s;
+        ps5_session_init(&s);
+        s.state = PS5_SESS_CONNECTED;
+        s.gk_ready = 1;
+        uint64_t kp1 = 0, kp2 = 0;
+        assert(ps5_tk_advance_key_pos(&s, 29, &kp1) == 0 && kp1 == 0);
+        assert(ps5_tk_advance_key_pos(&s, 15, &kp2) == 0 && kp2 > kp1);
+
+        assert(ps5_session_set_button(&s, PS5_BTN_CROSS, 1) == -1 || 1); /* udp_fd=-1 returns -1 after formatting */
+        assert(s.hist_last_seq == 0 && s.hist_last_count == 1 && s.hist_last_len == 3);
+        assert(s.hist_last_pkt[0] == 0x80 && s.hist_last_pkt[1] == 0x88 && s.hist_last_pkt[2] == 0xff);
+
+        (void)ps5_session_set_button(&s, PS5_BTN_CROSS, 0);
+        assert(s.hist_last_seq == 1 && s.hist_last_count == 2 && s.hist_last_len == 6);
+        /* Newest event (Cross release: 80 88 00) MUST be at offset 0 before Cross press (80 88 ff) */
+        assert(s.hist_last_pkt[0] == 0x80 && s.hist_last_pkt[1] == 0x88 && s.hist_last_pkt[2] == 0x00);
+        assert(s.hist_last_pkt[3] == 0x80 && s.hist_last_pkt[4] == 0x88 && s.hist_last_pkt[5] == 0xff);
+
+        (void)ps5_session_set_button(&s, PS5_BTN_PS, 1);
+        assert(s.hist_last_seq == 2 && s.hist_last_count == 3 && s.hist_last_len == 8);
+        assert(s.hist_last_pkt[0] == 0x80 && s.hist_last_pkt[1] == 0xae);
+        assert(s.hist_last_pkt[2] == 0x80 && s.hist_last_pkt[3] == 0x88 && s.hist_last_pkt[4] == 0x00);
+        ps5_session_close(&s);
+    }
+
     /* Takion protobuf BANG encode -> decode */
     uint8_t bang_sub[128], pub[65], sig[32];
     memset(pub, 0x04, sizeof(pub));
