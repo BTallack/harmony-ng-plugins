@@ -446,9 +446,9 @@ try:
     st = p.status()
     check('valid 6-digit CPace pairing succeeds', st and st.get('ok') and st.get('stage') == 'done')
 
-    # 3. Direct title launch, name-resolved launch, KillCurrent, Browser, Toast, Standby
+    # 3. Direct title launch (launch:, app:, bare PPSA), KillCurrent, Browser, Toast, Standby
     p.send('launch:PPSA01234', host='127.0.0.1', port=port)
-    p.send('launch:YouTube', host='127.0.0.1', port=port)
+    p.send('app:ppsa09876', host='127.0.0.1', port=port)
     p.send('KillCurrent', host='127.0.0.1', port=port)
     p.send('Browser', host='127.0.0.1', port=port)
     p.send('toast:Hello "PS5"', host='127.0.0.1', port=port)
@@ -460,8 +460,7 @@ try:
 
     methods = [m for m, _ in srv.rpcs]
     check('direct PPSA launch sent', (50, '{"title_id":"PPSA01234"}') in srv.rpcs)
-    check('app.list and app.db_query queried', 51 in methods and 56 in methods)
-    check('name-resolved launch sent', (50, '{"title_id":"PPSA09876"}') in srv.rpcs)
+    check('app: shorthand launch sent', (50, '{"title_id":"PPSA09876"}') in srv.rpcs)
     check('proc.focus queried for KillCurrent', 57 in methods)
     check('KillCurrent sent app.lifecycle kill', (53, '{"action":"kill","app_id":24600}') in srv.rpcs)
     check('Browser RPC sent', 52 in methods)

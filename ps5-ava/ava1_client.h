@@ -9,7 +9,7 @@
 #define AVA1_PING_INTERVAL_MS 2000ULL
 #define AVA1_DEAD_AFTER_MS    12000ULL
 #define AVA1_PAIR_TIMEOUT_MS  60000ULL
-#define AVA1_RPC_TIMEOUT_MS   10000
+#define AVA1_RPC_TIMEOUT_MS   60000
 
 typedef struct {
     int fd;
@@ -606,6 +606,7 @@ PLG_FN int ava1_conn_rpc_raw(ava1_conn_t *c, uint16_t method, const uint8_t *req
         if (rrc != 0) {
             snprintf(err, err_sz, "Connection closed or failed waiting for RPC method %u (%d)",
                      (unsigned)method, rrc);
+            ava1_conn_close(c);
             break;
         }
         if (type == AVA1_TYPE_ERROR) {

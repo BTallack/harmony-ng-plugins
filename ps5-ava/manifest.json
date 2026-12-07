@@ -53,7 +53,6 @@
       { "name": "Disconnect", "keyCode": "PLUGIN:ps5-ava:Disconnect" },
       { "name": "KillCurrent", "keyCode": "PLUGIN:ps5-ava:KillCurrent" },
       { "name": "Browser", "keyCode": "PLUGIN:ps5-ava:Browser" },
-      { "name": "RefreshApps", "keyCode": "PLUGIN:ps5-ava:RefreshApps" },
       { "name": "Status", "keyCode": "PLUGIN:ps5-ava:Status" }
     ]
   }

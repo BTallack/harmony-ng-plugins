@@ -8,12 +8,6 @@
 #include <ctype.h>
 
 #define ID "ps5-ava"
-#define PS5_AVA_MAX_APPS 512
-
-typedef struct {
-    char title_id[16];
-    char title_name[128];
-} ps5_app_entry_t;
 
 typedef struct {
     int active;
@@ -26,10 +20,6 @@ static ava1_identity_t g_id;
 static ava1_conn_t g_sess;
 static ps5_pair_state_t g_pair;
 static long g_idle_timeout_s = 300;
-
-static ps5_app_entry_t *g_apps = NULL;
-static size_t g_apps_count = 0;
-static char g_apps_host[128] = "";
 
 /* -------------------------------------------------------------------------
  * JSON & Title Helpers
@@ -53,81 +43,6 @@ static void normalize_title_id(const char *in, char out[16]) {
         out[i] = (char)toupper((unsigned char)in[i]);
     }
     out[i] = '\0';
-}
-
-static void add_app_entry(const char *tid, const char *tname) {
-    if (!tid || !tid[0]) return;
-    char norm[16];
-    normalize_title_id(tid, norm);
-    for (size_t i = 0; i < g_apps_count; i++) {
-        if (strcmp(g_apps[i].title_id, norm) == 0) {
-            if (tname && tname[0] && strcmp(tname, norm) != 0) {
-                snprintf(g_apps[i].title_name, sizeof(g_apps[i].title_name), "%s", tname);
-            }
-            return;
-        }
-    }
-    if (g_apps_count >= PS5_AVA_MAX_APPS) return;
-    if (!g_apps) {
-        g_apps = (ps5_app_entry_t *)calloc(PS5_AVA_MAX_APPS, sizeof(ps5_app_entry_t));
-        if (!g_apps) return;
-    }
-    snprintf(g_apps[g_apps_count].title_id, sizeof(g_apps[0].title_id), "%s", norm);
-    snprintf(g_apps[g_apps_count].title_name, sizeof(g_apps[0].title_name), "%s",
-             (tname && tname[0]) ? tname : norm);
-    g_apps_count++;
-}
-
-/* Extracts {"title_id":"...","title_name":"..."} entries from app.list / app.db_query JSON */
-static void parse_apps_json(const char *json) {
-    if (!json) return;
-    const char *p = json;
-    while ((p = strstr(p, "{")) != NULL) {
-        const char *end = strchr(p, '}');
-        if (!end) break;
-        size_t span = (size_t)(end - p + 1);
-        if (span < 1024) {
-            char obj[1024];
-            memcpy(obj, p, span);
-            obj[span] = '\0';
-            char tid[32] = "", tname[128] = "";
-            plg_json_str(obj, "title_id", tid, sizeof(tid));
-            plg_json_str(obj, "title_name", tname, sizeof(tname));
-            if (tid[0]) add_app_entry(tid, tname);
-        }
-        p = end + 1;
-    }
-}
-
-static int strcasestr_match(const char *hay, const char *needle) {
-    if (!hay || !needle || !needle[0]) return 0;
-    size_t nlen = strlen(needle);
-    for (const char *p = hay; *p; p++) {
-        if (strncasecmp(p, needle, nlen) == 0) return 1;
-    }
-    return 0;
-}
-
-static int lookup_app_title_id(const char *query, char out_tid[16]) {
-    if (!query || !query[0]) return -1;
-    if (looks_like_title_id(query)) {
-        normalize_title_id(query, out_tid);
-        return 0;
-    }
-    for (size_t i = 0; i < g_apps_count; i++) {
-        if (strcasecmp(g_apps[i].title_name, query) == 0 ||
-            strcasecmp(g_apps[i].title_id, query) == 0) {
-            snprintf(out_tid, 16, "%s", g_apps[i].title_id);
-            return 0;
-        }
-    }
-    for (size_t i = 0; i < g_apps_count; i++) {
-        if (strcasestr_match(g_apps[i].title_name, query)) {
-            snprintf(out_tid, 16, "%s", g_apps[i].title_id);
-            return 0;
-        }
-    }
-    return -1;
 }
 
 static int parse_pin6(const char *pin_str, uint32_t *code_out) {
@@ -222,57 +137,6 @@ static int ensure_session(const char *host, int port, char *err, size_t err_sz) 
     return 0;
 }
 
-static void refresh_apps(const char *host) {
-    if (!g_sess.paired) return;
-    g_apps_count = 0;
-    snprintf(g_apps_host, sizeof(g_apps_host), "%s", host);
-
-    char *resp = (char *)malloc(AVA1_CTRL_MAX);
-    if (!resp) return;
-    char err[256];
-
-    /* 1. Registered / mounted apps (app.list) */
-    uint32_t offset = 0;
-    for (int page = 0; page < 8; page++) {
-        char req[64];
-        snprintf(req, sizeof(req), "{\"offset\":%u,\"limit\":256}", (unsigned)offset);
-        int more = 0;
-        size_t rlen = 0;
-        if (ava1_conn_rpc_text(&g_sess, AVA1_METHOD_APP_LIST, req,
-                               resp, AVA1_CTRL_MAX, &rlen, &more, err, sizeof(err)) != 0) {
-            break;
-        }
-        size_t before = g_apps_count;
-        parse_apps_json(resp);
-        if (!more || g_apps_count == before) break;
-        offset += 256;
-    }
-
-    /* 2. System app.db titles (app.db_query: JSON "more":true,"next":N) */
-    offset = 0;
-    for (int page = 0; page < 8; page++) {
-        char req[64], more_str[16] = "";
-        snprintf(req, sizeof(req), "{\"offset\":%u,\"limit\":256}", (unsigned)offset);
-        int ext_more = 0;
-        size_t rlen = 0;
-        if (ava1_conn_rpc_text(&g_sess, AVA1_METHOD_APP_DB_QUERY, req,
-                               resp, AVA1_CTRL_MAX, &rlen, &ext_more, err, sizeof(err)) != 0) {
-            break;
-        }
-        size_t before = g_apps_count;
-        parse_apps_json(resp);
-        plg_json_str(resp, "more", more_str, sizeof(more_str));
-        long next_off = plg_json_int(resp, "next", -1);
-        int has_more = ext_more || strcmp(more_str, "true") == 0 || strcmp(more_str, "1") == 0;
-        if (!has_more) break;
-        if (next_off > (long)offset) offset = (uint32_t)next_off;
-        else if (g_apps_count > before) offset += 256;
-        else break;
-    }
-    free(resp);
-    printf("[+] %s: cached %zu PS5 titles from %s\n", ID, g_apps_count, host);
-}
-
 static void do_start_pair(const char *host, int port) {
     pair_close();
     sess_close();
@@ -339,16 +203,9 @@ static void do_finish_pair(const char *pin) {
  * Command Dispatch
  * ------------------------------------------------------------------------- */
 static void handle_launch(const char *host, const char *target) {
+    if (!target || !target[0]) return;
     char tid[16];
-    if (lookup_app_title_id(target, tid) != 0) {
-        if (!plg_streq(g_apps_host, host) || g_apps_count == 0) {
-            refresh_apps(host);
-        }
-        if (lookup_app_title_id(target, tid) != 0) {
-            printf("[-] %s: app \"%s\" not found on %s\n", ID, target, host);
-            return;
-        }
-    }
+    normalize_title_id(target, tid);
     char req[64], resp[512], err[256];
     snprintf(req, sizeof(req), "{\"title_id\":\"%s\"}", tid);
     if (ava1_conn_rpc_text(&g_sess, AVA1_METHOD_APP_LAUNCH, req,
@@ -368,8 +225,8 @@ static void handle_lifecycle(const char *host, const char *action, const char *t
         char tid_buf[16];
         const char *tid = NULL;
         if (target && target[0]) {
-            if (lookup_app_title_id(target, tid_buf) == 0) tid = tid_buf;
-            else tid = target;
+            normalize_title_id(target, tid_buf);
+            tid = tid_buf;
         }
         char *focus_json = (char *)malloc(16384);
         if (focus_json) {
@@ -494,11 +351,6 @@ static void handle_command(const char *buf) {
         } else {
             printf("[+] %s: launched browser on %s\n", ID, m.host);
         }
-        return;
-    }
-
-    if (plg_streq(m.command, "RefreshApps")) {
-        refresh_apps(m.host);
         return;
     }
 
@@ -672,7 +524,6 @@ int main(int argc, char **argv) {
 
     pair_close();
     sess_close();
-    free(g_apps);
     crypto_wipe(&g_id, sizeof(g_id));
     close(sfd);
     unlink(sock_path);

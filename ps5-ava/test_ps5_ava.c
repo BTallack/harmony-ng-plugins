@@ -271,15 +271,9 @@ static void test_plugin_helpers(void) {
     assert(looks_like_title_id("AstroBot") == 0);
     assert(looks_like_title_id("PPSA1234") == 0);
 
-    g_apps_count = 0;
-    parse_apps_json("{\"apps\":[{\"title_id\":\"PPSA01234\",\"title_name\":\"Astro's Playroom\"},"
-                    "{\"title_id\":\"PPSA09876\",\"title_name\":\"YouTube\"}]}");
-    assert(g_apps_count == 2);
     char tid[16];
-    assert(lookup_app_title_id("youtube", tid) == 0 && strcmp(tid, "PPSA09876") == 0);
-    assert(lookup_app_title_id("Astro", tid) == 0 && strcmp(tid, "PPSA01234") == 0);
-    assert(lookup_app_title_id("ppsa01234", tid) == 0 && strcmp(tid, "PPSA01234") == 0);
-    assert(lookup_app_title_id("MissingGame", tid) != 0);
+    normalize_title_id("ppsa01234", tid);
+    assert(strcmp(tid, "PPSA01234") == 0);
 
     uint32_t code = 0;
     assert(parse_pin6("123456", &code) == 0 && code == 123456u);
@@ -293,10 +287,7 @@ static void test_plugin_helpers(void) {
     assert(extract_focus_app_id(focus, NULL) == 24600u);
     assert(extract_focus_app_id(focus, "PPSA23226") == 24600u);
     assert(extract_focus_app_id(focus, "PPSA99999") == 0u);
-    free(g_apps);
-    g_apps = NULL;
-    g_apps_count = 0;
-    printf("  PASS ps5-ava title lookup, PIN parsing & focus extraction\n");
+    printf("  PASS ps5-ava title ID normalization, PIN parsing & focus extraction\n");
 }
 
 int main(void) {
