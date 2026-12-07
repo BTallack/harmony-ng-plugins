@@ -114,6 +114,8 @@ PLG_FN int ps5_base64_decode(const char *in, uint8_t *out, size_t out_max) {
             if (pad && c != '=') return -1;
         }
         if (pad && i + 4 != len) return -1;
+        if (pad == 1 && (v[2] & 0x03) != 0) return -1;
+        if (pad == 2 && (v[1] & 0x0f) != 0) return -1;
         uint32_t n = ((uint32_t)v[0] << 18) | ((uint32_t)v[1] << 12) |
                      ((uint32_t)v[2] << 6) | (uint32_t)v[3];
         if (o >= out_max) return -1;

@@ -147,17 +147,36 @@ static int pair_with_pin_str(const char *host, const char *acct_str, const char 
     return 0;
 }
 
+static void resolve_account_id(const char *host, const char *msg_acct, char *out, size_t out_sz) {
+    out[0] = '\0';
+    uint8_t dummy[8];
+    if (msg_acct && msg_acct[0]) {
+        snprintf(out, out_sz, "%s", msg_acct);
+        if (ps5_parse_account_id(out, dummy) == 0) {
+            (void)ps5_save_account_id(host, out);
+        }
+        return;
+    }
+    if (host && host[0] && ps5_lookup_hub_account_id(host, out, out_sz) == 0) {
+        if (ps5_parse_account_id(out, dummy) == 0) {
+            (void)ps5_save_account_id(host, out);
+        }
+        return;
+    }
+    if (host && host[0]) {
+        (void)ps5_load_account_id(host, out, out_sz);
+    }
+}
+
 static int resolve_creds(const char *host, const char *buf, ps5_creds_t *out, char *err, size_t err_sz) {
-    char rk[32] = "", morning[48] = "", login_pin[16] = "", acct[96] = "", link_pin[32] = "";
+    char rk[32] = "", morning[48] = "", login_pin[16] = "", msg_acct[96] = "", acct[96] = "", link_pin[32] = "";
     plg_json_str(buf, "regist_key", rk, sizeof(rk));
     plg_json_str(buf, "morning", morning, sizeof(morning));
     plg_json_str(buf, "login_pin", login_pin, sizeof(login_pin));
-    plg_json_str(buf, "account_id", acct, sizeof(acct));
+    plg_json_str(buf, "account_id", msg_acct, sizeof(msg_acct));
     plg_json_str(buf, "link_pin", link_pin, sizeof(link_pin));
 
-    if (host && host[0] && acct[0]) {
-        (void)ps5_save_account_id(host, acct);
-    }
+    resolve_account_id(host, msg_acct, acct, sizeof(acct));
 
     if (rk[0] && morning[0]) {
         return ps5_parse_creds_values(rk, morning, login_pin, out, err, err_sz);
@@ -175,7 +194,6 @@ static int resolve_creds(const char *host, const char *buf, ps5_creds_t *out, ch
     }
 
     if (host && host[0] && link_pin[0]) {
-        if (!acct[0]) (void)ps5_load_account_id(host, acct, sizeof(acct));
         return pair_with_pin_str(host, acct, link_pin, login_pin, out, err, err_sz);
     }
 
@@ -191,7 +209,7 @@ static int ensure_session(const char *host, const ps5_creds_t *creds, char *err,
         return 0;
     }
     release_active_keys();
-    if (ps5_session_open(&g_sess, host, g_sess_port, g_stream_port, creds, 3000, err, err_sz) != 0) {
+    if (ps5_session_open(&g_sess, host, g_sess_port, g_stream_port, creds, 5000, err, err_sz) != 0) {
         return -1;
     }
     if (ps5_session_wait_connected(&g_sess, 5000, err, err_sz) != 0) {
@@ -390,18 +408,16 @@ static void handle_pair(const char *buf, const plg_msg_t *m) {
         plg_status(PS5_PLUGIN_ID, 0, m->action, "error", "PS5 IP address or hostname is required.", "");
         return;
     }
-    char acct_str[96] = "";
-    plg_json_str(buf, "account_id", acct_str, sizeof(acct_str));
-    if (acct_str[0]) {
-        (void)ps5_save_account_id(m->host, acct_str);
-    } else {
-        (void)ps5_load_account_id(m->host, acct_str, sizeof(acct_str));
-    }
+    char msg_acct[96] = "", acct_str[96] = "";
+    plg_json_str(buf, "account_id", msg_acct, sizeof(msg_acct));
+    resolve_account_id(m->host, msg_acct, acct_str, sizeof(acct_str));
 
     if (strcmp(m->action, "start_pair") == 0) {
-        const char *prompt = acct_str[0]
+        uint8_t dummy[8];
+        int acct_ok = acct_str[0] && ps5_parse_account_id(acct_str, dummy) == 0;
+        const char *prompt = acct_ok
             ? "On PS5 open Settings > System > Remote Play > Link Device and enter the 8-digit PIN."
-            : "On PS5 open Settings > System > Remote Play > Link Device and enter <PSN Account ID>:<8-digit PIN> (or set PSN Account ID in device settings first).";
+            : "On PS5 open Settings > System > Remote Play > Link Device and enter <PSN Account ID>:<8-digit PIN> (or set a valid PSN Account ID in device settings first).";
         plg_status(PS5_PLUGIN_ID, 1, "start_pair", "pin", prompt, "");
         return;
     }

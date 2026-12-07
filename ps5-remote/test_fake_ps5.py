@@ -701,7 +701,11 @@ def main():
     binary, work = sys.argv[1], sys.argv[2]
     ps5 = FakePS5()
     ps5.start()
-    plg = fake_ws.Plugin(binary, work, 'ps5-remote')
+    dev_file = os.path.join(work, 'devices.json')
+    os.makedirs(work, exist_ok=True)
+    with open(dev_file, 'w', encoding='utf-8') as f:
+        json.dump({'devices': []}, f)
+    plg = fake_ws.Plugin(binary, work, 'ps5-remote', env_extra={'HARMONY_DEVICES_FILE': dev_file})
     base_cfg = {
         'host': '127.0.0.1',
         'login_pin': ps5.login_pin,
@@ -711,24 +715,43 @@ def main():
     }
 
     try:
-        print('[*] 1. PIN pairing (wrong PIN rejection + valid pairing)')
+        print('[*] 1. PIN pairing (wrong PIN rejection, stale acct override & valid pairing)')
+        # Seed stale wrong acct file + bad trailing-bit base64 in devices.json
+        with open(os.path.join(plg.data, 'acct-127.0.0.1.txt'), 'w', encoding='utf-8') as f:
+            f.write('AQIDBAUGBwg=\n')
+        with open(dev_file, 'w', encoding='utf-8') as f:
+            json.dump({'devices': [{'plugin': 'ps5-remote', 'config': {'host': '127.0.0.1', 'account_id': '83zKJVnNfxl='}}]}, f)
+        plg.clear_status()
+        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='12345678')
+        st = plg.status(timeout=5)
+        fake_ws.check('non-canonical base64 account_id rejected before network call',
+                      st and not st.get('ok') and 'Account ID' in st.get('message', ''))
+
+        # Update devices.json without touching stale acct-127.0.0.1.txt -> devices.json wins
+        with open(dev_file, 'w', encoding='utf-8') as f:
+            json.dump({'devices': [{'plugin': 'ps5-remote', 'config': {'host': '127.0.0.1', 'account_id': 'CAcGBQQDAgE='}}]}, f)
+
         plg.clear_status()
         plg.send('pair', action='start_pair', host='127.0.0.1')
         st = plg.status(timeout=4)
-        fake_ws.check('start_pair reports pin stage', st and st.get('ok') and st.get('stage') == 'pin')
+        fake_ws.check('start_pair reports pin stage with devices.json account_id',
+                      st and st.get('ok') and st.get('stage') == 'pin' and
+                      '<PSN Account ID>' not in st.get('message', ''))
 
         plg.clear_status()
-        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='CAcGBQQDAgE=:99999999')
+        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='99999999')
         st = plg.status(timeout=5)
-        fake_ws.check('wrong PIN rejected (0x80108b09)', st and not st.get('ok') and '0x80108b09' in st.get('message', ''))
+        fake_ws.check('wrong PIN rejected (0x80108b09) using devices.json account_id',
+                      st and not st.get('ok') and '0x80108b09' in st.get('message', ''))
 
         plg.clear_status()
-        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='CAcGBQQDAgE=:12345678')
+        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='12345678')
         st = plg.status(timeout=5)
-        fake_ws.check('pairing succeeds & returns config keys',
+        fake_ws.check('pairing succeeds via devices.json & syncs acct file',
                       st and st.get('ok') and st.get('stage') == 'done' and
                       st.get('config', {}).get('regist_key') == ps5.regist_key and
-                      st.get('config', {}).get('morning') == ps5.morning.hex())
+                      st.get('config', {}).get('morning') == ps5.morning.hex() and
+                      open(os.path.join(plg.data, 'acct-127.0.0.1.txt'), encoding='utf-8').read().strip() == 'CAcGBQQDAgE=')
 
         print('[*] 2. PowerOn (standby -> awake) + login PIN + DualSense Connect')
         ps5.awake = False

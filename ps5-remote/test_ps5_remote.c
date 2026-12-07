@@ -101,6 +101,11 @@ static void test_account_id_and_proto(void) {
     assert(ps5_parse_account_id("0", a_dec) != 0);
     assert(ps5_parse_account_id("AAAAAAAAAAA=", a_b64) != 0);
     assert(ps5_parse_account_id("not-valid!", a_b64) != 0);
+    /* Canonical RFC 4648 base64: reject non-zero trailing pad bits (e.g. 'l' vs 'I'/'k') */
+    assert(ps5_parse_account_id("83zKJVnNfxl=", a_b64) != 0);
+    assert(ps5_parse_account_id("83zKJVnNfxI=", a_b64) == 0);
+    assert(ps5_parse_account_id("83zKJVnNfxk=", a_hex) == 0);
+    assert(memcmp(a_b64, a_hex, 8) != 0);
 
     char msg[256];
     size_t n = ps5_format_wakeup(0x0a1b2c3dULL, msg, sizeof(msg));
@@ -186,6 +191,31 @@ static void test_macro_and_creds(void) {
     char acct[64] = "";
     assert(ps5_load_account_id("192.168.1.99", acct, sizeof(acct)) == 0);
     assert(strcmp(acct, "CAcGBQQDAgE=") == 0);
+
+    /* Multi-device Hub devices.json lookup with tabs & nested commands */
+    char dev_path[256];
+    snprintf(dev_path, sizeof(dev_path), "%s/devices.json", tmpdir);
+    const char *devs_json =
+        "{\n"
+        "\t\"devices\":\t[{\n"
+        "\t\t\"plugin\":\t\"ps5-wake\",\n"
+        "\t\t\"config\":\t{\"host\":\t\"192.168.1.99\",\"mac\":\t\"aa:bb:cc:dd:ee:ff\"}\n"
+        "\t}, {\n"
+        "\t\t\"plugin\":\t\"ps5-remote\",\n"
+        "\t\t\"config\":\t{\n"
+        "\t\t\t\"host\":\t\"192.168.1.99\",\n"
+        "\t\t\t\"account_id\":\t\"83zKJVnNfxI=\",\n"
+        "\t\t\t\"commands\":\t[{\"name\":\t\"Up\"}]\n"
+        "\t\t},\n"
+        "\t\t\"commands\":\t[{\"keyCode\":\t\"PLUGIN:ps5-remote:PowerOn\"}]\n"
+        "\t}]\n"
+        "}\n";
+    assert(plg_write_file(dev_path, devs_json, 0600) == 0);
+    setenv("HARMONY_DEVICES_FILE", dev_path, 1);
+    assert(ps5_lookup_hub_account_id("192.168.1.99", acct, sizeof(acct)) == 0);
+    assert(strcmp(acct, "83zKJVnNfxI=") == 0);
+    assert(ps5_lookup_hub_account_id("192.168.1.100", acct, sizeof(acct)) != 0);
+    unsetenv("HARMONY_DEVICES_FILE");
 
     char rerr[128] = "";
     assert(ps5_map_app_reason("80108b09", rerr, sizeof(rerr)) == 1 && strstr(rerr, "0x80108b09") != NULL);
