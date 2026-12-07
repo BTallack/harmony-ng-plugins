@@ -80,10 +80,21 @@ static void test_gkcrypt_and_gmac(void) {
     ps5_gkcrypt_gmac(&gk_dec, 0, orig, sizeof(orig), t2);
     assert(memcmp(t1, t2, 4) == 0);
 
-    /* Key refresh boundary (> 45000) and backward temp-key lookup must still match */
-    ps5_gkcrypt_gmac(&gk_enc, 90000, orig, sizeof(orig), t1);
-    ps5_gkcrypt_gmac(&gk_dec, 90000, orig, sizeof(orig), t2);
+    /* Key refresh boundary (> 45000) and backward temp-key lookup must match spec:
+     * idx >= 1 derives from key_gmac_base, NOT key_base. */
+    ps5_gkcrypt_gmac(&gk_enc, 45001, orig, sizeof(orig), t1);
+    ps5_gkcrypt_gmac(&gk_dec, 45001, orig, sizeof(orig), t2);
     assert(memcmp(t1, t2, 4) == 0);
+    uint8_t spec_k1[16];
+    ps5_gkcrypt_gen_gmac_key(1, gk_enc.key_gmac_base, gk_enc.iv, spec_k1);
+    assert(memcmp(gk_enc.key_gmac_cur, spec_k1, 16) == 0);
+
+    ps5_gkcrypt_gmac(&gk_enc, 90001, orig, sizeof(orig), t1);
+    ps5_gkcrypt_gmac(&gk_dec, 90001, orig, sizeof(orig), t2);
+    assert(memcmp(t1, t2, 4) == 0);
+    uint8_t spec_k2[16];
+    ps5_gkcrypt_gen_gmac_key(2, gk_enc.key_gmac_base, gk_enc.iv, spec_k2);
+    assert(memcmp(gk_enc.key_gmac_cur, spec_k2, 16) == 0);
     ps5_gkcrypt_gmac(&gk_enc, 0, orig, sizeof(orig), t3);
     ps5_gkcrypt_gmac(&gk_dec, 0, orig, sizeof(orig), t2);
     assert(memcmp(t3, t2, 4) == 0);

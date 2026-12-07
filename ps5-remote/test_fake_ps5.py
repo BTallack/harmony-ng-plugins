@@ -203,7 +203,7 @@ class GKCrypt:
         if idx == 0:
             gkey = self.key_gmac0
         else:
-            md = hashlib.sha256(self.key_base + counter_add(self.iv, idx * 44910)).digest()
+            md = hashlib.sha256(self.key_gmac0 + counter_add(self.iv, idx * 44910)).digest()
             gkey = bytes(a ^ b for a, b in zip(md[:16], md[16:32]))
         return aes128_gmac4(gkey, counter_add(self.iv, key_pos // 16), data)
 

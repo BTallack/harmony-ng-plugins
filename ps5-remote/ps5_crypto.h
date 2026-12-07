@@ -796,13 +796,13 @@ PLG_FN void ps5_gkcrypt_gmac(ps5_gkcrypt_t *gk, uint64_t key_pos,
     const uint8_t *gmac_key = gk->key_gmac_cur;
     uint64_t idx = (key_pos > 0 ? key_pos - 1 : 0) / PS5_GKCRYPT_KEY_REFRESH_POS;
     if (idx > gk->gmac_idx_cur) {
-        ps5_gkcrypt_gen_gmac_key(idx, gk->key_base, gk->iv, gk->key_gmac_cur);
+        ps5_gkcrypt_gen_gmac_key(idx, gk->key_gmac_base, gk->iv, gk->key_gmac_cur);
         gk->gmac_idx_cur = idx;
         gmac_key = gk->key_gmac_cur;
     } else if (idx < gk->gmac_idx_cur) {
         if (idx == 0) gmac_key = gk->key_gmac_base;
         else {
-            ps5_gkcrypt_gen_gmac_key(idx, gk->key_base, gk->iv, tmp_key);
+            ps5_gkcrypt_gen_gmac_key(idx, gk->key_gmac_base, gk->iv, tmp_key);
             gmac_key = tmp_key;
         }
     }
