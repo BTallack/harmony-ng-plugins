@@ -8,7 +8,7 @@ Control a PlayStation 5 console over the local network using Sony's Remote Play 
 
 `ps5-remote` is an independent clean-room C implementation built on [`common/plugin.h`](../common/plugin.h) and BearSSL (`libbearssl.so.0`). No upstream code was copied. Protocol design and wire constants are attributed to:
 
-- **reactor** — <https://gitlab.com/psreactor/core> (AGPL-3.0-only), checked at `/workspaces/projects/reactor` during design for PS5 Remote Play key formats, wake/rest behavior, and macro workflow patterns.
+- **reactor** — <https://gitlab.com/psreactor/core> (AGPL-3.0-only), checked during design for PS5 Remote Play key formats, wake/rest behavior, and macro workflow patterns.
 - **chiaki / chiaki-ng** — <https://github.com/streetpea/chiaki-ng> (originally <https://git.sr.ht/~thestr4ng3r/chiaki>, AGPL-3.0 with OpenSSL exception) for reverse-engineering and documenting Sony's Remote Play discovery (`9302`), registration (`9295`), RPCrypt, ctrl channel (`0x14` / `0x50` / `0x23`), Takion UDP (`9296`), GKCrypt/GMAC, and DualSense v12 feedback/history encoding.
 
 ## Prerequisites on the PS5
