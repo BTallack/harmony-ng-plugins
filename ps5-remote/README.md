@@ -2,7 +2,7 @@
 
 Control a PlayStation 5 console over the local network using Sony's Remote Play protocol, wake from Rest Mode / put into Rest Mode, type on-screen keyboard text, and run a configurable Remote Play navigation macro (`Liberate` / `PowerOnAndLiberate`).
 
-> **Note:** Sony's Remote Play protocol exposes navigation (`GoHome` and DualSense controller inputs) rather than a direct PPSA title-ID launch RPC. Re-liberation is therefore implemented as a configurable Remote Play button macro paired with an optional TCP port check (`probe_port`, default `9021`). Cold wake from full power-off over Bluetooth remains in [`ps5-wake`](../ps5-wake); both plugins are combined in [`devices/ps5.json`](../devices/ps5.json).
+> **Note:** Sony's Remote Play protocol exposes navigation (`GoHome` and DualSense controller inputs) not a direct PPSA title-ID launch RPC. Re-liberation is therefore implemented as a configurable Remote Play button macro paired with an optional TCP port check (`probe_port`, default `9021`). Cold wake from full power-off over Bluetooth remains in [`ps5-wake`](../ps5-wake); both plugins are combined in [`devices/ps5.json`](../devices/ps5.json).
 
 ## Protocol Attribution
 
