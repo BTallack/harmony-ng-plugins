@@ -37,3 +37,28 @@ Control a jailbroken PlayStation 5 running [`ps5upload`](https://github.com/phan
 ## Pairing with `ps5-wake` / `ps5-remote`
 
 TCP `:9120` is only reachable while the PS5 is awake and `ps5upload.elf` is running. Use `ps5-wake` (Bluetooth) or `ps5-remote` (Remote Play) to wake the console from Rest Mode / power-off.
+
+## Optional Popular PS5 Game Commands (`optional_commands`)
+
+Common US/global `PPSA` title IDs included in `manifest.json`'s `optional_commands` (add any as `PLUGIN:ps5-ava:launch:<PPSAxxxxx>`):
+
+- **Astro Bot:** `PLUGIN:ps5-ava:launch:PPSA21564`
+- **Black Myth: Wukong:** `PLUGIN:ps5-ava:launch:PPSA23226`
+- **Cyberpunk 2077:** `PLUGIN:ps5-ava:launch:PPSA03974`
+- **Elden Ring / Shadow of the Erdtree:** `PLUGIN:ps5-ava:launch:PPSA04609`
+- **Final Fantasy VII Rebirth:** `PLUGIN:ps5-ava:launch:PPSA08666`
+- **Fortnite:** `PLUGIN:ps5-ava:launch:PPSA01922`
+- **Ghost of Tsushima Director's Cut:** `PLUGIN:ps5-ava:launch:PPSA02225`
+- **Ghost of Yotei:** `PLUGIN:ps5-ava:launch:PPSA26344`
+- **God of War Ragnarok:** `PLUGIN:ps5-ava:launch:PPSA08329`
+- **Gran Turismo 7:** `PLUGIN:ps5-ava:launch:PPSA01317`
+- **Grand Theft Auto V:** `PLUGIN:ps5-ava:launch:PPSA01720`
+- **Helldivers 2:** `PLUGIN:ps5-ava:launch:PPSA01413`
+- **Horizon Forbidden West:** `PLUGIN:ps5-ava:launch:PPSA01521`
+- **Marvel's Spider-Man 2:** `PLUGIN:ps5-ava:launch:PPSA03016`
+- **Minecraft:** `PLUGIN:ps5-ava:launch:PPSA17221`
+- **Monster Hunter Wilds:** `PLUGIN:ps5-ava:launch:PPSA07862`
+- **Returnal:** `PLUGIN:ps5-ava:launch:PPSA01284`
+- **Stellar Blade:** `PLUGIN:ps5-ava:launch:PPSA13196`
+
+See `manifest.json` for the full 45-title `optional_commands` list.
