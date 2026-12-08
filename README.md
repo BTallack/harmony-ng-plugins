@@ -13,6 +13,7 @@ This repository contains official reference plugins, curated device templates, p
 | **Roku ECP Controller** | `roku-ecp` | Control Roku streaming devices and Roku TVs over local Wi-Fi via External Control Protocol (ECP). | `roku` |
 | **PlayStation 5 BT Wake** | `ps5-wake` | Wake PlayStation 4 / PlayStation 5 consoles over Bluetooth using DualSense / DualShock emulation. | `ps5` |
 | **PlayStation 5 Remote Play** | `ps5-remote` | Control PS5 consoles over LAN (PIN pairing, DualSense holds, wake/rest, OSK typing, liberation macro). | `ps5` |
+| **PlayStation 5 (AVA1)** | `ps5-ava` | Control jailbroken PS5 consoles running `ps5upload` over AVA1 (6-digit CPace pairing, direct PPSA launch, app kill/suspend, Standby/Shutdown). | `ps5` |
 | **Nintendo Switch 2 BT Wake** | `switch2-wake` | Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 / Pro Controller 2. | `switch2` |
 | **Android TV Remote** | `android-tv` | Send directional, media, and navigation commands to Android TV and Google TV devices over local network. | `androidtv` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung TVs from 2016: every key with holds, apps, text, power state, Wake-on-LAN. Allow-on-TV pairing. | `samsungtv` |
