@@ -7,6 +7,10 @@
  * speaker's state first, then send the inverse. Previous restarts the track when more than 3 s
  * of it has played, else goes to the previous track.
  *
+ * SeekBack/SeekForward jump seek_step seconds, again on each repeat (summed like volume).
+ * Rewind/FastForward: a tap skips track (Previous/Next); held, each repeat seeks instead. Which
+ * one is known only at the first repeat or the release, so the skip goes out on release.
+ *
  * One poll() loop with a non-blocking request: the receive loop never waits on the network. */
 #include "plugin.h"
 
@@ -17,9 +21,11 @@
 #define QUEUE_LEN 8
 
 enum { OP_VOL_REL, OP_SET_VOL, OP_GET_MUTE, OP_SET_MUTE, OP_GET_TRANSPORT, OP_PLAY, OP_PAUSE, OP_STOP, OP_NEXT,
-       OP_PREV, OP_GET_POSITION, OP_SEEK_START };
+       OP_PREV, OP_GET_POSITION, OP_SEEK };
 /* Previous restarts the track when it has played longer than this, as the Sonos app does */
 #define RESTART_AFTER_S 3
+/* A pressed Rewind/FastForward with no repeat or release for this long was a tap (lost release) */
+#define SCAN_DEADLINE_MS PLG_HOLD_DEADLINE_MS
 
 /* One SOAP action per op: its service (AVTransport or RenderingControl) and arguments after
  * InstanceID (%ld is the op's argument) */
@@ -35,7 +41,7 @@ static const struct { const char *action; int avt; const char *args; } s_ops[] =
     [OP_NEXT] = {"Next", 1, ""},
     [OP_PREV] = {"Previous", 1, ""},
     [OP_GET_POSITION] = {"GetPositionInfo", 1, ""},
-    [OP_SEEK_START] = {"Seek", 1, "<Unit>REL_TIME</Unit><Target>0:00:00</Target>"},
+    [OP_SEEK] = {"Seek", 1, ""}, /* arg: target in seconds, formatted in start() */
 };
 
 /* Remote command name to its first op (MuteToggle and PlayPause continue from the answer) */
@@ -55,6 +61,9 @@ typedef struct {
 static job_t s_queue[QUEUE_LEN]; /* one-shot commands waiting for the request in flight */
 static int s_qhead, s_qlen;
 static job_t s_vol;              /* summed volume steps not sent yet (arg 0: none) */
+static job_t s_seek;             /* summed seek seconds not sent yet (arg 0: none) */
+/* A Rewind/FastForward held down: skip is sent on release unless it scanned (had a repeat) */
+static struct { job_t skip; int active, scanned; uint64_t last; } s_scan;
 
 static struct {
     int fd;                      /* -1: nothing in flight */
@@ -89,10 +98,11 @@ static void xml_tag(const char *xml, const char *tag, char *out, size_t sz) {
 static void fail(const char *why) {
     printf("[-] " ID ": %s to %s:%d %s", s_ops[s_req.job.op].action, s_req.job.host, s_req.job.port, why);
     /* a speaker that is not answering gets no late burst when it comes back */
-    if (s_qlen || s_vol.arg) printf(", %d queued command(s) and volume %+ld dropped", s_qlen, s_vol.arg);
+    if (s_qlen || s_vol.arg || s_seek.arg)
+        printf(", %d queued command(s), volume %+ld and seek %+ld s dropped", s_qlen, s_vol.arg, s_seek.arg);
     printf("\n");
     s_qlen = 0;
-    s_vol.arg = 0;
+    s_vol.arg = s_seek.arg = 0;
 }
 
 static void finish(void) {
@@ -114,7 +124,11 @@ static void start(const job_t *j) {
     }
     char args[128], body[900];
     const char *svc = s_ops[j->op].avt ? "AVTransport" : "RenderingControl";
-    snprintf(args, sizeof(args), s_ops[j->op].args, j->arg);
+    if (j->op == OP_SEEK)
+        snprintf(args, sizeof(args), "<Unit>REL_TIME</Unit><Target>%ld:%02ld:%02ld</Target>", j->arg / 3600,
+                 j->arg / 60 % 60, j->arg % 60);
+    else
+        snprintf(args, sizeof(args), s_ops[j->op].args, j->arg);
     int blen = snprintf(body, sizeof(body),
                         "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope "
                         "xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
@@ -145,6 +159,14 @@ static void start(const job_t *j) {
         return;
     }
     s_req.fd = fd;
+}
+
+/* <tag>H:MM:SS</tag> in xml as seconds, -1 when missing or not a time */
+static long hms(const char *xml, const char *tag) {
+    char v[32];
+    int h, m, s;
+    xml_tag(xml, tag, v, sizeof(v));
+    return sscanf(v, "%d:%d:%d", &h, &m, &s) == 3 ? h * 3600L + m * 60L + s : -1;
 }
 
 /* The answer is complete: log it, and start the second step of a toggle */
@@ -178,14 +200,25 @@ static void done(void) {
         start(&next);
         break;
     case OP_GET_POSITION: {
-        /* RelTime H:MM:SS; a stream without a position (NOT_IMPLEMENTED) goes to Previous */
-        int h, mi, sec;
-        xml_tag(s_req.in, "RelTime", v, sizeof(v));
-        int pos = sscanf(v, "%d:%d:%d", &h, &mi, &sec) == 3 ? h * 3600 + mi * 60 + sec : 0;
-        next.op = pos > RESTART_AFTER_S ? OP_SEEK_START : OP_PREV;
+        /* arg 0: Previous; else seek by arg seconds. A stream has no position (NOT_IMPLEMENTED) */
+        long pos = hms(s_req.in, "RelTime"), dur = hms(s_req.in, "TrackDuration");
+        if (!j->arg) {
+            next.op = pos > RESTART_AFTER_S ? OP_SEEK : OP_PREV;
+            next.arg = 0;
+        } else if (pos < 0) {
+            printf("[-] " ID ": nothing to seek in (no track position)\n");
+            break;
+        } else {
+            next.op = OP_SEEK;
+            next.arg = pos + j->arg < 0 ? 0 : pos + j->arg;
+            if (dur > 1 && next.arg >= dur) next.arg = dur - 1; /* past the end Sonos refuses the seek */
+        }
         start(&next);
         break;
     }
+    case OP_SEEK:
+        printf("[*] " ID ": Seek to %ld:%02ld:%02ld\n", j->arg / 3600, j->arg / 60 % 60, j->arg % 60);
+        break;
     default:
         if (strstr(s_ops[j->op].args, "%ld"))
             printf("[*] " ID ": %s %ld\n", s_ops[j->op].action, j->arg);
@@ -231,6 +264,25 @@ static void step(short revents) {
     }
 }
 
+/* Adds d to the summed steps acc (volume or seek) for the speaker of j */
+static void add(job_t *acc, const job_t *j, int op, long d) {
+    if (acc->arg && (strcmp(acc->host, j->host) != 0 || acc->port != j->port)) {
+        push(acc); /* steps still owed to another speaker go out as they are */
+        acc->arg = 0;
+    }
+    snprintf(acc->host, sizeof(acc->host), "%s", j->host);
+    acc->port = j->port;
+    acc->op = op;
+    acc->arg += d;
+}
+
+/* A held Rewind/FastForward ends (release, another press, or no frame for a while): it skips
+ * track unless it scanned */
+static void scan_end(void) {
+    if (s_scan.active && !s_scan.scanned) push(&s_scan.skip);
+    s_scan.active = 0;
+}
+
 static void handle(const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
@@ -246,14 +298,36 @@ static void handle(const char *buf) {
         if (m.is_release) return;
         long st = plg_json_int(buf, m.is_repeat ? "hold_step" : "volume_step", 2);
         if (st < 1 || st > 100) st = 2;
-        if (s_vol.arg && (strcmp(s_vol.host, j.host) != 0 || s_vol.port != j.port)) {
-            push(&s_vol); /* steps still owed to another speaker go out as they are */
-            s_vol.arg = 0;
+        add(&s_vol, &j, OP_VOL_REL, up ? st : -st);
+        return;
+    }
+    long seek = plg_json_int(buf, "seek_step", 10);
+    if (seek < 1 || seek > 3600) seek = 10;
+    int fwd = plg_streq(m.command, "SeekForward");
+    if (fwd || plg_streq(m.command, "SeekBack")) {
+        if (!m.is_release) add(&s_seek, &j, OP_GET_POSITION, fwd ? seek : -seek);
+        return;
+    }
+    fwd = plg_streq(m.command, "FastForward");
+    if (fwd || plg_streq(m.command, "Rewind")) {
+        j.op = fwd ? OP_NEXT : OP_GET_POSITION; /* the skip: Next, or Previous (arg 0) */
+        if (m.is_tap) {
+            push(&j);
+        } else if (m.is_release) {
+            scan_end();
+        } else {
+            if (m.is_press || !s_scan.active) { /* a repeat with no press: its press was lost */
+                scan_end();
+                s_scan.skip = j;
+                s_scan.active = 1;
+                s_scan.scanned = 0;
+            }
+            if (m.is_repeat) {
+                s_scan.scanned = 1;
+                add(&s_seek, &j, OP_GET_POSITION, fwd ? seek : -seek);
+            }
+            s_scan.last = plg_mono_ms();
         }
-        snprintf(s_vol.host, sizeof(s_vol.host), "%s", j.host);
-        s_vol.port = j.port;
-        s_vol.op = OP_VOL_REL;
-        s_vol.arg += up ? st : -st;
         return;
     }
     if (!plg_once(&m)) return; /* everything else acts once per button */
@@ -267,19 +341,20 @@ static void handle(const char *buf) {
     printf("[-] " ID ": unknown command '%s'\n", m.command);
 }
 
-/* Nothing in flight: send the next one-shot, else the summed volume steps */
+/* Nothing in flight: send the next one-shot, else the summed volume steps, else the seek */
 static void next(void) {
-    while (s_req.fd < 0 && (s_qlen || s_vol.arg)) {
+    while (s_req.fd < 0 && (s_qlen || s_vol.arg || s_seek.arg)) {
+        job_t j;
         if (s_qlen) {
-            job_t j = s_queue[s_qhead];
+            j = s_queue[s_qhead];
             s_qhead = (s_qhead + 1) % QUEUE_LEN;
             s_qlen--;
-            start(&j);
         } else {
-            job_t j = s_vol;
-            s_vol.arg = 0;
-            start(&j);
+            job_t *acc = s_vol.arg ? &s_vol : &s_seek;
+            j = *acc;
+            acc->arg = 0;
         }
+        start(&j);
     }
 }
 
@@ -289,13 +364,15 @@ int main(int argc, char **argv) {
     if (fd < 0) return 1;
     char buf[4096];
     while (plg_running) {
+        if (s_scan.active && plg_mono_ms() - s_scan.last > SCAN_DEADLINE_MS) scan_end();
         next();
         struct pollfd p[2] = {{.fd = fd, .events = POLLIN}, {.fd = s_req.fd, .events = 0}};
-        int timeout = -1;
+        int timeout = s_scan.active ? SCAN_DEADLINE_MS / 4 : -1; /* room for the scan deadline */
         if (s_req.fd >= 0) {
             p[1].events = s_req.out_off < s_req.out_len ? POLLOUT : POLLIN;
             uint64_t now = plg_mono_ms();
-            timeout = s_req.deadline > now ? (int)(s_req.deadline - now) : 0;
+            int left = s_req.deadline > now ? (int)(s_req.deadline - now) : 0;
+            if (timeout < 0 || left < timeout) timeout = left;
         }
         int r = poll(p, s_req.fd >= 0 ? 2 : 1, timeout);
         if (r < 0) {

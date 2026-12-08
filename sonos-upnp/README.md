@@ -16,6 +16,7 @@ commands sent to another member are refused.
 | `port` | 1400 | |
 | `volume_step` | 2 | Volume change per tap or press |
 | `hold_step` | 2 | Volume change per repeat while the key is held (about 3 per second) |
+| `seek_step` | 10 | Seconds per seek: `SeekBack`/`SeekForward`, and each repeat of a held `Rewind`/`FastForward` |
 
 ## Commands
 
@@ -27,14 +28,19 @@ commands sent to another member are refused.
 | `MuteOn` `MuteOff` | `SetMute` |
 | `PlayPause` | Pauses when playing, else plays |
 | `Previous` | Restarts the track when more than 3 s of it has played, else the previous track (as the Sonos app does) |
+| `SeekBack` `SeekForward` | Jump `seek_step` seconds back or forward, again on every repeat while held |
+| `Rewind` `FastForward` | Tapped: Previous / Next. Held: seek `seek_step` seconds on every repeat, no skip |
 | `Play` `Pause` `Stop` `Next` | AVTransport actions |
 
-Every command except the volume keys acts once per button press.
+Every other command acts once per button press. A held `Rewind`/`FastForward` is told from a tap
+by its first repeat (300 ms), so its skip goes out when the key is released.
 
 ## How it behaves
 
 - One request to the speaker at a time. Volume steps that arrive while one is in flight are
   summed and sent as one request, so a slow speaker lags but never overshoots.
+- Seeks are summed the same way, and stop 1 s before the end of the track. A radio stream has
+  no position: seeks are logged and skipped.
 - A repeat that waited more than 1 s in the Hub's queue is dropped.
 - A request with no answer within 2 s is logged, and the commands and volume steps waiting
   behind it are dropped (no burst when the speaker comes back).

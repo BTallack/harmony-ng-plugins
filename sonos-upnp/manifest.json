@@ -18,7 +18,8 @@
       { "key": "host", "label": "IP Address (a group's coordinator)", "type": "string", "placeholder": "192.168.1.50" },
       { "key": "port", "label": "Port", "type": "number", "default": 1400 },
       { "key": "volume_step", "label": "Volume step per press", "type": "number", "default": 2 },
-      { "key": "hold_step", "label": "Volume step per repeat while held", "type": "number", "default": 2 }
+      { "key": "hold_step", "label": "Volume step per repeat while held", "type": "number", "default": 2 },
+      { "key": "seek_step", "label": "Seconds per seek (arrows, held Rewind / Fast Forward)", "type": "number", "default": 10 }
     ],
     "default_commands": [
       { "name": "VolumeUp", "keyCode": "PLUGIN:sonos-upnp:VolumeUp" },
@@ -32,7 +33,11 @@
       { "name": "Pause", "keyCode": "PLUGIN:sonos-upnp:Pause" },
       { "name": "Stop", "keyCode": "PLUGIN:sonos-upnp:Stop" },
       { "name": "Next", "keyCode": "PLUGIN:sonos-upnp:Next" },
-      { "name": "Previous", "keyCode": "PLUGIN:sonos-upnp:Previous" }
+      { "name": "Previous", "keyCode": "PLUGIN:sonos-upnp:Previous" },
+      { "name": "SeekBack", "keyCode": "PLUGIN:sonos-upnp:SeekBack" },
+      { "name": "SeekForward", "keyCode": "PLUGIN:sonos-upnp:SeekForward" },
+      { "name": "Rewind", "keyCode": "PLUGIN:sonos-upnp:Rewind" },
+      { "name": "FastForward", "keyCode": "PLUGIN:sonos-upnp:FastForward" }
     ]
   }
 }

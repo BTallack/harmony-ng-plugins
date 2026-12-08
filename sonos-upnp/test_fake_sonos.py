@@ -11,7 +11,7 @@ BIN, WORK = sys.argv[1], sys.argv[2]
 class Sonos:
     lock = threading.Lock()
     calls = []             # (action, args dict)
-    volume, mute, state, reltime = 20, 0, 'PLAYING', '0:00:10'
+    volume, mute, state, reltime, duration = 20, 0, 'PLAYING', '0:00:10', '0:03:33'
     delay = 0.0            # seconds before each answer
     silent = False         # accept and never answer
 
@@ -46,7 +46,10 @@ class H(http.server.BaseHTTPRequestHandler):
             elif action == 'GetTransportInfo':
                 out = '<CurrentTransportState>%s</CurrentTransportState>' % Sonos.state
             elif action == 'GetPositionInfo':
-                out = '<Track>1</Track><RelTime>%s</RelTime>' % Sonos.reltime
+                out = '<Track>1</Track><TrackDuration>%s</TrackDuration><RelTime>%s</RelTime>' % (
+                    Sonos.duration, Sonos.reltime)
+            elif action == 'Seek':
+                Sonos.reltime = args['Target']
             elif action == 'Play':
                 Sonos.state = 'PLAYING'
             elif action == 'Pause':
@@ -72,6 +75,15 @@ cfg = {'host': '127.0.0.1', 'port': srv.server_address[1], 'volume_step': 2, 'ho
 
 def mono_ms():
     return int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000)
+
+
+def secs(t):
+    h, m, s = map(int, t.split(':'))
+    return h * 3600 + m * 60 + s
+
+
+def seeks(c):
+    return [a['Target'] for n, a in c if n == 'Seek']
 
 
 def settle(t=0.4):
@@ -149,6 +161,62 @@ try:
         c = settle()
         check('held Previous at %s -> one %s' % (rel, want), [a for a, _ in c] == ['GetPositionInfo', want]
               and (want != 'Seek' or c[1][1].get('Target') == '0:00:00'))
+
+    # Seek by seek_step on the arrows; repeats seek again
+    Sonos.reltime = '0:00:10'
+    p.send('SeekForward', config=cfg)
+    check('SeekForward at 0:00:10 -> Seek 0:00:20', seeks(settle()) == ['0:00:20'])
+    Sonos.reltime = '0:00:05'
+    p.send('SeekBack', config=cfg)
+    check('SeekBack at 0:00:05 -> Seek 0:00:00', seeks(settle()) == ['0:00:00'])
+    Sonos.reltime = '0:03:30'
+    p.send('SeekForward', config=cfg)
+    check('SeekForward near the end -> stops 1 s before it', seeks(settle()) == ['0:03:32'])
+    Sonos.reltime = '0:01:00'
+    p.send('SeekForward', 'press', config=dict(cfg, seek_step=15))
+    for _ in range(3):
+        time.sleep(0.3)
+        p.send('SeekForward', 'repeat', config=dict(cfg, seek_step=15))
+    p.send('SeekForward', 'release', config=dict(cfg, seek_step=15))
+    c = settle(0.6)
+    check('held SeekForward, seek_step 15 -> +60 s (at %s)' % Sonos.reltime, Sonos.reltime == '0:02:00')
+    Sonos.reltime = 'NOT_IMPLEMENTED'
+    p.send('SeekForward', config=cfg)
+    check('SeekForward on a stream -> no Seek, logged', not seeks(settle()) and p.logged('nothing to seek in'))
+
+    # Rewind / FastForward: tap skips, held seeks instead
+    Sonos.reltime = '0:01:00'
+    p.send('FastForward', config=cfg)
+    check('tap FastForward -> Next', [a for a, _ in settle()] == ['Next'])
+    p.send('FastForward', 'press', config=cfg)
+    time.sleep(0.1)
+    p.send('FastForward', 'release', config=cfg)
+    check('quick press FastForward -> one Next, no seek', [a for a, _ in settle()] == ['Next'])
+    p.send('Rewind', 'press', config=cfg)
+    p.send('Rewind', 'release', config=cfg)
+    check('quick press Rewind at 0:01:00 -> restart the track', seeks(settle()) == ['0:00:00'])
+    Sonos.reltime = '0:01:00'
+    p.send('FastForward', 'press', config=cfg)
+    for _ in range(4):
+        time.sleep(0.3)
+        p.send('FastForward', 'repeat', config=cfg)
+    p.send('FastForward', 'release', config=cfg)
+    c = settle(0.6)
+    check('held FastForward -> +40 s, no Next (at %s)' % Sonos.reltime,
+          Sonos.reltime == '0:01:40' and 'Next' not in [a for a, _ in c])
+    p.send('Rewind', 'press', config=cfg)
+    for _ in range(2):
+        time.sleep(0.3)
+        p.send('Rewind', 'repeat', config=cfg)
+    p.send('Rewind', 'release', config=cfg)
+    c = settle(0.6)
+    check('held Rewind -> -20 s, no Previous (at %s)' % Sonos.reltime,
+          Sonos.reltime == '0:01:20' and 'Previous' not in [a for a, _ in c])
+    p.send('FastForward', 'press', config=cfg)
+    check('FastForward press, release lost -> Next after the deadline', [a for a, _ in settle(1.0)] == ['Next'])
+    p.send('FastForward', 'repeat', config=cfg)
+    c = settle(1.0)
+    check('repeat with its press lost -> seeks, never skips', 'Next' not in [a for a, _ in c] and len(seeks(c)) == 1)
 
     # 7. speaker not answering: timeout logged, datagrams still received, recovers after
     Sonos.silent = True
