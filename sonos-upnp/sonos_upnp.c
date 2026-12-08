@@ -1,0 +1,306 @@
+/* Sonos speakers over their local UPnP control (SOAP over plain HTTP, port 1400).
+ *
+ * Volume ramps while a remote key is held: press/tap adds volume_step, each repeat adds
+ * hold_step. At most one request is in flight; steps that arrive meanwhile are summed and sent
+ * as one SetRelativeVolume when it completes, so a slow speaker lags but never overshoots.
+ * Every other command acts once per button (tap or press). MuteToggle and PlayPause read the
+ * speaker's state first, then send the inverse.
+ *
+ * One poll() loop with a non-blocking request: the receive loop never waits on the network. */
+#include "plugin.h"
+
+#define ID "sonos-upnp"
+#ifndef SONOS_TIMEOUT_MS
+#define SONOS_TIMEOUT_MS 2000 /* connect plus answer */
+#endif
+#define QUEUE_LEN 8
+
+enum { OP_VOL_REL, OP_SET_VOL, OP_GET_MUTE, OP_SET_MUTE, OP_GET_TRANSPORT, OP_PLAY, OP_PAUSE, OP_STOP, OP_NEXT,
+       OP_PREV };
+
+/* One SOAP action per op: its service (AVTransport or RenderingControl) and arguments after
+ * InstanceID (%ld is the op's argument) */
+static const struct { const char *action; int avt; const char *args; } s_ops[] = {
+    [OP_VOL_REL] = {"SetRelativeVolume", 0, "<Channel>Master</Channel><Adjustment>%ld</Adjustment>"},
+    [OP_SET_VOL] = {"SetVolume", 0, "<Channel>Master</Channel><DesiredVolume>%ld</DesiredVolume>"},
+    [OP_GET_MUTE] = {"GetMute", 0, "<Channel>Master</Channel>"},
+    [OP_SET_MUTE] = {"SetMute", 0, "<Channel>Master</Channel><DesiredMute>%ld</DesiredMute>"},
+    [OP_GET_TRANSPORT] = {"GetTransportInfo", 1, ""},
+    [OP_PLAY] = {"Play", 1, "<Speed>1</Speed>"},
+    [OP_PAUSE] = {"Pause", 1, ""},
+    [OP_STOP] = {"Stop", 1, ""},
+    [OP_NEXT] = {"Next", 1, ""},
+    [OP_PREV] = {"Previous", 1, ""},
+};
+
+/* Remote command name to its first op (MuteToggle and PlayPause continue from the answer) */
+static const struct { const char *name; int op; long arg; } s_cmds[] = {
+    {"SetVolume", OP_SET_VOL, -1}, {"MuteToggle", OP_GET_MUTE, 0}, {"MuteOn", OP_SET_MUTE, 1},
+    {"MuteOff", OP_SET_MUTE, 0},   {"PlayPause", OP_GET_TRANSPORT, 0}, {"Play", OP_PLAY, 0},
+    {"Pause", OP_PAUSE, 0},        {"Stop", OP_STOP, 0},           {"Next", OP_NEXT, 0},
+    {"Previous", OP_PREV, 0},      {NULL, 0, 0}};
+
+typedef struct {
+    char host[64];
+    int port;
+    int op;
+    long arg;
+} job_t;
+
+static job_t s_queue[QUEUE_LEN]; /* one-shot commands waiting for the request in flight */
+static int s_qhead, s_qlen;
+static job_t s_vol;              /* summed volume steps not sent yet (arg 0: none) */
+
+static struct {
+    int fd;                      /* -1: nothing in flight */
+    job_t job;
+    char out[1400];
+    size_t out_len, out_off;
+    char in[2048];
+    size_t in_len;
+    uint64_t deadline;
+} s_req = {.fd = -1};
+
+static int push(const job_t *j) {
+    if (s_qlen == QUEUE_LEN) {
+        printf("[-] " ID ": queue full, %s dropped\n", s_ops[j->op].action);
+        return -1;
+    }
+    s_queue[(s_qhead + s_qlen++) % QUEUE_LEN] = *j;
+    return 0;
+}
+
+/* The text of <tag>...</tag> in xml, empty when missing */
+static void xml_tag(const char *xml, const char *tag, char *out, size_t sz) {
+    char open[64];
+    snprintf(open, sizeof(open), "<%s>", tag);
+    const char *p = strstr(xml, open);
+    size_t i = 0;
+    if (p)
+        for (p += strlen(open); *p && *p != '<' && i + 1 < sz; p++) out[i++] = *p;
+    out[i] = '\0';
+}
+
+static void fail(const char *why) {
+    printf("[-] " ID ": %s to %s:%d %s", s_ops[s_req.job.op].action, s_req.job.host, s_req.job.port, why);
+    /* a speaker that is not answering gets no late burst when it comes back */
+    if (s_qlen || s_vol.arg) printf(", %d queued command(s) and volume %+ld dropped", s_qlen, s_vol.arg);
+    printf("\n");
+    s_qlen = 0;
+    s_vol.arg = 0;
+}
+
+static void finish(void) {
+    close(s_req.fd);
+    s_req.fd = -1;
+}
+
+static void start(const job_t *j) {
+    s_req.job = *j;
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons((uint16_t)j->port);
+    /* shortcut: a host name is looked up with a blocking getaddrinfo (an IP address is not);
+     * resolve it ahead in the loop if host names on a slow DNS ever matter */
+    if (plg_resolve_ipv4(j->host, &sin.sin_addr) != 0) {
+        printf("[-] " ID ": '%s' is not an IPv4 address or a host name the Hub can resolve\n", j->host);
+        return;
+    }
+    char args[128], body[900];
+    const char *svc = s_ops[j->op].avt ? "AVTransport" : "RenderingControl";
+    snprintf(args, sizeof(args), s_ops[j->op].args, j->arg);
+    int blen = snprintf(body, sizeof(body),
+                        "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope "
+                        "xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
+                        "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:%s "
+                        "xmlns:u=\"urn:schemas-upnp-org:service:%s:1\"><InstanceID>0</InstanceID>%s</u:%s>"
+                        "</s:Body></s:Envelope>",
+                        s_ops[j->op].action, svc, args, s_ops[j->op].action);
+    int n = snprintf(s_req.out, sizeof(s_req.out),
+                     "POST /MediaRenderer/%s/Control HTTP/1.1\r\nHost: %s:%d\r\nUser-Agent: Harmony-NG\r\n"
+                     "Content-Type: text/xml; charset=\"utf-8\"\r\n"
+                     "SOAPACTION: \"urn:schemas-upnp-org:service:%s:1#%s\"\r\n"
+                     "Content-Length: %d\r\nConnection: close\r\n\r\n%s",
+                     svc, j->host, j->port, svc, s_ops[j->op].action, blen, body);
+    if (n <= 0 || (size_t)n >= sizeof(s_req.out)) return;
+    s_req.out_len = (size_t)n;
+    s_req.out_off = s_req.in_len = 0;
+    s_req.deadline = plg_mono_ms() + SONOS_TIMEOUT_MS;
+
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return;
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
+        s_req.fd = fd;
+        fail(strerror(errno));
+        finish();
+        return;
+    }
+    s_req.fd = fd;
+}
+
+/* The answer is complete: log it, and start the second step of a toggle */
+static void done(void) {
+    const job_t *j = &s_req.job;
+    s_req.in[s_req.in_len] = '\0';
+    int code = strncmp(s_req.in, "HTTP/", 5) == 0 && strchr(s_req.in, ' ') ? atoi(strchr(s_req.in, ' ') + 1) : -1;
+    if (code != 200) {
+        char err[16];
+        xml_tag(s_req.in, "errorCode", err, sizeof(err));
+        printf("[-] " ID ": %s answered HTTP %d%s%s\n", s_ops[j->op].action, code, err[0] ? ", UPnP error " : "", err);
+        return;
+    }
+    char v[32];
+    job_t next = *j;
+    switch (j->op) {
+    case OP_VOL_REL:
+        xml_tag(s_req.in, "NewVolume", v, sizeof(v));
+        printf("[*] " ID ": volume %+ld -> %s\n", j->arg, v);
+        break;
+    case OP_GET_MUTE:
+        xml_tag(s_req.in, "CurrentMute", v, sizeof(v));
+        next.op = OP_SET_MUTE;
+        next.arg = strcmp(v, "1") != 0;
+        start(&next);
+        break;
+    case OP_GET_TRANSPORT:
+        xml_tag(s_req.in, "CurrentTransportState", v, sizeof(v));
+        next.op = strcmp(v, "PLAYING") == 0 || strcmp(v, "TRANSITIONING") == 0 ? OP_PAUSE : OP_PLAY;
+        printf("[*] " ID ": PlayPause: %s\n", v);
+        start(&next);
+        break;
+    default:
+        if (strstr(s_ops[j->op].args, "%ld"))
+            printf("[*] " ID ": %s %ld\n", s_ops[j->op].action, j->arg);
+        else
+            printf("[*] " ID ": %s\n", s_ops[j->op].action);
+    }
+}
+
+/* Moves the request in flight on (revents from poll, 0 when poll timed out) */
+static void step(short revents) {
+    if (plg_mono_ms() >= s_req.deadline) {
+        fail(s_req.out_off < s_req.out_len ? "timed out connecting" : "timed out waiting for an answer");
+        finish();
+        return;
+    }
+    if (!revents) return;
+    if (s_req.out_off < s_req.out_len) {
+        int err = 0;
+        socklen_t len = sizeof(err);
+        if (getsockopt(s_req.fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err) {
+            fail(strerror(err));
+            finish();
+            return;
+        }
+        ssize_t n = send(s_req.fd, s_req.out + s_req.out_off, s_req.out_len - s_req.out_off, MSG_NOSIGNAL);
+        if (n < 0 && errno != EAGAIN && errno != EINTR) {
+            fail(strerror(errno));
+            finish();
+        } else if (n > 0) {
+            s_req.out_off += (size_t)n;
+        }
+        return;
+    }
+    ssize_t n = recv(s_req.fd, s_req.in + s_req.in_len, sizeof(s_req.in) - 1 - s_req.in_len, 0);
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
+    if (n > 0) s_req.in_len += (size_t)n;
+    s_req.in[s_req.in_len] = '\0';
+    /* Sonos closes the connection after the answer; the envelope's end also completes it */
+    if (n <= 0 || strstr(s_req.in, "</s:Envelope>") || s_req.in_len == sizeof(s_req.in) - 1) {
+        close(s_req.fd);
+        s_req.fd = -1;
+        done(); /* may start the second step */
+    }
+}
+
+static void handle(const char *buf) {
+    plg_msg_t m;
+    plg_parse(buf, &m);
+    if (m.stale || !m.command[0] || !m.host[0]) return;
+    job_t j;
+    memset(&j, 0, sizeof(j));
+    snprintf(j.host, sizeof(j.host), "%s", m.host);
+    j.port = (int)plg_json_int(buf, "port", 1400);
+    if (j.port <= 0 || j.port > 65535) j.port = 1400;
+
+    int up = plg_streq(m.command, "VolumeUp");
+    if (up || plg_streq(m.command, "VolumeDown")) {
+        if (m.is_release) return;
+        long st = plg_json_int(buf, m.is_repeat ? "hold_step" : "volume_step", 2);
+        if (st < 1 || st > 100) st = 2;
+        if (s_vol.arg && (strcmp(s_vol.host, j.host) != 0 || s_vol.port != j.port)) {
+            push(&s_vol); /* steps still owed to another speaker go out as they are */
+            s_vol.arg = 0;
+        }
+        snprintf(s_vol.host, sizeof(s_vol.host), "%s", j.host);
+        s_vol.port = j.port;
+        s_vol.op = OP_VOL_REL;
+        s_vol.arg += up ? st : -st;
+        return;
+    }
+    if (!plg_once(&m)) return; /* everything else acts once per button */
+    for (int i = 0; s_cmds[i].name; i++) {
+        if (!plg_streq(m.command, s_cmds[i].name)) continue;
+        j.op = s_cmds[i].op;
+        j.arg = s_cmds[i].arg < 0 ? (m.value < 0 ? 0 : m.value > 100 ? 100 : m.value) : s_cmds[i].arg;
+        push(&j);
+        return;
+    }
+    printf("[-] " ID ": unknown command '%s'\n", m.command);
+}
+
+/* Nothing in flight: send the next one-shot, else the summed volume steps */
+static void next(void) {
+    while (s_req.fd < 0 && (s_qlen || s_vol.arg)) {
+        if (s_qlen) {
+            job_t j = s_queue[s_qhead];
+            s_qhead = (s_qhead + 1) % QUEUE_LEN;
+            s_qlen--;
+            start(&j);
+        } else {
+            job_t j = s_vol;
+            s_vol.arg = 0;
+            start(&j);
+        }
+    }
+}
+
+int main(int argc, char **argv) {
+    char path[128];
+    int fd = plg_open(argc, argv, ID, path, sizeof(path));
+    if (fd < 0) return 1;
+    char buf[4096];
+    while (plg_running) {
+        next();
+        struct pollfd p[2] = {{.fd = fd, .events = POLLIN}, {.fd = s_req.fd, .events = 0}};
+        int timeout = -1;
+        if (s_req.fd >= 0) {
+            p[1].events = s_req.out_off < s_req.out_len ? POLLOUT : POLLIN;
+            uint64_t now = plg_mono_ms();
+            timeout = s_req.deadline > now ? (int)(s_req.deadline - now) : 0;
+        }
+        int r = poll(p, s_req.fd >= 0 ? 2 : 1, timeout);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            perror("poll");
+            break;
+        }
+        if (p[0].revents & POLLIN) {
+            ssize_t n;
+            while ((n = recv(fd, buf, sizeof(buf) - 1, MSG_DONTWAIT)) >= 0) {
+                buf[n] = '\0'; /* an empty datagram is ignored */
+                handle(buf);
+            }
+        }
+        if (s_req.fd >= 0) step(p[1].revents);
+    }
+    if (s_req.fd >= 0) close(s_req.fd);
+    close(fd);
+    unlink(path);
+    printf("[*] " ID ": stopped\n");
+    return 0;
+}

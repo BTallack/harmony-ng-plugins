@@ -21,6 +21,7 @@ This repository contains official reference plugins, curated device templates, p
 | **Sony Bravia TV** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
 | **Wake-on-LAN** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
 | **Apple TV (Companion Link)** | `apple-tv` | Apple TV HD & 4K (tvOS 13+): remote keys with holds, apps, power, Wake-on-LAN. 4-digit PIN pairing & mDNS port discovery. | `appletv` |
+| **Sonos (UPnP)** | `sonos-upnp` | Sonos speakers over local UPnP: volume that ramps while the key is held, play/pause and mute toggles, skip. | `sonos` |
 
 ---
 
@@ -56,6 +57,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── android-tv/                  # Android TV network controller source, manifest & tests
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
+├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
 ├── wol/                         # Wake-on-LAN plugin
 ├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)

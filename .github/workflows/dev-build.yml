@@ -1,0 +1,83 @@
+# Fork-only development build for the sonos-upnp plugin.
+# Copy to .github/workflows/dev-build.yml in Brennan's fork of iranl/harmony-ng-plugins.
+# Never include this file in an upstream pull request.
+#
+# Unlike upstream ci.yml, there is no "committed binaries match" check, so a push with
+# changed source still produces an artifact. Toolchain and BearSSL pins are copied from
+# upstream ci.yml (checked 2026-12-08 at 3b46ee2): re-check them against the current ci.yml.
+
+name: Dev build (sonos-upnp)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [sonos-upnp]
+
+permissions:
+  contents: read
+
+env:
+  TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2
+  TOOLCHAIN_SHA256: a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f
+  BEARSSL_GIT: https://bearssl.org/git/BearSSL
+  BEARSSL_COMMIT: 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache Bootlin MIPS Toolchain
+        id: cache-toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/toolchains
+          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
+
+      - name: Install Bootlin MIPS uClibc Toolchain
+        if: steps.cache-toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/toolchains
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "$TOOLCHAIN_URL"
+          echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C ~/toolchains/
+
+      - name: Cache BearSSL sources
+        id: cache-bearssl
+        uses: actions/cache@v4
+        with:
+          path: ~/bearssl
+          key: bearssl-${{ env.BEARSSL_COMMIT }}
+
+      - name: Fetch BearSSL
+        if: steps.cache-bearssl.outputs.cache-hit != 'true'
+        run: |
+          git clone "$BEARSSL_GIT" ~/bearssl
+          git -C ~/bearssl checkout --detach "$BEARSSL_COMMIT"
+
+      - name: Set build paths
+        run: |
+          echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable*/bin | head -n1)" >> "$GITHUB_ENV"
+          echo "BEARSSL_DIR=$HOME/bearssl" >> "$GITHUB_ENV"
+
+      - name: Host tests
+        run: bash scripts/run_host_tests.sh
+
+      - name: Build plugins for the Hub
+        run: |
+          rm -f "$BEARSSL_DIR/libbearssl.a"
+          bash build_plugins.sh
+          ls -l dist/
+
+      - name: Check the binary is MIPS
+        run: file sonos-upnp/bin/sonos_upnp | tee /dev/stderr | grep -q 'MIPS'
+
+      - name: Upload sonos-upnp archive and binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: sonos-upnp-${{ github.sha }}
+          path: |
+            dist/sonos-upnp-plugin.tar.gz
+            sonos-upnp/bin/
+          retention-days: 14

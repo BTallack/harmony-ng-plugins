@@ -1,0 +1,38 @@
+{
+  "id": "sonos-upnp",
+  "name": "Sonos (UPnP)",
+  "version": "0.1.0",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Control a Sonos speaker over its local UPnP control (HTTP, port 1400): volume that ramps while the key is held, play/pause and mute toggles, skip.",
+  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/sonos-upnp",
+  "entrypoint": "bin/sonos_upnp",
+  "files": [
+    "manifest.json",
+    "bin/sonos_upnp"
+  ],
+  "device_definition": {
+    "device_type": "sonos",
+    "display_name": "Sonos Speaker (UPnP)",
+    "config_fields": [
+      { "key": "host", "label": "IP Address (a group's coordinator)", "type": "string", "placeholder": "192.168.1.50" },
+      { "key": "port", "label": "Port", "type": "number", "default": 1400 },
+      { "key": "volume_step", "label": "Volume step per press", "type": "number", "default": 2 },
+      { "key": "hold_step", "label": "Volume step per repeat while held", "type": "number", "default": 2 }
+    ],
+    "default_commands": [
+      { "name": "VolumeUp", "keyCode": "PLUGIN:sonos-upnp:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:sonos-upnp:VolumeDown" },
+      { "name": "SetVolume", "keyCode": "PLUGIN:sonos-upnp:SetVolume", "range": [0, 100] },
+      { "name": "MuteToggle", "keyCode": "PLUGIN:sonos-upnp:MuteToggle" },
+      { "name": "MuteOn", "keyCode": "PLUGIN:sonos-upnp:MuteOn" },
+      { "name": "MuteOff", "keyCode": "PLUGIN:sonos-upnp:MuteOff" },
+      { "name": "PlayPause", "keyCode": "PLUGIN:sonos-upnp:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:sonos-upnp:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:sonos-upnp:Pause" },
+      { "name": "Stop", "keyCode": "PLUGIN:sonos-upnp:Stop" },
+      { "name": "Next", "keyCode": "PLUGIN:sonos-upnp:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:sonos-upnp:Previous" }
+    ]
+  }
+}
