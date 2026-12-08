@@ -26,7 +26,8 @@ commands sent to another member are refused.
 | `MuteToggle` | Reads the mute state, sets the opposite |
 | `MuteOn` `MuteOff` | `SetMute` |
 | `PlayPause` | Pauses when playing, else plays |
-| `Play` `Pause` `Stop` `Next` `Previous` | AVTransport actions |
+| `Previous` | Restarts the track when more than 3 s of it has played, else the previous track (as the Sonos app does) |
+| `Play` `Pause` `Stop` `Next` | AVTransport actions |
 
 Every command except the volume keys acts once per button press.
 

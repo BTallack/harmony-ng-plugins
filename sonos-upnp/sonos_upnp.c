@@ -4,7 +4,8 @@
  * hold_step. At most one request is in flight; steps that arrive meanwhile are summed and sent
  * as one SetRelativeVolume when it completes, so a slow speaker lags but never overshoots.
  * Every other command acts once per button (tap or press). MuteToggle and PlayPause read the
- * speaker's state first, then send the inverse.
+ * speaker's state first, then send the inverse. Previous restarts the track when more than 3 s
+ * of it has played, else goes to the previous track.
  *
  * One poll() loop with a non-blocking request: the receive loop never waits on the network. */
 #include "plugin.h"
@@ -16,7 +17,9 @@
 #define QUEUE_LEN 8
 
 enum { OP_VOL_REL, OP_SET_VOL, OP_GET_MUTE, OP_SET_MUTE, OP_GET_TRANSPORT, OP_PLAY, OP_PAUSE, OP_STOP, OP_NEXT,
-       OP_PREV };
+       OP_PREV, OP_GET_POSITION, OP_SEEK_START };
+/* Previous restarts the track when it has played longer than this, as the Sonos app does */
+#define RESTART_AFTER_S 3
 
 /* One SOAP action per op: its service (AVTransport or RenderingControl) and arguments after
  * InstanceID (%ld is the op's argument) */
@@ -31,6 +34,8 @@ static const struct { const char *action; int avt; const char *args; } s_ops[] =
     [OP_STOP] = {"Stop", 1, ""},
     [OP_NEXT] = {"Next", 1, ""},
     [OP_PREV] = {"Previous", 1, ""},
+    [OP_GET_POSITION] = {"GetPositionInfo", 1, ""},
+    [OP_SEEK_START] = {"Seek", 1, "<Unit>REL_TIME</Unit><Target>0:00:00</Target>"},
 };
 
 /* Remote command name to its first op (MuteToggle and PlayPause continue from the answer) */
@@ -38,7 +43,7 @@ static const struct { const char *name; int op; long arg; } s_cmds[] = {
     {"SetVolume", OP_SET_VOL, -1}, {"MuteToggle", OP_GET_MUTE, 0}, {"MuteOn", OP_SET_MUTE, 1},
     {"MuteOff", OP_SET_MUTE, 0},   {"PlayPause", OP_GET_TRANSPORT, 0}, {"Play", OP_PLAY, 0},
     {"Pause", OP_PAUSE, 0},        {"Stop", OP_STOP, 0},           {"Next", OP_NEXT, 0},
-    {"Previous", OP_PREV, 0},      {NULL, 0, 0}};
+    {"Previous", OP_GET_POSITION, 0},      {NULL, 0, 0}};
 
 typedef struct {
     char host[64];
@@ -172,6 +177,15 @@ static void done(void) {
         printf("[*] " ID ": PlayPause: %s\n", v);
         start(&next);
         break;
+    case OP_GET_POSITION: {
+        /* RelTime H:MM:SS; a stream without a position (NOT_IMPLEMENTED) goes to Previous */
+        int h, mi, sec;
+        xml_tag(s_req.in, "RelTime", v, sizeof(v));
+        int pos = sscanf(v, "%d:%d:%d", &h, &mi, &sec) == 3 ? h * 3600 + mi * 60 + sec : 0;
+        next.op = pos > RESTART_AFTER_S ? OP_SEEK_START : OP_PREV;
+        start(&next);
+        break;
+    }
     default:
         if (strstr(s_ops[j->op].args, "%ld"))
             printf("[*] " ID ": %s %ld\n", s_ops[j->op].action, j->arg);

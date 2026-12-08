@@ -11,7 +11,7 @@ BIN, WORK = sys.argv[1], sys.argv[2]
 class Sonos:
     lock = threading.Lock()
     calls = []             # (action, args dict)
-    volume, mute, state = 20, 0, 'PLAYING'
+    volume, mute, state, reltime = 20, 0, 'PLAYING', '0:00:10'
     delay = 0.0            # seconds before each answer
     silent = False         # accept and never answer
 
@@ -45,6 +45,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 Sonos.mute = int(args['DesiredMute'])
             elif action == 'GetTransportInfo':
                 out = '<CurrentTransportState>%s</CurrentTransportState>' % Sonos.state
+            elif action == 'GetPositionInfo':
+                out = '<Track>1</Track><RelTime>%s</RelTime>' % Sonos.reltime
             elif action == 'Play':
                 Sonos.state = 'PLAYING'
             elif action == 'Pause':
@@ -134,9 +136,19 @@ try:
     p.send('SetVolume', value=30, config=cfg)
     c = settle()
     check('SetVolume 30 -> DesiredVolume 30', c and c[0][1].get('DesiredVolume') == '30' and Sonos.volume == 30)
+    Sonos.reltime = '0:00:02'
     for cmd in ('MuteOn', 'Stop', 'Previous'):
         p.send(cmd, config=cfg)
-    check('MuteOn, Stop, Previous queued in order', [a for a, _ in settle()] == ['SetMute', 'Stop', 'Previous'])
+    check('MuteOn, Stop, Previous queued in order', [a for a, _ in settle()] == ['SetMute', 'Stop', 'GetPositionInfo', 'Previous'])
+
+    # Previous: restart the track after 3 s of it, else the previous track
+    for rel, want in (('0:00:10', 'Seek'), ('1:02:03', 'Seek'), ('0:00:03', 'Previous'), ('NOT_IMPLEMENTED', 'Previous')):
+        Sonos.reltime = rel
+        for a in ('press', 'repeat', 'release'):
+            p.send('Previous', a, config=cfg)
+        c = settle()
+        check('held Previous at %s -> one %s' % (rel, want), [a for a, _ in c] == ['GetPositionInfo', want]
+              and (want != 'Seek' or c[1][1].get('Target') == '0:00:00'))
 
     # 7. speaker not answering: timeout logged, datagrams still received, recovers after
     Sonos.silent = True
