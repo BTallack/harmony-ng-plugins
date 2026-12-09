@@ -889,7 +889,7 @@ static void step(int code, const char *resp, const char *err) {
             return;
         }
         if (st == 0 || (st == 1 && j->cmd == C_MUTE_TOGGLE)) {
-            if (j->cmd == C_MUTE_TOGGLE) j->arg = !tag_long(resp, j->group ? "CurrentGroupMute" : "CurrentMute", 0);
+            if (j->cmd == C_MUTE_TOGGLE) j->arg = !tag_long(resp, "CurrentMute", 0); /* GetGroupMute answers CurrentMute too */
             else j->arg = j->cmd == C_MUTE_ON;
             if (j->group)
                 soap(1, GRC, "SetGroupMute", "<InstanceID>0</InstanceID><DesiredMute>%ld</DesiredMute>", j->arg);
@@ -1175,6 +1175,31 @@ static void req_done(int code, const char *err) {
     step(code, s_in, err);
 }
 
+/* A chunked answer's body joined in place (Sonos sends large answers, such as favourites and the
+ * group layout, in 4 KB chunks: the size lines would otherwise land inside the XML) */
+static void dechunk(char *buf) {
+    char *body = strstr(buf, "\r\n\r\n");
+    if (!body) return;
+    *body = '\0';
+    int chunked = strcasestr(buf, "\nTransfer-Encoding: chunked") != NULL;
+    *body = '\r';
+    if (!chunked) return;
+    char *r = body + 4, *w = r, *end;
+    for (;;) {
+        unsigned long n = strtoul(r, &end, 16);
+        char *data = strstr(end, "\r\n");
+        if (end == r || !data || n == 0) break;
+        data += 2;
+        size_t have = strlen(data);
+        if (n > have) n = have; /* a cut answer: keep what came */
+        memmove(w, data, n);
+        w += n;
+        r = data + n;
+        if (r[0] == '\r' && r[1] == '\n') r += 2;
+    }
+    *w = '\0';
+}
+
 static void req_step(short revents) {
     if (plg_mono_ms() >= s_req.deadline) {
         const char *why = s_req.out_off < s_req.out_len ? "timed out connecting" : "timed out waiting for an answer";
@@ -1215,6 +1240,7 @@ static void req_step(short revents) {
             return;
         }
         int code = strncmp(s_in, "HTTP/", 5) == 0 && strchr(s_in, ' ') ? atoi(strchr(s_in, ' ') + 1) : -1;
+        dechunk(s_in);
         req_done(code > 0 ? code : -1, code > 0 ? NULL : "gave no HTTP answer");
     }
 }
