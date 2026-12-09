@@ -33,7 +33,8 @@ class H(http.server.BaseHTTPRequestHandler):
         time.sleep(Sonos.delay)
         out = ''
         with Sonos.lock:
-            Sonos.calls.append((action, args))
+            if action != 'GetZoneGroupState':  # the group layout: tested in test_household
+                Sonos.calls.append((action, args))
             if action == 'SetRelativeVolume':
                 Sonos.volume = max(0, min(100, Sonos.volume + int(args['Adjustment'])))
                 out = '<NewVolume>%d</NewVolume>' % Sonos.volume
