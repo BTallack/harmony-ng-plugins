@@ -1,0 +1,94 @@
+# Sonos (UPnP) Plugin
+
+Controls Sonos speakers (S1 and S2) over their local UPnP control: SOAP over plain HTTP on port
+1400, no account and no cloud. Volume ramps while a remote key is held, which an HTTP device
+cannot do (the Hub sends a network command once per press), and every command goes to the
+speaker of the group that has to act on it.
+
+## Setup
+
+Device Studio > Add Device > **Sonos Speaker**, or From template > **Sonos speaker** with the
+plugin ticked. Set **IP Address or Room** to either:
+
+- the room's name as the Sonos app shows it (`Living Room`; case does not matter). Press **Find
+  speakers** to list the rooms the Hub can see; or
+- the speaker's IP address (Sonos app: Settings > System > About My System). Use this when the
+  speakers are on another network or VLAN than the Hub: discovery (SSDP multicast) does not
+  cross networks, but everything else works as long as the Hub can reach port 1400.
+
+A host name the Hub can resolve also works; it is used as it is, without the group layout.
+
+| Field | Default | What |
+|---|---|---|
+| `host` | | IP address, room name or host name |
+| `port` | 1400 | |
+| `group_volume` | off | Volume and mute act on the whole group (as the group slider in the Sonos app) instead of this room |
+| `max_volume` | 100 | Volume up and `SetVolume` stop at this volume (100: no limit) |
+| `volume_step` | 2 | Volume change per tap or press |
+| `hold_step` | 2 | Volume change per repeat while the key is held (about 3 per second) |
+| `seek_step` | 10 | Seconds per seek: `SeekBack`/`SeekForward`, and each repeat of a held `Rewind`/`FastForward` |
+
+## Commands
+
+| Command | Action |
+|---|---|
+| `VolumeUp` `VolumeDown` | Volume up or down: on tap or press, then on every repeat while held |
+| `SetVolume` | Volume to the command's value (0 to 100) |
+| `MuteToggle` `MuteOn` `MuteOff` | Mute |
+| `PlayPause` | Pauses when playing, else plays |
+| `Play` `Pause` `Stop` `Next` | Transport. `Pause` on a source that cannot pause (most radio) stops it instead |
+| `PowerOff` | Same as `Pause`, for activities that end (a Sonos has no power off) |
+| `Previous` | Restarts the track when more than 3 s of it has played, else the previous track (as the Sonos app does) |
+| `SeekBack` `SeekForward` | Jump `seek_step` seconds back or forward, again on every repeat while held |
+| `Rewind` `FastForward` | Tapped: Previous / Next. Held: seek `seek_step` seconds on every repeat, no skip |
+| `Favorite1` to `Favorite9`, `Favorite` | Plays a My Sonos favourite by its place in the list (`Favorite` takes the command's value, 1 to 99). Stations start at once; playlists and albums replace the queue and play from its start |
+| `Favorite:<name>` | Plays the favourite of that name (add a command named for example `Favorite:Morning Jazz`) |
+| `LineIn` | Plays this speaker's line-in (Connect, Port, Five, Play:5 gen 1) |
+| `TV` | Plays this speaker's TV input (Arc, Beam, Ray, Playbar, Playbase, Amp) |
+| `Join:<room>` | This room joins the group playing in `<room>` (a command named for example `Join:Kitchen`) |
+| `Leave` | This room leaves its group and plays on its own |
+| `GroupAll` | Every room joins this room's group |
+| `ShuffleToggle` | Shuffle on or off, repeat as it was |
+| `RepeatToggle` | Repeat off, all, one, off |
+| `CrossfadeToggle` | Crossfade on or off |
+| `SleepTimer` | Sleep timer of the command's value in minutes (0 turns it off) |
+| `SleepTimerCycle` | Sleep timer off, 15, 30, 60, 90 minutes, off, from the time left |
+| `BassUp` `BassDown` `TrebleUp` `TrebleDown` | One step, -10 to 10 |
+| `SetBass` `SetTreble` | To the command's value, -10 to 10 |
+| `LoudnessToggle` | Loudness on or off |
+| `NightModeToggle` `SpeechEnhanceToggle` | Night sound and speech enhancement (home theatre speakers) |
+| `SubLevelUp` `SubLevelDown` | Sub level, -15 to 15 (with a Sub) |
+
+`VolumeUp`, `VolumeDown`, the seeks and a held `Rewind`/`FastForward` repeat while the key is
+held. Every other command acts once per button press. A held `Rewind`/`FastForward` is told from a
+tap by its first repeat (300 ms), so its skip goes out when the key is released. A command a
+speaker does not have (night mode on a Connect) is logged and skipped.
+
+## How it behaves
+
+- **Groups.** The plugin reads the household's group layout (cached 30 s). Play, pause, skip,
+  seek, favourites, inputs, play modes and the sleep timer go to the group's coordinator, as
+  Sonos requires; volume, mute and sound go to the room's own speaker (or the whole group with
+  `group_volume`). When a coordinator refuses a command because the groups changed, the layout
+  is read again and the command sent once more.
+- **Speakers that move.** A speaker set by IP address that gets a new address from DHCP is found
+  again by its ID through discovery (same network only). A room name never needs updating.
+- **No layout.** When the layout cannot be read, commands go to the configured address as they
+  are; favourites that need the queue, inputs and grouping are then logged and skipped.
+- One request to a speaker at a time. Volume steps that arrive while one is in flight are
+  summed and sent as one request, so a slow speaker lags but never overshoots. Seeks are summed
+  the same way, and stop 1 s before the end of the track. A radio stream has no position:
+  seeks are logged and skipped.
+- A repeat that waited more than 1 s in the Hub's queue is dropped.
+- A request with no answer within 2 s is logged, and the commands and volume steps waiting for
+  that speaker are dropped (no burst when it comes back). Other speakers' commands go on.
+- `max_volume` is checked against the volume the plugin last saw; a volume raised past it
+  elsewhere is set back to it on the next volume up.
+- Nothing is stored on the Hub. Log: `/tmp/plugins/sonos-upnp.log`, one line per command.
+
+## Test
+
+`scripts/run_host_tests.sh` runs `test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks,
+timeouts) and `test_household.py` (a fake household of four speakers in two groups with a stereo
+pair: discovery, room names, coordinator routing, favourites, grouping, play modes, sound, a
+coordinator that changed, a speaker that moved, and Find speakers).

@@ -88,11 +88,13 @@
       "manufacturer": "Sonos",
       "model": "Sonos (S1 and S2)",
       "category": "speaker",
-      "description": "Sonos speakers over their local UPnP control (HTTP, port 1400).",
+      "description": "Sonos speakers (S1 and S2) over their local UPnP control: the sonos-upnp plugin, or plain HTTP commands.",
       "transports": [
+        "plugin",
         "http"
       ],
-      "file": "devices/sonos.json"
+      "file": "devices/sonos.json",
+      "plugin": "sonos-upnp"
     },
     {
       "id": "sony-bravia-ircc",
