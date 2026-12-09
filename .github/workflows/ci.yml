@@ -64,7 +64,7 @@ jobs:
 
       - name: Set build paths
         run: |
-          echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable-2017.05*/bin | head -n1)" >> "$GITHUB_ENV"
+          echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable/bin | head -n1)" >> "$GITHUB_ENV"
           echo "TOOLCHAIN64_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable-2026.08-1*/bin | head -n1)" >> "$GITHUB_ENV"
           echo "BEARSSL_DIR=$HOME/bearssl" >> "$GITHUB_ENV"
 

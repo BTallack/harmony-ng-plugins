@@ -11,7 +11,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 #              writes repository.json and adds these archives as release blocks.
 PLATFORM="${PLATFORM:-v4}"
 case "$PLATFORM" in
-    v4) TC_DIRS="mips32--uclibc--stable mips32--uclibc--stable-2017.05*" ;;
+    v4) TC_DIRS="mips32--uclibc--stable" ;;   # Bootlin 2017.05 unpacks without its version
     v4-time64) TC_DIRS="mips32--uclibc--stable-2026.08-1*" ;;
     *) echo "[!] Unknown PLATFORM $PLATFORM (v4 or v4-time64)" >&2; exit 1 ;;
 esac
