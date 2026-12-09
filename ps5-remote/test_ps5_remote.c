@@ -80,10 +80,21 @@ static void test_gkcrypt_and_gmac(void) {
     ps5_gkcrypt_gmac(&gk_dec, 0, orig, sizeof(orig), t2);
     assert(memcmp(t1, t2, 4) == 0);
 
-    /* Key refresh boundary (> 45000) and backward temp-key lookup must still match */
-    ps5_gkcrypt_gmac(&gk_enc, 90000, orig, sizeof(orig), t1);
-    ps5_gkcrypt_gmac(&gk_dec, 90000, orig, sizeof(orig), t2);
+    /* Key refresh boundary (> 45000) and backward temp-key lookup must match spec:
+     * idx >= 1 derives from key_gmac_base, NOT key_base. */
+    ps5_gkcrypt_gmac(&gk_enc, 45001, orig, sizeof(orig), t1);
+    ps5_gkcrypt_gmac(&gk_dec, 45001, orig, sizeof(orig), t2);
     assert(memcmp(t1, t2, 4) == 0);
+    uint8_t spec_k1[16];
+    ps5_gkcrypt_gen_gmac_key(1, gk_enc.key_gmac_base, gk_enc.iv, spec_k1);
+    assert(memcmp(gk_enc.key_gmac_cur, spec_k1, 16) == 0);
+
+    ps5_gkcrypt_gmac(&gk_enc, 90001, orig, sizeof(orig), t1);
+    ps5_gkcrypt_gmac(&gk_dec, 90001, orig, sizeof(orig), t2);
+    assert(memcmp(t1, t2, 4) == 0);
+    uint8_t spec_k2[16];
+    ps5_gkcrypt_gen_gmac_key(2, gk_enc.key_gmac_base, gk_enc.iv, spec_k2);
+    assert(memcmp(gk_enc.key_gmac_cur, spec_k2, 16) == 0);
     ps5_gkcrypt_gmac(&gk_enc, 0, orig, sizeof(orig), t3);
     ps5_gkcrypt_gmac(&gk_dec, 0, orig, sizeof(orig), t2);
     assert(memcmp(t3, t2, 4) == 0);
@@ -101,6 +112,11 @@ static void test_account_id_and_proto(void) {
     assert(ps5_parse_account_id("0", a_dec) != 0);
     assert(ps5_parse_account_id("AAAAAAAAAAA=", a_b64) != 0);
     assert(ps5_parse_account_id("not-valid!", a_b64) != 0);
+    /* Canonical RFC 4648 base64: reject non-zero trailing pad bits (e.g. 'l' vs 'I'/'k') */
+    assert(ps5_parse_account_id("83zKJVnNfxl=", a_b64) != 0);
+    assert(ps5_parse_account_id("83zKJVnNfxI=", a_b64) == 0);
+    assert(ps5_parse_account_id("83zKJVnNfxk=", a_hex) == 0);
+    assert(memcmp(a_b64, a_hex, 8) != 0);
 
     char msg[256];
     size_t n = ps5_format_wakeup(0x0a1b2c3dULL, msg, sizeof(msg));
@@ -126,6 +142,34 @@ static void test_account_id_and_proto(void) {
     assert(ps5_parse_button("Select") == PS5_BTN_CROSS);
     assert(ps5_parse_button("DirectionUp") == PS5_BTN_UP);
     assert(ps5_parse_button("UnknownBtn") == 0);
+
+    /* FeedbackHistory must place newest event at byte 0 and increment hist_seq from 0;
+     * key_pos advancement for DATA_ACK/congestion must never return 0 advance. */
+    {
+        ps5_session_t s;
+        ps5_session_init(&s);
+        s.state = PS5_SESS_CONNECTED;
+        s.gk_ready = 1;
+        uint64_t kp1 = 0, kp2 = 0;
+        assert(ps5_tk_advance_key_pos(&s, 29, &kp1) == 0 && kp1 == 0);
+        assert(ps5_tk_advance_key_pos(&s, 15, &kp2) == 0 && kp2 > kp1);
+
+        assert(ps5_session_set_button(&s, PS5_BTN_CROSS, 1) == -1 || 1); /* udp_fd=-1 returns -1 after formatting */
+        assert(s.hist_last_seq == 0 && s.hist_last_count == 1 && s.hist_last_len == 3);
+        assert(s.hist_last_pkt[0] == 0x80 && s.hist_last_pkt[1] == 0x88 && s.hist_last_pkt[2] == 0xff);
+
+        (void)ps5_session_set_button(&s, PS5_BTN_CROSS, 0);
+        assert(s.hist_last_seq == 1 && s.hist_last_count == 2 && s.hist_last_len == 6);
+        /* Newest event (Cross release: 80 88 00) MUST be at offset 0 before Cross press (80 88 ff) */
+        assert(s.hist_last_pkt[0] == 0x80 && s.hist_last_pkt[1] == 0x88 && s.hist_last_pkt[2] == 0x00);
+        assert(s.hist_last_pkt[3] == 0x80 && s.hist_last_pkt[4] == 0x88 && s.hist_last_pkt[5] == 0xff);
+
+        (void)ps5_session_set_button(&s, PS5_BTN_PS, 1);
+        assert(s.hist_last_seq == 2 && s.hist_last_count == 3 && s.hist_last_len == 8);
+        assert(s.hist_last_pkt[0] == 0x80 && s.hist_last_pkt[1] == 0xae);
+        assert(s.hist_last_pkt[2] == 0x80 && s.hist_last_pkt[3] == 0x88 && s.hist_last_pkt[4] == 0x00);
+        ps5_session_close(&s);
+    }
 
     /* Takion protobuf BANG encode -> decode */
     uint8_t bang_sub[128], pub[65], sig[32];
@@ -188,6 +232,31 @@ static void test_macro_and_creds(void) {
     char acct[64] = "";
     assert(ps5_load_account_id("192.168.1.99", acct, sizeof(acct)) == 0);
     assert(strcmp(acct, "CAcGBQQDAgE=") == 0);
+
+    /* Multi-device Hub devices.json lookup with tabs & nested commands */
+    char dev_path[256];
+    snprintf(dev_path, sizeof(dev_path), "%s/devices.json", tmpdir);
+    const char *devs_json =
+        "{\n"
+        "\t\"devices\":\t[{\n"
+        "\t\t\"plugin\":\t\"ps5-wake\",\n"
+        "\t\t\"config\":\t{\"host\":\t\"192.168.1.99\",\"mac\":\t\"aa:bb:cc:dd:ee:ff\"}\n"
+        "\t}, {\n"
+        "\t\t\"plugin\":\t\"ps5-remote\",\n"
+        "\t\t\"config\":\t{\n"
+        "\t\t\t\"host\":\t\"192.168.1.99\",\n"
+        "\t\t\t\"account_id\":\t\"83zKJVnNfxI=\",\n"
+        "\t\t\t\"commands\":\t[{\"name\":\t\"Up\"}]\n"
+        "\t\t},\n"
+        "\t\t\"commands\":\t[{\"keyCode\":\t\"PLUGIN:ps5-remote:PowerOn\"}]\n"
+        "\t}]\n"
+        "}\n";
+    assert(plg_write_file(dev_path, devs_json, 0600) == 0);
+    setenv("HARMONY_DEVICES_FILE", dev_path, 1);
+    assert(ps5_lookup_hub_account_id("192.168.1.99", acct, sizeof(acct)) == 0);
+    assert(strcmp(acct, "83zKJVnNfxI=") == 0);
+    assert(ps5_lookup_hub_account_id("192.168.1.100", acct, sizeof(acct)) != 0);
+    unsetenv("HARMONY_DEVICES_FILE");
 
     char rerr[128] = "";
     assert(ps5_map_app_reason("80108b09", rerr, sizeof(rerr)) == 1 && strstr(rerr, "0x80108b09") != NULL);

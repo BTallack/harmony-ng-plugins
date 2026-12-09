@@ -2,13 +2,13 @@
 
 Control a PlayStation 5 console over the local network using Sony's Remote Play protocol, wake from Rest Mode / put into Rest Mode, type on-screen keyboard text, and run a configurable Remote Play navigation macro (`Liberate`).
 
-> **Note:** Sony's Remote Play protocol exposes navigation (`GoHome` and DualSense controller inputs) rather than a direct PPSA title-ID launch RPC. Re-liberation is therefore implemented as a configurable Remote Play button macro paired with an optional TCP port check (`probe_port`, default `9021`). Cold wake from full power-off over Bluetooth remains in [`ps5-wake`](../ps5-wake); both plugins are combined in [`devices/ps5.json`](../devices/ps5.json).
+> **Note:** Sony's Remote Play protocol exposes navigation (`GoHome` and DualSense controller inputs) not a direct PPSA title-ID launch RPC. Re-liberation is therefore implemented as a configurable Remote Play button macro paired with an optional TCP port check (`probe_port`, default `9021`). Cold wake from full power-off over Bluetooth remains in [`ps5-wake`](../ps5-wake); both plugins are combined in [`devices/ps5.json`](../devices/ps5.json).
 
 ## Protocol Attribution
 
 `ps5-remote` is an independent clean-room C implementation built on [`common/plugin.h`](../common/plugin.h) and BearSSL (`libbearssl.so.0`). No upstream code was copied. Protocol design and wire constants are attributed to:
 
-- **reactor** — <https://gitlab.com/psreactor/core> (AGPL-3.0-only), checked at `/workspaces/projects/reactor` during design for PS5 Remote Play key formats, wake/rest behavior, and macro workflow patterns.
+- **reactor** — <https://gitlab.com/psreactor/core> (AGPL-3.0-only), checked during design for PS5 Remote Play key formats, wake/rest behavior, and macro workflow patterns.
 - **chiaki / chiaki-ng** — <https://github.com/streetpea/chiaki-ng> (originally <https://git.sr.ht/~thestr4ng3r/chiaki>, AGPL-3.0 with OpenSSL exception) for reverse-engineering and documenting Sony's Remote Play discovery (`9302`), registration (`9295`), RPCrypt, ctrl channel (`0x14` / `0x50` / `0x23`), Takion UDP (`9296`), GKCrypt/GMAC, and DualSense v12 feedback/history encoding.
 
 ## Prerequisites on the PS5

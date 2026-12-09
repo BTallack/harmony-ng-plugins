@@ -96,6 +96,7 @@ build_c sony-bravia sony_bravia.c sony_bravia
 build_c samsung-tv samsung_tv.c samsung_tv "$BEARSSL_LINK"
 build_c lg-webos lg_webos.c lg_webos "$BEARSSL_LINK"
 build_c ps5-remote ps5_remote.c ps5_remote "$BEARSSL_LINK"
+build_c ps5-ava ps5_ava.c ps5_ava "$PLUGINS_ROOT/ps5-ava/third_party/monocypher/monocypher.c"
 build_c apple-tv apple_tv.c apple_tv "$BEARSSL_LINK"
 
 # 6. android-tv
@@ -108,8 +109,8 @@ echo "[+] android_tv binary built: $(ls -lh "$PLUGINS_ROOT/android-tv/bin/androi
 # The plugins run on the Linux 6.18 Hub system (shared uClibc-ng 1.0.24, the toolchain's own C
 # library): the stock uClibc 0.9.30 limits (no <ctype.h>, __ctype_*_loc) are gone
 for b in roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5-wake/bin/ps5_page switch2-wake/bin/switch2_wake wol/bin/wol \
-         sony-bravia/bin/sony_bravia samsung-tv/bin/samsung_tv lg-webos/bin/lg_webos ps5-remote/bin/ps5_remote android-tv/bin/android_tv \
-         apple-tv/bin/apple_tv; do
+         sony-bravia/bin/sony_bravia samsung-tv/bin/samsung_tv lg-webos/bin/lg_webos ps5-remote/bin/ps5_remote \
+         ps5-ava/bin/ps5_ava android-tv/bin/android_tv apple-tv/bin/apple_tv; do
     # A library other than libc must be in the manifest's requires_libs: the Hub then refuses
     # the install on firmware without it, instead of a plugin that cannot start
     for lib in $(mips-buildroot-linux-uclibc-readelf -d "$PLUGINS_ROOT/$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
@@ -125,7 +126,7 @@ done
 # 7. Package into dist/. The archives are reproducible (sorted names, no times or owners, modes
 # not taken from the umask: 0644/0755), so the same binaries always give the same SHA-256.
 mkdir -p "$PLUGINS_ROOT/dist"
-for p in roku-ecp ps5-wake switch2-wake wol sony-bravia samsung-tv lg-webos ps5-remote android-tv apple-tv; do
+for p in roku-ecp ps5-wake switch2-wake wol sony-bravia samsung-tv lg-webos ps5-remote ps5-ava android-tv apple-tv; do
     echo "[*] Packaging $p..."
     tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
         -cf - -C "$PLUGINS_ROOT/${p}" manifest.json bin/ | gzip -n -9 > "$PLUGINS_ROOT/dist/${p}-plugin.tar.gz"

@@ -1,7 +1,7 @@
 {
   "id": "ps5-remote",
   "name": "PlayStation 5 Remote Play",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
@@ -21,7 +21,7 @@
     "button_label": "Pair with PS5",
     "description": "Link this Hub as a Remote Play client using the 8-digit PIN from PS5 Settings > System > Remote Play > Link Device.",
     "host_label": "PS5 IP Address / Hostname",
-    "instructions": "Save your PS5 IP and PSN Account ID first and send Connect once (or set Link Device PIN below and save), then open Link Device on the PS5 and enter the 8-digit PIN.",
+    "instructions": "Save your PS5 IP and PSN Account ID first (or set Link Device PIN below and save), then open Link Device (or OnionHEN Remote Play) on the PS5 and enter the 8-digit PIN.",
     "prompt": "Enter the 8-digit PIN shown on PS5 Link Device:",
     "pin_length": 8
   },
@@ -69,7 +69,7 @@
         "key": "idle_timeout_s",
         "label": "Idle Session Timeout (seconds, 0 = stay connected)",
         "type": "number",
-        "default": 30
+        "default": 300
       },
       {
         "key": "probe_port",
