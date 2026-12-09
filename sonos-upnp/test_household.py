@@ -34,6 +34,8 @@ class Speaker:
         spk = self
 
         class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get('Content-Length', 0))).decode()
                 action = self.headers.get('SOAPACTION', '').strip('"').split('#')[-1]
@@ -49,6 +51,15 @@ class Speaker:
                             '</s:Fault></s:Body></s:Envelope>' % out)
                 data = data.encode()
                 self.send_response(code)
+                if len(data) > 1000:  # as a real Sonos: large answers chunked (here 1000 bytes, mid-attribute)
+                    self.send_header('Transfer-Encoding', 'chunked')
+                    self.send_header('Connection', 'close')
+                    self.end_headers()
+                    for i in range(0, len(data), 1000):
+                        part = data[i:i + 1000]
+                        self.wfile.write(b'%x\r\n%s\r\n' % (len(part), part))
+                    self.wfile.write(b'0\r\n\r\n')
+                    return
                 self.send_header('Content-Length', str(len(data)))
                 self.send_header('Connection', 'close')
                 self.end_headers()
@@ -84,6 +95,10 @@ class Speaker:
                 return 200, '<NewVolume>%d</NewVolume>' % (40 + int(a['Adjustment']))
             if action == 'SetVolume':
                 self.volume = int(a['DesiredVolume'])
+            if action == 'GetGroupMute':  # as a real Sonos: CurrentMute, not CurrentGroupMute
+                return 200, '<CurrentMute>%d</CurrentMute>' % self.mute
+            if action == 'SetGroupMute':
+                self.mute = int(a['DesiredMute'])
             if action == 'GetTransportInfo':
                 return 200, '<CurrentTransportState>%s</CurrentTransportState>' % self.state
             if action == 'GetTransportSettings':
@@ -103,12 +118,16 @@ class Speaker:
             return 200, ''
 
 
+def fav_md(title, cls):
+    return ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
+            'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
+            '<item id="x"><dc:title>%s</dc:title><upnp:class>%s</upnp:class></item></DIDL-Lite>' % (html.escape(title), cls))
+
+
 def browse(start, count):
     items, n = '', len(FAVS[start:start + count])
     for title, uri, cls in FAVS[start:start + count]:
-        md = ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
-              'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
-              '<item id="x"><dc:title>%s</dc:title><upnp:class>%s</upnp:class></item></DIDL-Lite>' % (html.escape(title), cls))
+        md = fav_md(title, cls)
         items += ('<item id="FV:2/%d" parentID="FV:2" restricted="false"><dc:title>%s</dc:title>'
                   '<upnp:class>object.itemobject.item.sonos-favorite</upnp:class><r:ordinal>%d</r:ordinal>'
                   '<res protocolInfo="x:*:*:*">%s</res><r:type>instantPlay</r:type><r:resMD>%s</r:resMD></item>'
@@ -220,7 +239,11 @@ try:
     check('group_volume -> snapshot, then relative group volume on the coordinator',
           settle() == {'Living Room': ['SnapshotGroupVolume', 'SetRelativeGroupVolume']})
     p.send('MuteToggle', config=gv)
-    check('group_volume MuteToggle -> group mute', settle() == {'Living Room': ['GetGroupMute', 'SetGroupMute']})
+    check('group_volume MuteToggle -> group mute', settle() == {'Living Room': ['GetGroupMute', 'SetGroupMute']}
+          and LR.mute == 1)
+    p.send('MuteToggle', config=gv)
+    settle()
+    check('group_volume MuteToggle again -> unmuted', LR.mute == 0)
 
     # max_volume
     cap = dict(room, max_volume=25)
@@ -257,6 +280,11 @@ try:
     c = settle()
     check('Favorite:<name> (a playlist) -> played through the queue', c == {
         'Kitchen': ['Browse'], 'Living Room': ['RemoveAllTracksFromQueue', 'AddURIToQueue', 'SetAVTransportURI', 'Seek', 'Play']})
+    with lock:
+        add = [b for b in LR.raw if 'AddURIToQueue' in b][-1:]
+    check('queue metadata sent exactly as in My Sonos (chunked Browse answer joined)', add and
+          '<EnqueuedURIMetaData>%s</EnqueuedURIMetaData>' % html.escape(
+              fav_md('Chill Mix', 'object.container.playlistContainer')) in add[0])
     check('queue playback -> the coordinator\'s own queue',
           last_args(LR, 'SetAVTransportURI').get('CurrentURI') == 'x-rincon-queue:RINCON_LR01400#0')
     take()
