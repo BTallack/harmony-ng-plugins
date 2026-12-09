@@ -56,6 +56,19 @@
       "file": "devices/onkyo-eiscp.json"
     },
     {
+      "id": "ps5-jailbroken",
+      "name": "Sony PlayStation 5 (Jailbroken)",
+      "manufacturer": "Sony",
+      "model": "PlayStation 5 (BT Wake + Remote Play + AVA1)",
+      "category": "console",
+      "description": "Jailbroken PS5 combining ps5-wake (Bluetooth cold wake), ps5-remote (Remote Play controls & Liberate macro), and ps5-ava (AVA1 app launching and lifecycle).",
+      "transports": [
+        "plugin"
+      ],
+      "file": "devices/ps5-jailbroken.json",
+      "plugin": "ps5-remote"
+    },
+    {
       "id": "ps5",
       "name": "Sony PlayStation 5",
       "manufacturer": "Sony",

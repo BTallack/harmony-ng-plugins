@@ -1,0 +1,108 @@
+{
+  "id": "ps5-ava",
+  "name": "PlayStation 5 (AVA1 / ps5upload)",
+  "version": "1.0.0",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",
+  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
+  "entrypoint": "bin/ps5_ava",
+  "files": [
+    "manifest.json",
+    "bin/ps5_ava"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "pin_display",
+    "title": "Pair PS5 (AVA1 / ps5upload)",
+    "button_label": "Pair with PS5",
+    "description": "Pair this Hub with the ps5upload payload running on your PS5 (TCP port 9120) using the 6-digit CPace pairing code.",
+    "host_label": "PS5 IP Address / Hostname",
+    "instructions": "Make sure ps5upload is running on your PS5. If another client is already paired, open the pairing window first, then press Pair with PS5 and enter the 6-digit code shown on your PS5.",
+    "prompt": "Enter the 6-digit pairing code shown on your PS5:",
+    "pin_length": 6
+  },
+  "device_definition": {
+    "device_type": "ps5",
+    "display_name": "PlayStation 5 (AVA1)",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "PS5 IP Address / Hostname",
+        "type": "string",
+        "placeholder": "192.168.1.80"
+      },
+      {
+        "key": "port",
+        "label": "AVA1 TCP Port",
+        "type": "number",
+        "default": 9120
+      },
+      {
+        "key": "idle_timeout_s",
+        "label": "Idle Session Timeout (seconds, 0 = stay connected)",
+        "type": "number",
+        "default": 300
+      }
+    ],
+    "default_commands": [
+      { "name": "PowerOff", "keyCode": "PLUGIN:ps5-ava:PowerOff" },
+      { "name": "Standby", "keyCode": "PLUGIN:ps5-ava:Standby" },
+      { "name": "Reboot", "keyCode": "PLUGIN:ps5-ava:Reboot" },
+      { "name": "Connect", "keyCode": "PLUGIN:ps5-ava:Connect" },
+      { "name": "Disconnect", "keyCode": "PLUGIN:ps5-ava:Disconnect" },
+      { "name": "KillCurrent", "keyCode": "PLUGIN:ps5-ava:KillCurrent" },
+      { "name": "SuspendCurrent", "keyCode": "PLUGIN:ps5-ava:SuspendCurrent" },
+      { "name": "ResumeCurrent", "keyCode": "PLUGIN:ps5-ava:ResumeCurrent" },
+      { "name": "Browser", "keyCode": "PLUGIN:ps5-ava:Browser" },
+      { "name": "Status", "keyCode": "PLUGIN:ps5-ava:Status" }
+    ],
+    "optional_commands": [
+      { "name": "Grand Theft Auto VI", "keyCode": "PLUGIN:ps5-ava:launch:PPSA38500" },
+      { "name": "NBA 2K27", "keyCode": "PLUGIN:ps5-ava:launch:PPSA35889" },
+      { "name": "Fortnite", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01922" },
+      { "name": "EA Sports FC 27", "keyCode": "PLUGIN:ps5-ava:launch:PPSA34015" },
+      { "name": "Call of Duty", "keyCode": "PLUGIN:ps5-ava:launch:PPSA07950" },
+      { "name": "Grand Theft Auto V", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01720" },
+      { "name": "Tom Clancy's Rainbow Six Siege", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01396" },
+      { "name": "Minecraft", "keyCode": "PLUGIN:ps5-ava:launch:PPSA17221" },
+      { "name": "Marvel Rivals", "keyCode": "PLUGIN:ps5-ava:launch:PPSA21669" },
+      { "name": "Cyberpunk 2077", "keyCode": "PLUGIN:ps5-ava:launch:PPSA03974" },
+      { "name": "Marvel's Spider-Man 2", "keyCode": "PLUGIN:ps5-ava:launch:PPSA03016" },
+      { "name": "Marvel's Spider-Man Remastered", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01467" },
+      { "name": "Marvel's Spider-Man: Miles Morales", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01411" },
+      { "name": "God of War Ragnarok", "keyCode": "PLUGIN:ps5-ava:launch:PPSA08329" },
+      { "name": "Elden Ring", "keyCode": "PLUGIN:ps5-ava:launch:PPSA04609" },
+      { "name": "Astro Bot", "keyCode": "PLUGIN:ps5-ava:launch:PPSA21564" },
+      { "name": "Baldur's Gate 3", "keyCode": "PLUGIN:ps5-ava:launch:PPSA14002" },
+      { "name": "Ghost of Tsushima Director's Cut", "keyCode": "PLUGIN:ps5-ava:launch:PPSA02225" },
+      { "name": "Ghost of Yotei", "keyCode": "PLUGIN:ps5-ava:launch:PPSA26344" },
+      { "name": "Helldivers 2", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01413" },
+      { "name": "Resident Evil 4", "keyCode": "PLUGIN:ps5-ava:launch:PPSA07412" },
+      { "name": "Resident Evil Requiem", "keyCode": "PLUGIN:ps5-ava:launch:PPSA31246" },
+      { "name": "Resident Evil Village", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01556" },
+      { "name": "007 First Light", "keyCode": "PLUGIN:ps5-ava:launch:PPSA11386" },
+      { "name": "Marvel's Wolverine", "keyCode": "PLUGIN:ps5-ava:launch:PPSA03671" },
+      { "name": "Clair Obscur: Expedition 33", "keyCode": "PLUGIN:ps5-ava:launch:PPSA17599" },
+      { "name": "Monster Hunter Wilds", "keyCode": "PLUGIN:ps5-ava:launch:PPSA07862" },
+      { "name": "Kingdom Come: Deliverance II", "keyCode": "PLUGIN:ps5-ava:launch:PPSA21704" },
+      { "name": "Death Stranding 2: On the Beach", "keyCode": "PLUGIN:ps5-ava:launch:PPSA02015" },
+      { "name": "Death Stranding Director's Cut", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01969" },
+      { "name": "Horizon Forbidden West", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01521" },
+      { "name": "Horizon Zero Dawn Remastered", "keyCode": "PLUGIN:ps5-ava:launch:PPSA13428" },
+      { "name": "Gran Turismo 7", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01317" },
+      { "name": "Final Fantasy VII Rebirth", "keyCode": "PLUGIN:ps5-ava:launch:PPSA08666" },
+      { "name": "Final Fantasy VII Remake Intergrade", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01903" },
+      { "name": "Final Fantasy XVI", "keyCode": "PLUGIN:ps5-ava:launch:PPSA10664" },
+      { "name": "Metaphor: ReFantazio", "keyCode": "PLUGIN:ps5-ava:launch:PPSA20799" },
+      { "name": "Persona 5 Royal", "keyCode": "PLUGIN:ps5-ava:launch:PPSA05109" },
+      { "name": "Hades II", "keyCode": "PLUGIN:ps5-ava:launch:PPSA36082" },
+      { "name": "Alan Wake II", "keyCode": "PLUGIN:ps5-ava:launch:PPSA02572" },
+      { "name": "Stellar Blade", "keyCode": "PLUGIN:ps5-ava:launch:PPSA13196" },
+      { "name": "Black Myth: Wukong", "keyCode": "PLUGIN:ps5-ava:launch:PPSA23226" },
+      { "name": "Ratchet & Clank: Rift Apart", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01473" },
+      { "name": "Returnal", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01284" },
+      { "name": "The Witcher 3: Wild Hunt - Complete Edition", "keyCode": "PLUGIN:ps5-ava:launch:PPSA04021" }
+    ]
+  }
+}

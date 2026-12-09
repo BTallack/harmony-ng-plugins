@@ -152,11 +152,13 @@ static void test_macro_and_creds(void) {
     ps5_macro_step_t steps[PS5_MACRO_MAX_STEPS];
     size_t count = 0;
     assert(ps5_parse_macro(PS5_DEFAULT_MACRO, steps, PS5_MACRO_MAX_STEPS, &count) == 0);
-    assert(count == 8);
+    assert(count == 12);
     assert(steps[0].kind == PS5_STEP_HOME && steps[0].wait_ms == 1000);
-    assert(steps[2].kind == PS5_STEP_BTN && steps[2].btn == PS5_BTN_RIGHT && steps[2].repeat == 3);
-    assert(steps[3].btn == PS5_BTN_CROSS && steps[3].wait_ms == 500);
-    assert(steps[7].btn == PS5_BTN_CROSS && steps[7].repeat == 3 && steps[7].wait_ms == 2000);
+    assert(steps[2].kind == PS5_STEP_BTN && steps[2].btn == PS5_BTN_RIGHT && steps[2].repeat == 1);
+    assert(steps[6].kind == PS5_STEP_WAIT && steps[6].wait_ms == 7000);
+    assert(steps[7].btn == PS5_BTN_CIRCLE);
+    assert(steps[8].kind == PS5_STEP_WAIT && steps[8].wait_ms == 2000);
+    assert(steps[11].btn == PS5_BTN_CROSS && steps[11].wait_ms == 200);
 
     assert(ps5_parse_macro("wait:750,ps:100", steps, PS5_MACRO_MAX_STEPS, &count) == 0);
     assert(count == 2 && steps[0].kind == PS5_STEP_WAIT && steps[0].wait_ms == 750);
