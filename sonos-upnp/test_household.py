@@ -338,6 +338,11 @@ try:
     p.send('PowerOff', config=room)
     check('PowerOff on a stream -> Pause refused, Stop', settle() == {'Living Room': ['Pause', 'Stop']})
     del LR.fault['Pause']
+    LR.fault['Next'] = 711  # e.g. no next track: the group has not changed, so it is not sent again
+    p.send('Next', config=room)
+    check('a refusal with the group unchanged -> logged, not sent again',
+          settle() == {'Living Room': ['Next']} and p.logged('UPnP error 711'))
+    del LR.fault['Next']
 
     # The group changed since the layout was read: the coordinator refuses, the layout is read again
     groups[:] = [(KL, [KL, KR]), (LR, [LR]), (OF, [OF])]

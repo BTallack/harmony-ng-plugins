@@ -75,6 +75,7 @@ typedef struct {
     int group;      /* config group_volume */
     int maxvol;     /* config max_volume (100: no cap) */
     int step, idx, retried;
+    char refused[40]; /* the coordinator that refused it, when retried */
 } job_t;
 
 static job_t s_queue[QUEUE_LEN]; /* commands waiting for the one in flight */
@@ -94,9 +95,14 @@ typedef struct {
 static member_t s_m[MAX_MEMBERS];
 static int s_nm;
 static uint64_t s_topo_at; /* when s_m was read; 0: read it again before the next command */
-/* Per configured host: the speaker's ID (to find it at a new address), its last known volume
- * (max_volume), and until when it goes straight to its address (not in any layout) */
-static struct { char host[64]; char uuid[40]; int vol; uint64_t vol_at, direct_until; } s_alias[MAX_ALIASES];
+/* Per configured host: the speaker's ID and where it was last seen (to find it at a new
+ * address), its last known volume (max_volume), until when it goes straight to its address
+ * (in no layout), and its host name's lookup (dns_ip empty: failed) */
+static struct {
+    char host[64], uuid[40], at[16], dns_ip[16];
+    int at_port, vol;
+    uint64_t vol_at, direct_until, dns_until;
+} s_alias[MAX_ALIASES];
 
 /* The current job's speaker and its group's coordinator */
 static struct { char pip[16], puuid[40], cip[16], cuuid[40], room[64]; int pport, cport; } s_cur;
@@ -388,9 +394,11 @@ static int resolve(const job_t *j) {
     s_cur.cport = c->port;
     snprintf(s_cur.cuuid, sizeof(s_cur.cuuid), "%s", c->uuid);
     int a = alias_get(j->host);
-    if (is_ip(j->host) && strcmp(j->host, m->ip) != 0)
+    if (is_ip(j->host) && strcmp(j->host, m->ip) != 0 && strcmp(s_alias[a].at, m->ip) != 0)
         printf("[*] " ID ": speaker %s (%s) is now at %s\n", j->host, m->name, m->ip);
     snprintf(s_alias[a].uuid, sizeof(s_alias[a].uuid), "%s", m->uuid);
+    snprintf(s_alias[a].at, sizeof(s_alias[a].at), "%s", m->ip);
+    s_alias[a].at_port = m->port;
     return 0;
 }
 
@@ -398,8 +406,18 @@ static int resolve(const job_t *j) {
 static int resolve_direct(const job_t *j) {
     memset(&s_cur, 0, sizeof(s_cur));
     char ip[16];
-    /* shortcut: a host name is looked up with a blocking getaddrinfo (an IP or room name is not) */
-    if (plg_resolve_ipv4_text(j->host, ip) != 0) return -1;
+    if (is_ip(j->host)) {
+        snprintf(ip, sizeof(ip), "%.15s", j->host);
+    } else { /* a host name: looked up once per layout period, found or not */
+        int a = alias_get(j->host);
+        if (s_alias[a].dns_until <= plg_mono_ms()) {
+            /* shortcut: a blocking getaddrinfo, at most every 30 s per host name */
+            if (plg_resolve_ipv4_text(j->host, s_alias[a].dns_ip) != 0) s_alias[a].dns_ip[0] = '\0';
+            s_alias[a].dns_until = plg_mono_ms() + TOPO_MAX_AGE_MS;
+        }
+        if (!s_alias[a].dns_ip[0]) return -1;
+        snprintf(ip, sizeof(ip), "%s", s_alias[a].dns_ip);
+    }
     snprintf(s_cur.pip, sizeof(s_cur.pip), "%s", ip);
     snprintf(s_cur.cip, sizeof(s_cur.cip), "%s", ip);
     s_cur.pport = s_cur.cport = j->port;
@@ -511,10 +529,14 @@ static void ssdp_start(void) {
 
 /* Answers to the M-SEARCH: the LOCATION of each speaker */
 static void ssdp_read(void) {
-    char buf[1500];
+    char buf[1500], from_ip[16];
+    struct sockaddr_in from;
+    socklen_t flen = sizeof(from);
     ssize_t n;
-    while ((n = recv(s_ssdp, buf, sizeof(buf) - 1, 0)) > 0) {
+    while ((n = recvfrom(s_ssdp, buf, sizeof(buf) - 1, 0, (struct sockaddr *)&from, &flen)) > 0) {
         buf[n] = '\0';
+        flen = sizeof(from);
+        inet_ntop(AF_INET, &from.sin_addr, from_ip, sizeof(from_ip));
         if (!strstr(buf, "ZonePlayer")) continue;
         char *loc = strcasestr(buf, "\nLOCATION:");
         if (!loc) continue;
@@ -524,11 +546,22 @@ static void ssdp_read(void) {
         if (eol) *eol = '\0';
         char ip[16], key[24];
         int port, dup = 0;
-        if (parse_location(loc, ip, sizeof(ip), &port) != 0) continue;
+        /* a speaker answers for itself: a reply naming another host is ignored */
+        if (parse_location(loc, ip, sizeof(ip), &port) != 0 || strcmp(ip, from_ip) != 0) continue;
         snprintf(key, sizeof(key), "%s:%d", ip, port);
         for (int i = 0; i < s_nfound; i++) dup |= strcmp(s_found[i], key) == 0;
         if (!dup && s_nfound < MAX_MEMBERS) snprintf(s_found[s_nfound++], sizeof(s_found[0]), "%s", key);
     }
+}
+
+/* The job's speaker is resolved: run it (a retry only when its group now has another coordinator) */
+static void run(void) {
+    if (s_job.retried && s_job.refused[0] && strcmp(s_cur.cuuid, s_job.refused) == 0) {
+        job_end(); /* the group did not change: the refusal stands (logged) */
+        return;
+    }
+    s_phase = PH_RUN;
+    step(0, NULL, NULL);
 }
 
 /* The job goes to its configured host as it is (no layout, or the host is in none) */
@@ -555,13 +588,15 @@ static void begin(const job_t *j) {
         return;
     }
     if (s_topo_at && plg_mono_ms() - s_topo_at < TOPO_MAX_AGE_MS && resolve(&s_job) == 0) {
-        s_phase = PH_RUN;
-        step(0, NULL, NULL);
+        run();
         return;
     }
-    /* the layout: from the configured address, else a speaker already known, else discovery */
+    /* the layout: from the configured address (or where that speaker was last seen), else a
+     * speaker already known, else discovery */
     s_topo_ssdp_tried = 0;
-    if (is_ip(s_job.host)) {
+    if (is_ip(s_job.host) && a >= 0 && s_alias[a].at[0]) {
+        topo_fetch(s_alias[a].at, s_alias[a].at_port);
+    } else if (is_ip(s_job.host)) {
         topo_fetch(s_job.host, s_job.port);
     } else if (s_nm) {
         topo_fetch(s_m[0].ip, s_m[0].port);
@@ -575,11 +610,14 @@ static void begin(const job_t *j) {
 static void discover_done(int ok) {
     char list[400], cfg[160], esc[96], text[600]; /* plg_status escapes up to 512 bytes */
     size_t len = 0;
-    int rooms = 0;
+    int rooms = 0, more = 0;
     cfg[0] = list[0] = '\0';
-    for (int i = 0; ok && i < s_nm && len + 1 < sizeof(list); i++) {
+    for (int i = 0; ok && i < s_nm; i++) {
         if (s_m[i].invisible) continue;
-        len += (size_t)snprintf(list + len, sizeof(list) - len, "%s%s (%s)", rooms ? ", " : "", s_m[i].name, s_m[i].ip);
+        if (len + strlen(s_m[i].name) + 2 > 300) /* whole names only, the rest counted */
+            more++;
+        else
+            len += (size_t)snprintf(list + len, sizeof(list) - len, "%s%s", rooms ? ", " : "", s_m[i].name);
         if (!rooms++) {
             plg_json_escape(s_m[i].name, esc, sizeof(esc));
             snprintf(cfg, sizeof(cfg), "\"host\": \"%s\"", esc);
@@ -590,8 +628,10 @@ static void discover_done(int ok) {
                    "(discovery does not reach a speaker on another network or VLAN).", "");
         printf("[-] " ID ": discovery found no speaker\n");
     } else {
-        snprintf(text, sizeof(text), "Found %d room%s: %s. Set IP Address or Room to the one this device controls.",
-                 rooms, rooms == 1 ? "" : "s", list);
+        char tail[32] = "";
+        if (more) snprintf(tail, sizeof(tail), " and %d more", more);
+        snprintf(text, sizeof(text), "Found %d room%s: %s%s. Set IP Address or Room to the one this device controls.",
+                 rooms, rooms == 1 ? "" : "s", list, tail);
         plg_status(ID, 1, "start_pair", "done", text, cfg);
         printf("[*] " ID ": discovery found %d room(s)\n", rooms);
     }
@@ -605,8 +645,7 @@ static void topo_done(int ok, int no_answer) {
         return;
     }
     if (ok && resolve(&s_job) == 0) {
-        s_phase = PH_RUN;
-        step(0, NULL, NULL);
+        run();
         return;
     }
     /* Not found: one discovery round finds a room, or a speaker that moved (known by its ID) */
@@ -708,7 +747,7 @@ static int fav_item(const char *title) {
         char *iend = strstr(it, "</item>");
         if (!iend) break;
         *iend = '\0';
-        char t[sizeof(s_fav_title)];
+        char t[sizeof(s_fav_title) - 16]; /* room for "favourite ''" */
         xml_tag(it, "dc:title", t, sizeof(t));
         xml_unescape(t);
         if (!title || strcasecmp(t, title) == 0) {
@@ -758,16 +797,15 @@ static void step(int code, const char *resp, const char *err) {
             job_end();
             return;
         }
-        if (!j->retried && s_topo_at) { /* the group may have changed since the layout was read */
-            printf("[*] " ID ": %s answered HTTP %d%s%s, reading the group layout again\n", s_req.action, code,
-                   e[0] ? ", UPnP error " : "", e);
+        printf("[-] " ID ": %s answered HTTP %d%s%s\n", s_req.action, code, e[0] ? ", UPnP error " : "", e);
+        if (!j->retried && s_topo_at && s_cur.cuuid[0]) { /* the group may have changed: sent again if so */
             job_t again = *j;
             again.retried = 1;
+            snprintf(again.refused, sizeof(again.refused), "%s", s_cur.cuuid);
             s_topo_at = 0;
             begin(&again);
             return;
         }
-        printf("[-] " ID ": %s answered HTTP %d%s%s\n", s_req.action, code, e[0] ? ", UPnP error " : "", e);
         job_end();
         return;
     }
