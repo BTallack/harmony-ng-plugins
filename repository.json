@@ -12,6 +12,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-tv",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
       "sha256": "ec3d2a8abe74c5db37600e0406ad5542958a588feaf33f7a3eea35bce80dd633",
+      "next": [
+        {
+          "version": "1.4.3",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
+          "sha256": "e38c848f267171d9acbc63632356cb8996d224e84cd6a0ac98b98c614c41dc0a",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "androidtv",
         "display_name": "Android TV / Google TV",
@@ -291,6 +299,15 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.0/apple-tv-plugin.tar.gz",
       "sha256": "cea865ec4b9d31bdfce6ac72c462fb7b07c651ae32983678c687f9a50b5b8ebc",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.0/apple-tv-plugin-v4-time64.tar.gz",
+          "sha256": "dae4b3c8ac780c2e70558bc40ac8222e1bb49814489f5e23fcb4d44900a05fb5",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "appletv",
         "display_name": "Apple TV",
@@ -471,6 +488,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/lg-webos",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin.tar.gz",
       "sha256": "d0f48fb904fd0ed21bb9d3dd5a122f8dc7b5c7387b9a849fb41495b8cc50a197",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin-v4-time64.tar.gz",
+          "sha256": "8404b5c0bdfac8c3f90d7cdc68751d9cebed0a59ef5a71d0e986811f81b7cba2",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "lgwebos",
         "display_name": "LG webOS TV",
@@ -726,6 +751,15 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
       "sha256": "762ce83aef2c96a870534b85fa86a531bf7c96ef37981213af806429c7a5af35",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-v4-time64.tar.gz",
+          "sha256": "9a7d65d1b3629d7e0653b25482a0a2eb281d8ba424f51d74f164e45348ce57b8",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "ps5",
         "display_name": "PlayStation 5 (AVA1)",
@@ -985,6 +1019,15 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.4/ps5-remote-plugin.tar.gz",
       "sha256": "8ec299b78a99380281c52de99ac20c71685c1c5cc547511ef829f446fb605001",
+      "next": [
+        {
+          "version": "1.0.4",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.4/ps5-remote-plugin-v4-time64.tar.gz",
+          "sha256": "1b947c6f8d1320072600bf9a8000ef605c1f50ae0b276b11bf743c124af71709",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "ps5",
         "display_name": "PlayStation 5 (Remote Play)",
@@ -1175,6 +1218,13 @@
           "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
           "sha256": "27c9b306337e6b17662b416534e75bb69f145b02a3eec14f16f2302ee517ce88",
           "min_harmony_version": "4.0.0"
+        },
+        {
+          "version": "1.3.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
+          "sha256": "21fcb29362633c064d1d689f118c11d372491553fa83faee19d63401e2ea0ce7",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
         }
       ],
       "device_definition": {
@@ -1215,6 +1265,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/roku-ecp",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
       "sha256": "fd3f0a53de24fcdb25b7154081d477339441c016c69713d33c3413c7ab95667e",
+      "next": [
+        {
+          "version": "1.2.2",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-v4-time64.tar.gz",
+          "sha256": "e6effd252788463c88fcedb9db50954537ec11f03245c7c37c896b97037d0332",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "roku",
         "display_name": "Roku Player / TV",
@@ -1309,6 +1367,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-tv",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
       "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
+      "next": [
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "sha256": "9aa79a4d0ac2ed94725d80f72c0dafb311ce12e6d1ddb23745aa1d44f8af969e",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "samsungtv",
         "display_name": "Samsung Smart TV",
@@ -1569,6 +1635,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/sony-bravia",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
       "sha256": "56bc952a3922806c5bd5a9f9bffc419ab50c04fd55dcebdc590039884661d38c",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
+          "sha256": "1c85237ab310f2e598356f042bbebc0a1fe7978be9db917a28b2b0b60d38ec04",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "sonybravia",
         "display_name": "Sony Bravia TV",
@@ -1811,6 +1885,13 @@
           "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
           "sha256": "4d9ab87f068f31d7d6ad794e4a16098b11ff6f7b4ef8c56c709f672d9f3a7b3f",
           "min_harmony_version": "4.0.0"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
+          "sha256": "b65eaa671a82b3d03339c8c9981283dc229fe49130ec8c98a8d34ca973e1bdac",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
         }
       ],
       "device_definition": {
@@ -1857,6 +1938,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/wol",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
       "sha256": "d6f9cff38c531a6749fa7df40d4b55a30fb122d92c15e4a15422f030c4b95e49",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
+          "sha256": "2c40a4f72074ba76dc9becf79ef6f6dd5beba88accc618af693467ad415e9a34",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "wol",
         "display_name": "Wake-on-LAN Device",
