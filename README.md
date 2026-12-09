@@ -77,12 +77,20 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 toolchain and BearSSL, or `TOOLCHAIN_BIN` and `BEARSSL_DIR` set):
 
 ```bash
+PLATFORM=v4-time64 ./build_plugins.sh                # dist/<id>-plugin-v4-time64.tar.gz
 ./build_plugins.sh                                   # dist/<id>-plugin.tar.gz + repository.json
 BEARSSL_DIR=../harmony-hub-control/build/tmp/bearssl scripts/run_host_tests.sh
 ```
 
+Each plugin is built for both Hub platforms. `v4` (Bootlin 2017.05, uClibc-ng 1.0.24) puts its
+binaries in `<id>/bin/`. `v4-time64` (Bootlin 2026.08-1, uClibc-ng 1.0.59 with 64-bit `time_t`)
+puts them in `build/v4-time64/<id>/bin/` and adds `"platform": "v4-time64"` to the archive's
+manifest. A Hub refuses a plugin of the other platform. Build `v4-time64` first: the `v4` build
+writes `repository.json`, where each `v4-time64` archive becomes a release block at the end of
+the entry's `next`.
+
 **CI** (`ci.yml`) runs the same on every push and pull request. It fetches the Bootlin MIPS
-uClibc toolchain (pinned by SHA-256) and BearSSL (pinned commit), and uploads the archives as
+uClibc toolchains of both platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads the archives as
 the `plugin-archives` artifact. It fails when the committed `*/bin/` files differ from its
 build (content or executable bit): a change to a plugin's source, a shared header in `common/`
 or `build_plugins.sh` comes with the binaries `./build_plugins.sh` rebuilt (commit them, not
@@ -90,7 +98,8 @@ or `build_plugins.sh` comes with the binaries `./build_plugins.sh` rebuilt (comm
 
 **Releases** (`release.yml`): bump `version` in a plugin's `manifest.json` and push to `main`
 (or run the workflow by hand). For each plugin version without a release, the workflow
-creates the release `<id>-v<version>` with the CI-built `<id>-plugin.tar.gz`. It then rewrites
+creates the release `<id>-v<version>` with the CI-built `<id>-plugin.tar.gz` and
+`<id>-plugin-v4-time64.tar.gz` (a release without the second archive gets it added). It then rewrites
 `repository.json` from the published assets (download URL and SHA-256, which the Hub checks
 before it installs) and commits it to `main`. A released version is never rebuilt: change the
 version to publish a change.

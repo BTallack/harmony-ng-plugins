@@ -1,7 +1,8 @@
 name: Release Plugins
 
 # For each plugin whose manifest version has no release yet, publishes a GitHub release
-# <id>-v<version> with <id>-plugin.tar.gz built by CI. Then rewrites repository.json from the
+# <id>-v<version> with <id>-plugin.tar.gz (v4 Hubs) and <id>-plugin-v4-time64.tar.gz (v4-time64
+# Hubs) built by CI; a release without the v4-time64 archive gets it added. Then rewrites repository.json from the
 # published assets (download_url + SHA-256 the Hub checks) and commits it to main.
 # Bump "version" in a plugin's manifest.json to release it.
 on:
@@ -48,16 +49,23 @@ jobs:
             ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["version"])' "$m")
             tag="$id-v$ver"
             asset="$id-plugin.tar.gz"
+            asset64="$id-plugin-v4-time64.tar.gz"
             if gh release view "$tag" >/dev/null 2>&1; then
               echo "$tag already released"
+              if ! gh release view "$tag" --json assets -q '.assets[].name' | grep -qx "$asset64"; then
+                gh release upload "$tag" "dist/$asset64"
+                echo "::notice::$tag: $asset64 added"
+              fi
             else
               sha=$(sha256sum "dist/$asset" | cut -d' ' -f1)
-              printf '%s %s\n\nSHA-256 of %s: `%s`\n\nBuilt from %s.\n' "$id" "$ver" "$asset" "$sha" "$GITHUB_SHA" > notes.md
-              gh release create "$tag" "dist/$asset" --target "$GITHUB_SHA" --title "$id $ver" --notes-file notes.md
+              sha64=$(sha256sum "dist/$asset64" | cut -d' ' -f1)
+              printf '%s %s\n\nSHA-256 of %s: `%s`\nSHA-256 of %s (v4-time64 Hubs): `%s`\n\nBuilt from %s.\n' \
+                "$id" "$ver" "$asset" "$sha" "$asset64" "$sha64" "$GITHUB_SHA" > notes.md
+              gh release create "$tag" "dist/$asset" "dist/$asset64" --target "$GITHUB_SHA" --title "$id $ver" --notes-file notes.md
               echo "::notice::released $tag"
             fi
             # repository.json takes the SHA-256 of what is published, not of this build
-            gh release download "$tag" --pattern "$asset" --dir released --clobber
+            gh release download "$tag" --pattern "$asset" --pattern "$asset64" --dir released --clobber
           done
 
       - name: Update repository.json
