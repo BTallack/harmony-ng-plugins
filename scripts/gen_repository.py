@@ -14,6 +14,12 @@ release (the last one without that minimum) and the new one goes into "next", a 
 blocks (version, download_url, sha256, min_harmony_version). A Hub that knows "next" takes the
 newest block whose minimum it meets (iranl/harmony-ng#305). Later releases with the same minimum
 replace their block; a higher minimum adds one.
+
+<id>-plugin-v4-time64.tar.gz (build_plugins.sh with PLATFORM=v4-time64), when there, adds a release
+block with "platform": "v4-time64" at the end of "next": a Hub on that platform takes it, one on v4
+refuses it (harmony-ng plugin_mgr.c release_block_ok). Hubs older than that check do not read
+"platform": they take a block only when its version is newer than the top level's, and a time64
+block never is (same manifest version as the v4 release, or an older one kept for a lower minimum).
 """
 import glob
 import hashlib
@@ -23,6 +29,12 @@ import sys
 
 BASE = 'https://github.com/iranl/harmony-ng-plugins'
 RELEASE_KEYS = ('version', 'download_url', 'sha256', 'min_harmony_version')
+TIME64 = 'v4-time64'
+
+
+def next_blocks(entry):
+    nexts = (entry or {}).get('next') or []
+    return [n for n in ([nexts] if isinstance(nexts, dict) else nexts) if isinstance(n, dict)]
 
 
 def version_tuple(v):
@@ -42,16 +54,26 @@ def place_release(entry, prev):
     top = release_of(prev)
     if version_tuple(top.get('min_harmony_version')) >= new_min:
         return entry
-    nexts = prev.get('next') or []
-    if isinstance(nexts, dict):
-        nexts = [nexts]
-    nexts = [n for n in nexts if isinstance(n, dict) and version_tuple(n.get('min_harmony_version')) < new_min]
+    nexts = [n for n in next_blocks(prev) if 'platform' not in n and version_tuple(n.get('min_harmony_version')) < new_min]
     # the entry's order, with the top level's release fields; "next" before device_definition
     placed = {k: top[k] if k in RELEASE_KEYS else v for k, v in entry.items() if k not in RELEASE_KEYS or k in top}
     placed.update({k: v for k, v in top.items() if k not in placed})
     placed['next'] = nexts + [release_of(entry)]
     if 'device_definition' in placed:
         placed['device_definition'] = placed.pop('device_definition')
+    return placed
+
+
+def add_time64(entry, prev, block):
+    """The v4-time64 release block at the end of entry's "next", after the time64 blocks of prev
+    with a lower minimum (as place_release keeps v4 releases for Hubs below a raised minimum)"""
+    new_min = version_tuple(block.get('min_harmony_version'))
+    kept = [n for n in next_blocks(prev) if n.get('platform') == TIME64
+            and version_tuple(n.get('min_harmony_version')) < new_min]
+    placed = {k: v for k, v in entry.items() if k not in ('next', 'device_definition')}
+    placed['next'] = [n for n in next_blocks(entry) if 'platform' not in n] + kept + [block]
+    if 'device_definition' in entry:
+        placed['device_definition'] = entry['device_definition']
     return placed
 
 
@@ -77,7 +99,18 @@ def main():
             entry['sha256'] = hashlib.sha256(f.read()).hexdigest()
         if 'device_definition' in m:
             entry['device_definition'] = m['device_definition']
-        plugins.append(place_release(entry, previous.get(pid)))
+        placed = place_release(entry, previous.get(pid))
+        t64 = os.path.join(archives, f'{pid}-plugin-{TIME64}.tar.gz')
+        if os.path.isfile(t64):
+            block = {'version': m['version'],
+                     'download_url': f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin-{TIME64}.tar.gz'}
+            with open(t64, 'rb') as f:
+                block['sha256'] = hashlib.sha256(f.read()).hexdigest()
+            if 'min_harmony_version' in m:
+                block['min_harmony_version'] = m['min_harmony_version']
+            block['platform'] = TIME64
+            placed = add_time64(placed, previous.get(pid), block)
+        plugins.append(placed)
     repo['plugins'] = plugins
     with open(repo_path, 'w', encoding='utf-8', newline='\n') as f:
         json.dump(repo, f, indent=2, ensure_ascii=False)
