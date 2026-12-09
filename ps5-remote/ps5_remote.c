@@ -52,7 +52,6 @@ typedef struct {
 
 typedef struct {
     int active;
-    int settling;
     uint64_t deadline_ms;
     ps5_macro_step_t steps[PS5_MACRO_MAX_STEPS];
     size_t count;
@@ -66,12 +65,7 @@ typedef struct {
 
 typedef struct {
     int active;
-    int and_liberate;
-    long settle_wait_s;
-    long idle_timeout_s;
-    int probe_port;
     char host[128];
-    char macro_spec[512];
     ps5_creds_t creds;
     uint64_t next_poll_ms;
     uint64_t deadline_ms;
@@ -310,7 +304,7 @@ static int probe_port_open(const char *host, int port) {
 }
 
 static int begin_macro_run(const char *host, const ps5_creds_t *creds, const char *spec,
-                           int probe_port, int skip_probe_if_zero, long settle_wait_s) {
+                           int probe_port) {
     memset(&g_macro, 0, sizeof(g_macro));
     const char *use_spec = (spec && spec[0]) ? spec : PS5_DEFAULT_MACRO;
     if (ps5_parse_macro(use_spec, g_macro.steps, PS5_MACRO_MAX_STEPS, &g_macro.count) != 0) {
@@ -319,15 +313,8 @@ static int begin_macro_run(const char *host, const ps5_creds_t *creds, const cha
     }
     snprintf(g_macro.host, sizeof(g_macro.host), "%s", host);
     g_macro.creds = *creds;
-    g_macro.probe_port = skip_probe_if_zero ? probe_port : probe_port;
+    g_macro.probe_port = probe_port;
     g_macro.active = 1;
-
-    if (settle_wait_s > 0) {
-        g_macro.settling = 1;
-        g_macro.deadline_ms = plg_mono_ms() + (uint64_t)settle_wait_s * 1000ULL;
-        printf("[*] %s: waiting %ld s before liberation check on %s\n", PS5_PLUGIN_ID, settle_wait_s, host);
-        return 0;
-    }
 
     if (g_macro.probe_port > 0 && probe_port_open(host, g_macro.probe_port)) {
         printf("[+] %s: liberate skipped (port %d already open on %s)\n",
@@ -348,23 +335,6 @@ static int begin_macro_run(const char *host, const ps5_creds_t *creds, const cha
 static void step_macro_runner(void) {
     if (!g_macro.active) return;
     uint64_t now = plg_mono_ms();
-
-    if (g_macro.settling) {
-        if (now < g_macro.deadline_ms) return;
-        g_macro.settling = 0;
-        if (g_macro.probe_port > 0 && probe_port_open(g_macro.host, g_macro.probe_port)) {
-            printf("[+] %s: liberate skipped (port %d open on %s)\n",
-                   PS5_PLUGIN_ID, g_macro.probe_port, g_macro.host);
-            memset(&g_macro, 0, sizeof(g_macro));
-            return;
-        }
-        char err[256];
-        if (ensure_session_async(g_macro.host, &g_macro.creds, err, sizeof(err)) < 0) {
-            printf("[-] %s: liberate failed: %s\n", PS5_PLUGIN_ID, err);
-            memset(&g_macro, 0, sizeof(g_macro));
-            return;
-        }
-    }
 
     if (session_is_connecting(&g_sess)) return;
     if (g_sess.state != PS5_SESS_CONNECTED) {
@@ -422,20 +392,15 @@ static void step_macro_runner(void) {
     }
 }
 
-static void start_power_on(const char *host, const ps5_creds_t *creds, int and_liberate,
-                           const char *macro_spec, int probe_port, long settle_wait_s) {
+static void start_power_on(const char *host, const ps5_creds_t *creds) {
     cancel_tasks();
     ps5_disc_info_t info;
     ps5_disc_state_t st = ps5_discover(host, g_disc_port, 350, &info);
     if (st == PS5_DISC_AWAKE) {
         printf("[+] %s: PS5 %s is already awake\n", PS5_PLUGIN_ID, host);
-        if (and_liberate) {
-            (void)begin_macro_run(host, creds, macro_spec, probe_port, 1, 0);
-        } else {
-            char err[256];
-            if (ensure_session_async(host, creds, err, sizeof(err)) < 0) {
-                printf("[-] %s: %s\n", PS5_PLUGIN_ID, err);
-            }
+        char err[256];
+        if (ensure_session_async(host, creds, err, sizeof(err)) < 0) {
+            printf("[-] %s: %s\n", PS5_PLUGIN_ID, err);
         }
         return;
     }
@@ -448,11 +413,7 @@ static void start_power_on(const char *host, const ps5_creds_t *creds, int and_l
 
     uint64_t now = plg_mono_ms();
     g_wake.active = 1;
-    g_wake.and_liberate = and_liberate;
-    g_wake.settle_wait_s = settle_wait_s < 0 ? 0 : settle_wait_s;
-    g_wake.probe_port = probe_port;
     snprintf(g_wake.host, sizeof(g_wake.host), "%s", host);
-    snprintf(g_wake.macro_spec, sizeof(g_wake.macro_spec), "%s", macro_spec ? macro_spec : "");
     g_wake.creds = *creds;
     g_wake.next_poll_ms = now + PS5_WAKE_POLL_MS;
     g_wake.deadline_ms = now + PS5_WAKE_TIMEOUT_MS;
@@ -469,13 +430,9 @@ static void step_wake_runner(void) {
         ps5_wake_runner_t w = g_wake;
         memset(&g_wake, 0, sizeof(g_wake));
         printf("[+] %s: PS5 %s woke up\n", PS5_PLUGIN_ID, w.host);
-        if (w.and_liberate) {
-            (void)begin_macro_run(w.host, &w.creds, w.macro_spec, w.probe_port, 1, w.settle_wait_s);
-        } else {
-            char err[256];
-            if (ensure_session_async(w.host, &w.creds, err, sizeof(err)) < 0) {
-                printf("[-] %s: %s\n", PS5_PLUGIN_ID, err);
-            }
+        char err[256];
+        if (ensure_session_async(w.host, &w.creds, err, sizeof(err)) < 0) {
+            printf("[-] %s: %s\n", PS5_PLUGIN_ID, err);
         }
         return;
     }
@@ -547,7 +504,6 @@ static void handle_command(const char *buf) {
     long idle_s = plg_json_int(buf, "idle_timeout_s", PS5_DEFAULT_IDLE_S);
     g_idle_timeout_s = idle_s < 0 ? 0 : idle_s;
     long probe_port = plg_json_int(buf, "probe_port", 9021);
-    long settle_wait_s = plg_json_int(buf, "settle_wait_s", 20);
     char macro_spec[512] = "";
     plg_json_str(buf, "liberation_macro", macro_spec, sizeof(macro_spec));
 
@@ -575,12 +531,7 @@ static void handle_command(const char *buf) {
     }
 
     if (plg_streq(m.command, "PowerOn") || plg_streq(m.command, "Wake")) {
-        if (plg_once(&m)) start_power_on(m.host, &creds, 0, NULL, (int)probe_port, settle_wait_s);
-        return;
-    }
-
-    if (plg_streq(m.command, "PowerOnAndLiberate")) {
-        if (plg_once(&m)) start_power_on(m.host, &creds, 1, macro_spec, (int)probe_port, settle_wait_s);
+        if (plg_once(&m)) start_power_on(m.host, &creds);
         return;
     }
 
@@ -620,7 +571,7 @@ static void handle_command(const char *buf) {
                 ps5_session_close(&g_sess);
             }
         } else {
-            start_power_on(m.host, &creds, 0, NULL, (int)probe_port, settle_wait_s);
+            start_power_on(m.host, &creds);
         }
         return;
     }
@@ -629,7 +580,7 @@ static void handle_command(const char *buf) {
         if (plg_once(&m)) {
             cancel_tasks();
             release_active_keys();
-            (void)begin_macro_run(m.host, &creds, macro_spec, (int)probe_port, 1, 0);
+            (void)begin_macro_run(m.host, &creds, macro_spec, (int)probe_port);
         }
         return;
     }

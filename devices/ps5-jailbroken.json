@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "id": "ps5-jailbroken",
+  "name": "Sony PlayStation 5 (Jailbroken)",
+  "manufacturer": "Sony",
+  "model": "PlayStation 5 (BT Wake + Remote Play + AVA1)",
+  "category": "console",
+  "icon": "gamepad",
+  "description": "Jailbroken PS5 combining ps5-wake (Bluetooth cold wake), ps5-remote (Remote Play controls & Liberate macro), and ps5-ava (AVA1 app launching and lifecycle).",
+  "transports": {
+    "plugin": {
+      "label": "PS5 Remote Play + BT Wake + AVA1 (ps5upload)",
+      "default": true,
+      "id": "ps5-remote",
+      "default_commands": true,
+      "config": {
+        "host": "{{host}}",
+        "account_id": "{{account_id}}",
+        "probe_port": "{{probe_port}}"
+      }
+    }
+  },
+  "setup": {
+    "message": "Enable Remote Play on the PS5 and pair ps5-remote (via Link Device / OnionHEN). Install and auto-load ps5-lockshellui (pinning your jailbreak loader to slot 1 of Media) for Liberate, and ps5upload.elf for ps5-ava app launching. Also install/pair ps5-ava and ps5-wake for ColdWake.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "PS5 IP address or hostname",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.80"
+      },
+      {
+        "key": "account_id",
+        "label": "PSN Account ID (base64, 0x-hex, or decimal)",
+        "type": "string",
+        "placeholder": "base64 (12 chars) or 0x..."
+      },
+      {
+        "key": "probe_port",
+        "label": "Liberation port check (0 = always run macro)",
+        "type": "number",
+        "default": 9021
+      }
+    ]
+  },
+  "commands": [
+    { "name": "ColdWake", "transport": "plugin", "keyCode": "PLUGIN:ps5-wake:Wake" },
+    { "name": "KillCurrent", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:KillCurrent" },
+    { "name": "SuspendCurrent", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:SuspendCurrent" },
+    { "name": "ResumeCurrent", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:ResumeCurrent" },
+    { "name": "Browser", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:Browser" },
+    { "name": "Reboot", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:Reboot" },
+    { "name": "Status", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:Status" },
+    { "name": "Grand Theft Auto VI", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA38500" },
+    { "name": "NBA 2K27", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA35889" },
+    { "name": "Fortnite", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01922" },
+    { "name": "EA Sports FC 27", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA34015" },
+    { "name": "Call of Duty", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA07950" },
+    { "name": "Grand Theft Auto V", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01720" },
+    { "name": "Tom Clancy's Rainbow Six Siege", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01396" },
+    { "name": "Minecraft", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA17221" },
+    { "name": "Marvel Rivals", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA21669" },
+    { "name": "Cyberpunk 2077", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA03974" },
+    { "name": "Marvel's Spider-Man 2", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA03016" },
+    { "name": "Marvel's Spider-Man Remastered", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01467" },
+    { "name": "Marvel's Spider-Man: Miles Morales", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01411" },
+    { "name": "God of War Ragnarok", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA08329" },
+    { "name": "Elden Ring", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA04609" },
+    { "name": "Astro Bot", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA21564" },
+    { "name": "Baldur's Gate 3", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA14002" },
+    { "name": "Ghost of Tsushima Director's Cut", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA02225" },
+    { "name": "Ghost of Yotei", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA26344" },
+    { "name": "Helldivers 2", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01413" },
+    { "name": "Resident Evil 4", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA07412" },
+    { "name": "Resident Evil Requiem", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA31246" },
+    { "name": "Resident Evil Village", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01556" },
+    { "name": "007 First Light", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA11386" },
+    { "name": "Marvel's Wolverine", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA03671" },
+    { "name": "Clair Obscur: Expedition 33", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA17599" },
+    { "name": "Monster Hunter Wilds", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA07862" },
+    { "name": "Kingdom Come: Deliverance II", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA21704" },
+    { "name": "Death Stranding 2: On the Beach", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA02015" },
+    { "name": "Death Stranding Director's Cut", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01969" },
+    { "name": "Horizon Forbidden West", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01521" },
+    { "name": "Horizon Zero Dawn Remastered", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA13428" },
+    { "name": "Gran Turismo 7", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01317" },
+    { "name": "Final Fantasy VII Rebirth", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA08666" },
+    { "name": "Final Fantasy VII Remake Intergrade", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01903" },
+    { "name": "Final Fantasy XVI", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA10664" },
+    { "name": "Metaphor: ReFantazio", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA20799" },
+    { "name": "Persona 5 Royal", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA05109" },
+    { "name": "Hades II", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA36082" },
+    { "name": "Alan Wake II", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA02572" },
+    { "name": "Stellar Blade", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA13196" },
+    { "name": "Black Myth: Wukong", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA23226" },
+    { "name": "Ratchet & Clank: Rift Apart", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01473" },
+    { "name": "Returnal", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA01284" },
+    { "name": "The Witcher 3: Wild Hunt - Complete Edition", "transport": "plugin", "keyCode": "PLUGIN:ps5-ava:launch:PPSA04021" }
+  ]
+}

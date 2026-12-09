@@ -81,13 +81,7 @@
         "key": "liberation_macro",
         "label": "Liberation Navigation Macro",
         "type": "string",
-        "default": "home,up,right*3,cross:500,up*2,cross:500,right,cross*3:2000"
-      },
-      {
-        "key": "settle_wait_s",
-        "label": "Wait After PowerOn Before Liberating (seconds)",
-        "type": "number",
-        "default": 20
+        "default": "home,up,right,cross,right,cross,wait:7000,circle,wait:2000,up,left,cross"
       }
     ],
     "default_commands": [
@@ -95,7 +89,6 @@
       { "name": "PowerOff", "keyCode": "PLUGIN:ps5-remote:PowerOff" },
       { "name": "PowerToggle", "keyCode": "PLUGIN:ps5-remote:PowerToggle" },
       { "name": "Liberate", "keyCode": "PLUGIN:ps5-remote:Liberate" },
-      { "name": "PowerOnAndLiberate", "keyCode": "PLUGIN:ps5-remote:PowerOnAndLiberate" },
       { "name": "Connect", "keyCode": "PLUGIN:ps5-remote:Connect" },
       { "name": "Disconnect", "keyCode": "PLUGIN:ps5-remote:Disconnect" },
       { "name": "Home", "keyCode": "PLUGIN:ps5-remote:GoHome" },

@@ -711,7 +711,6 @@ def main():
         'login_pin': ps5.login_pin,
         'idle_timeout_s': 2,
         'probe_port': ps5.probe_port,
-        'settle_wait_s': 0,
     }
 
     try:

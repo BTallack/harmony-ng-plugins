@@ -9,9 +9,14 @@ Control a jailbroken PlayStation 5 running [`ps5upload`](https://github.com/phan
 - **Direct Game/App Launching:** Launch installed titles by `PPSAxxxxx` / `CUSAxxxxx` ID (`launch:PPSA01234`, `app:PPSA01234`, or `PPSA01234`).
 - **App Lifecycle & Power:** Kill, suspend, or resume the foreground app (`KillCurrent`, `kill:PPSA01234`, `SuspendCurrent`, `ResumeCurrent`), open the PS5 Web Browser (`Browser`), send on-screen PS5 toast notifications (`toast:Hello`), and trigger `Standby` (Rest Mode), `PowerOff` (Shutdown), or `Reboot`.
 
+## Prerequisites
+
+1. Install [`ps5upload`](https://github.com/phantomptr/ps5upload) (`ps5upload.elf`) on your jailbroken PS5.
+2. **Auto-load `ps5upload.elf`:** Configure your jailbreak auto-loader (e.g. WebKit Auto-loader, Y2JB, or Payload Manager `autoload.txt`) to auto-load `ps5upload.elf` after exploitation. That way TCP port `9120` comes up automatically whenever the PS5 is liberated.
+
 ## Pairing
 
-1. Start `ps5upload.elf` on your PS5 (if another device is already paired, open the pairing window on `ps5upload` first; otherwise `ps5upload` opens its pairing window automatically for 5 minutes after startup when no peers are paired).
+1. Ensure `ps5upload.elf` is running on your PS5 (if another device is already paired, open the pairing window on `ps5upload` first; otherwise `ps5upload` opens its pairing window automatically for 5 minutes after startup when no peers are paired).
 2. In Harmony-NG, enter the PS5 IP address and press **Pair with PS5**.
 3. Enter the 6-digit code shown on the PS5 notification.
 
