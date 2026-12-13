@@ -229,6 +229,10 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
     }
     close(fd);
     br_hmac_drbg_init(&c->rng, &br_sha256_vtable, flight, 48);
+    /* random first message ID and token: a reconnect from the same port must not reuse the
+     * last session's, which a device may still hold as duplicates (RFC 7252 4.5) */
+    br_hmac_drbg_generate(&c->rng, &c->mid, sizeof c->mid);
+    br_hmac_drbg_generate(&c->rng, &c->token, sizeof c->token);
 
     c->fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (c->fd < 0) return ocf_abandon(c, "socket failed");
