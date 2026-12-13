@@ -25,7 +25,7 @@ static br_ec_private_key s_sk;
 static unsigned char s_skb[BR_EC_KBUF_PRIV_MAX_SIZE];
 
 static int s_power, s_mute, s_volume = 10;
-static char s_mode[32] = "hdmi1", s_smode[32] = "adaptive sound";
+static char s_mode[64] = "hdmi1", s_smode[64] = "adaptive sound";   /* as big as on_coap's t */
 
 static void on_usr1(int sig) { (void)sig; s_forget = 1; }
 

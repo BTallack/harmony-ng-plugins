@@ -182,7 +182,7 @@ PLG_FN int sb_set(sb_t *s, const char *cmd, const char *arg) {
 }
 
 PLG_FN int sb_set_volume(sb_t *s, long v) {
-    char t[8];
+    char t[24];   /* room for any long: gcc checks snprintf sizes */
     v = v < 0 ? 0 : v > 100 ? 100 : v;
     snprintf(t, sizeof t, "%ld", v);
     if (sb_set(s, "volume", t)) { s->vol = -1; return -1; }
