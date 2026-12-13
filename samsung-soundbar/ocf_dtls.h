@@ -325,7 +325,7 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                     if (ml > sizeof hm) return ocf_abandon(c, "handshake message too large");
                     htype = mt; hlen = ml; hfill = 0;
                 }
-                if (mt != htype || foff != hfill) continue;
+                if (mt != htype || ml != hlen || foff != hfill) continue;   /* keeps every copy inside hm */
                 memcpy(hm + foff, body, fl);
                 hfill += fl;
                 if (hfill < hlen) continue;
