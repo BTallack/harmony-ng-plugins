@@ -147,6 +147,8 @@ PLG_FN int plg_prefix(const char *s, const char *prefix) {
 
 /* The Hub's command datagram, the fields every plugin reads */
 typedef struct {
+    char id[32];      /* optional request id for reply datagram */
+    char device_id[64];
     char command[512];
     char action[24];  /* tap, press, repeat, release; start_pair, finish_pair for pairing */
     char host[64];    /* config "host" (or "ip_address") */
@@ -157,6 +159,8 @@ typedef struct {
 
 PLG_FN void plg_parse(const char *buf, plg_msg_t *m) {
     memset(m, 0, sizeof(*m));
+    plg_json_str(buf, "id", m->id, sizeof(m->id));
+    plg_json_str(buf, "device_id", m->device_id, sizeof(m->device_id));
     plg_json_str(buf, "command", m->command, sizeof(m->command));
     plg_json_str(buf, "action", m->action, sizeof(m->action));
     if (!m->action[0]) strcpy(m->action, "tap");
@@ -274,6 +278,56 @@ PLG_FN void plg_status(const char *id, int ok, const char *action, const char *s
              config_json && config_json[0] ? ", \"config\": {" : "", config_json ? config_json : "",
              config_json && config_json[0] ? "}" : "");
     plg_write_file(path, text, 0644);
+}
+
+/* Send a JSON datagram to HARMONY_HUB_SOCKET (non-blocking). Returns 0 if sent or if
+ * HARMONY_HUB_SOCKET is unset (older firmware), -1 on socket/send error. */
+PLG_FN int plg_hub_sendto(int fd, const char *json) {
+    const char *hub_sock = getenv("HARMONY_HUB_SOCKET");
+    if (!hub_sock || !hub_sock[0] || !json || !json[0]) return 0;
+    int own = 0;
+    if (fd < 0) {
+        fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (fd < 0) return -1;
+        own = 1;
+    }
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    if (strlen(hub_sock) >= sizeof(sun.sun_path)) {
+        if (own) close(fd);
+        return -1;
+    }
+    snprintf(sun.sun_path, sizeof(sun.sun_path), "%s", hub_sock);
+    ssize_t n = sendto(fd, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+    if (own) close(fd);
+    return n >= 0 ? 0 : -1;
+}
+
+/* Optional command reply datagram (roadmap 1.4). No-op when m->id is empty. */
+PLG_FN int plg_reply(int fd, const plg_msg_t *m, int ok, const char *reason) {
+    if (!m || !m->id[0]) return 0;
+    char id_esc[64], rsn_esc[256], buf[384];
+    plg_json_escape(m->id, id_esc, sizeof(id_esc));
+    plg_json_escape(reason ? reason : "", rsn_esc, sizeof(rsn_esc));
+    if (rsn_esc[0]) {
+        snprintf(buf, sizeof(buf), "{\"id\":\"%s\",\"ok\":%s,\"reason\":\"%s\"}",
+                 id_esc, ok ? "true" : "false", rsn_esc);
+    } else {
+        snprintf(buf, sizeof(buf), "{\"id\":\"%s\",\"ok\":%s}", id_esc, ok ? "true" : "false");
+    }
+    return plg_hub_sendto(fd, buf);
+}
+
+/* Optional device state datagram (roadmap 1.5, docs/API.md 13.4). */
+PLG_FN int plg_state_send(int fd, const char *plugin_id, uint64_t session, uint64_t seq, const char *states_json) {
+    if (!plugin_id || !plugin_id[0] || !states_json || !states_json[0]) return -1;
+    char pid_esc[96], buf[4096];
+    plg_json_escape(plugin_id, pid_esc, sizeof(pid_esc));
+    int n = snprintf(buf, sizeof(buf), "{\"reporter\":\"%s\",\"session\":%llu,\"seq\":%llu,\"states\":%s}",
+                     pid_esc, (unsigned long long)session, (unsigned long long)seq, states_json);
+    if (n < 0 || (size_t)n >= sizeof(buf)) return -1;
+    return plg_hub_sendto(fd, buf);
 }
 
 PLG_FN int plg_parse_ipv4(const char *host, struct in_addr *out) {
