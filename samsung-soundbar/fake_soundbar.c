@@ -28,6 +28,8 @@ static int s_power, s_mute, s_volume = 10;
 static char s_mode[64] = "hdmi1", s_smode[64] = "adaptive sound";   /* as big as on_coap's t */
 
 static void on_usr1(int sig) { (void)sig; s_forget = 1; }
+static volatile sig_atomic_t s_slow;   /* SIGUSR2 toggles: answer after 300 ms, as the real bar */
+static void on_usr2(int sig) { (void)sig; s_slow = !s_slow; }
 
 static void say(const unsigned char *d, size_t n) {
     sendto(s_fd, d, n, 0, (struct sockaddr *)&s_peer, sizeof s_peer);
@@ -202,6 +204,14 @@ static void on_coap(const unsigned char *d, size_t n) {
                    && x <= 100) {
             s_volume = (int)x;
             ok = printf("POST %s volume=%ld\n", path, x);
+        } else if (!strcmp(path, SB_VOLSTEP) && (v = ocf_cbor_get(pl, (size_t)(end - pl), SB_VOLSTEP_KEY))
+                   && !text(v, end, t, sizeof t)) {
+            int up = !strcmp(t, "volumeUp");
+            if (up || !strcmp(t, "volumeDown")) {   /* anything else: 2.04 and no change, as the bar */
+                s_volume += up ? (s_volume < 100) : -(s_volume > 0);
+                s_mute = 0;
+            }
+            ok = printf("POST %s %s\n", path, t);
         } else if (!strcmp(path, SB_MODE) && (v = ocf_cbor_get(pl, (size_t)(end - pl), "mode")) && !text(v, end, t, sizeof t)) {
             snprintf(s_mode, sizeof s_mode, "%s", t);
             ok = printf("POST %s mode=%s\n", path, t);
@@ -214,6 +224,7 @@ static void on_coap(const unsigned char *d, size_t n) {
         }
         code = ok ? 0x44 : 0x80;
     }
+    if (s_slow) usleep(300000);
     r[k++] = (unsigned char)(0x60 | tkl);             /* ACK, same message ID and token */
     r[k++] = (unsigned char)code;
     memcpy(r + k, d + 2, 2 + (size_t)tkl);
@@ -236,6 +247,7 @@ int main(int argc, char **argv) {
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGUSR1, on_usr1);
+    signal(SIGUSR2, on_usr2);
     s_fd = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;

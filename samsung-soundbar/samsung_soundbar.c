@@ -28,6 +28,8 @@ static sb_t s_sb;
 static char s_host[64];       /* as configured; s_sb.ip is its address */
 static int s_have;            /* a usable configuration has arrived */
 static uint64_t s_retry_at;
+static char s_pend[4096];     /* a datagram queued_repeats() read past, handled next */
+static int s_npend;
 
 /* Takes the config fields of a datagram; a change closes the session. 0, or -1 with reason. */
 static int configure(const char *buf, const plg_msg_t *m, const char **reason) {
@@ -72,10 +74,28 @@ static int configure(const char *buf, const plg_msg_t *m, const char **reason) {
     return rc;
 }
 
+/* Counts the repeats of m's key already waiting (a held key the bar answers slower than the remote
+ * repeats), so one write covers them all. Stops at the key's release; keeps any other datagram
+ * for the main loop. */
+static int queued_repeats(int fd, const plg_msg_t *m) {
+    char b[sizeof s_pend];
+    plg_msg_t q;
+    int n = 0;
+    while (!s_npend && plg_recv(fd, b, sizeof b, 0) > 0) {
+        plg_parse(b, &q);
+        int same = plg_streq(q.command, m->command) && !strcmp(q.device_id, m->device_id);
+        if (same && q.is_repeat && !q.id[0]) { n += !q.stale; continue; }
+        if (same && q.is_release) break;
+        memcpy(s_pend, b, sizeof b);
+        s_npend = 1;
+    }
+    return n;
+}
+
 static void handle(int fd, const char *buf) {
     plg_msg_t m;
     const char *reason = NULL;
-    int rc, repeating;
+    int rc, repeating, steps = 1;
     uint64_t t0;
 
     plg_parse(buf, &m);
@@ -92,7 +112,12 @@ static void handle(int fd, const char *buf) {
         return;
     }
     t0 = plg_mono_ms();
-    rc = sb_command(&s_sb, m.command, m.value);
+    if (repeating) {
+        steps += queued_repeats(fd, &m);
+        rc = sb_volume_step(&s_sb, plg_streq(m.command, "VolumeUp") ? steps : -steps);
+    } else {
+        rc = sb_command(&s_sb, m.command, m.value);
+    }
     if (rc == -2) {
         printf("[-] " ID ": unknown command '%s'\n", m.command);
         plg_reply(fd, &m, 0, "unknown command");
@@ -100,6 +125,7 @@ static void handle(int fd, const char *buf) {
     }
     if (rc && !s_sb.c.up) s_retry_at = plg_mono_ms() + SB_RETRY_MS;   /* no session: idle() waits */
     if (rc) printf("[-] " ID ": %s %s:%d: %s\n", m.command, s_host, s_sb.port, ERR);
+    else if (repeating) printf("[*] " ID ": %s x%d (%llu ms)\n", m.command, steps, (unsigned long long)(plg_mono_ms() - t0));
     else printf("[*] " ID ": %s (%llu ms)\n", m.command, (unsigned long long)(plg_mono_ms() - t0));
     plg_reply(fd, &m, rc == 0, rc == 0 ? NULL : ERR);
 }
@@ -122,7 +148,8 @@ int main(int argc, char **argv) {
     sb_init(&s_sb);
     s_sb.timeout_ms = SB_RPC_MS;
     while (plg_running) {
-        int r = plg_recv(fd, buf, sizeof(buf), 1000);
+        int r = s_npend ? 1 : plg_recv(fd, buf, sizeof(buf), 1000);
+        if (s_npend) { memcpy(buf, s_pend, sizeof buf); s_npend = 0; }
         if (r < 0) break;
         if (r > 0) handle(fd, buf);
         else idle();

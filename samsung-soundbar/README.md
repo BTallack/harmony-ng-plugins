@@ -28,10 +28,16 @@ a new port per connection would fill it.
 
 ## Commands
 
-`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`, `VolumeDown` (held: one step per repeat),
+`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`, `VolumeDown` (one step per press or repeat),
 `Volume` (0-100), `Mute` (toggle), `MuteOn`, `MuteOff`, `InputHDMI1`, `InputHDMI2`,
 `InputOptical`, `InputBluetooth`, `InputWiFi`, `SoundStandard`, `SoundSurround`, `SoundGame`,
 `SoundAdaptive`.
+
+The bar takes 150-400 ms to answer any request, so `VolumeUp` and `VolumeDown` save requests:
+a single press is one relative step (`/sec/networkaudio/volumeUpDown`, body `volumeUp` or
+`volumeDown`), and while a key is held, the repeats that arrived during the last request are
+sent as one absolute write. Every repeat still counts as one step. Like the bar's own remote,
+a volume change unmutes.
 
 ## Development
 

@@ -13,6 +13,10 @@
 #define SB_MODE "/sec/networkaudio/mode"
 #define SB_SOUNDMODE "/sec/networkaudio/soundmode"
 #define SB_SOUNDMODE_KEY "x.com.samsung.networkaudio.soundmode"
+/* one step up or down (body volumeUp / volumeDown, found on the HW-Q900T); unmutes, as an
+ * absolute volume write does */
+#define SB_VOLSTEP "/sec/networkaudio/volumeUpDown"
+#define SB_VOLSTEP_KEY "x.com.samsung.networkaudio.volumeUpDown"
 #define SB_VOL_CACHE_MS 2000   /* a held volume key steps from the volume it last wrote */
 
 /* shortcut: the HW-Q900T's advertised lists; read supportedModes and
@@ -81,7 +85,7 @@ PLG_FN int sb_listed(const char *const *list, const char *v) {
     return 0;
 }
 
-/* The write for one command: power on|off, mute on|off, volume 0-100, input <mode>,
+/* The write for one command: power on|off, mute on|off, volume 0-100|up|down, input <mode>,
  * soundmode <mode>. Returns 0, or -1 for an unknown command or value. */
 PLG_FN int sb_write(sb_write_t *w, const char *cmd, const char *arg) {
     int on = !strcmp(arg, "on") ? 1 : !strcmp(arg, "off") ? 0 : -1;
@@ -91,6 +95,9 @@ PLG_FN int sb_write(sb_write_t *w, const char *cmd, const char *arg) {
     } else if (!strcmp(cmd, "mute") && on >= 0) {
         w->path = SB_AUDIO;
         w->len = ocf_cbor_map_bool(w->body, "mute", on);
+    } else if (!strcmp(cmd, "volume") && (!strcmp(arg, "up") || !strcmp(arg, "down"))) {
+        w->path = SB_VOLSTEP;
+        w->len = ocf_cbor_map_text(w->body, SB_VOLSTEP_KEY, *arg == 'u' ? "volumeUp" : "volumeDown");
     } else if (!strcmp(cmd, "volume")) {
         char *end;
         long v = strtol(arg, &end, 10);
@@ -191,10 +198,16 @@ PLG_FN int sb_set_volume(sb_t *s, long v) {
     return 0;
 }
 
-/* Volume up or down by delta: from the cached volume while a key repeats, else read first */
+/* Volume up or down by delta in one request where it can: from the cached volume while a key
+ * repeats, else one relative step; only several steps with no cache read first */
 PLG_FN int sb_volume_step(sb_t *s, int delta) {
     int vol = s->vol, mute;
-    if ((vol < 0 || ocf_ms() - s->vol_at > SB_VOL_CACHE_MS) && sb_read_audio(s, &vol, &mute)) return -1;
+    if (vol >= 0 && ocf_ms() - s->vol_at <= SB_VOL_CACHE_MS) return sb_set_volume(s, vol + delta);
+    if (delta == 1 || delta == -1) {
+        s->vol = -1;   /* the bar knows the new volume; we do not */
+        return sb_set(s, "volume", delta > 0 ? "up" : "down");
+    }
+    if (sb_read_audio(s, &vol, &mute)) return -1;
     return sb_set_volume(s, vol + delta);
 }
 

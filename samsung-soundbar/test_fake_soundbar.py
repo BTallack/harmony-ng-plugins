@@ -9,9 +9,11 @@ from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 BIN, WORK = sys.argv[1], sys.argv[2]
 FAKE = os.path.join(os.path.dirname(os.path.abspath(BIN)), 'fake_soundbar')
 PORT = 25879
+SB_VOL_CACHE_S = 2.1   # soundbar.h SB_VOL_CACHE_MS, and a little
 IDENTITY = '01234567-89ab-cdef-0123-456789abcdef'
 PSK = '00112233445566778899aabbccddeeff'
 AUDIO, SWITCH = '/sec/networkaudio/audio', '/sec/networkaudio/switch/binary'
+STEP = '/sec/networkaudio/volumeUpDown'
 
 fake = subprocess.Popen([FAKE, str(PORT), PSK], stdout=subprocess.PIPE, text=True)
 lines = queue.Queue()
@@ -61,16 +63,35 @@ try:
         p.send('PowerOff', a, config=cfg)
     check('a repeat or release of a one-shot command does nothing', requests(events()) == [])
 
-    for a in ('press', 'repeat', 'repeat', 'release'):
+    fake.send_signal(signal.SIGUSR2)   # answers take 300 ms, as on the real bar
+    p.send('VolumeUp', 'press', config=cfg)
+    time.sleep(0.1)                    # the plugin now waits for the bar; the remote keeps repeating
+    for a in ('repeat', 'repeat', 'repeat', 'release'):
         p.send('VolumeUp', a, config=cfg)
-    check('held VolumeUp: one read, then a step on press and each repeat',
-          requests(events()) == ['GET %s' % AUDIO] + ['POST %s volume=%d' % (AUDIO, v) for v in (11, 12, 13)])
+    ev = requests(events())
+    fake.send_signal(signal.SIGUSR2)
+    check('held VolumeUp: a relative step, then the waiting repeats as one write (10 -> 14)',
+          ev == ['POST %s volumeUp' % STEP, 'GET %s' % AUDIO, 'POST %s volume=14' % AUDIO])
+    check('the combined write is logged with its step count', wait_for(lambda: p.logged('VolumeUp x3')))
     p.send('VolumeDown', 'press', config=cfg)
     check('VolumeDown right after: from the cached volume, no read',
-          requests(events(0.3)) == ['POST %s volume=12' % AUDIO])
+          requests(events(0.3)) == ['POST %s volume=13' % AUDIO])
+    fake.send_signal(signal.SIGUSR2)
+    p.send('VolumeDown', 'press', config=cfg)
+    time.sleep(0.1)
+    p.send('VolumeDown', 'repeat', config=cfg)
+    p.send('MuteOn', config=cfg)       # queued behind the repeat the plugin reads past
+    ev = requests(events())
+    fake.send_signal(signal.SIGUSR2)
+    check('a command queued behind a held volume key still runs, after it',
+          ev == ['POST %s volume=12' % AUDIO, 'POST %s volume=11' % AUDIO, 'POST %s mute=true' % AUDIO])
     p.send('Volume', value=150, config=cfg)
     check('Volume 150 -> clamped to 100', requests(events()) == ['POST %s volume=100' % AUDIO])
 
+    time.sleep(SB_VOL_CACHE_S)
+    p.send('VolumeDown', config=cfg)
+    check('one VolumeDown with no cached volume: one relative step, no read',
+          requests(events()) == ['POST %s volumeDown' % STEP])
     p.send('Mute', config=cfg)
     check('Mute toggles: reads mute=false, writes mute=true',
           requests(events()) == ['GET %s' % AUDIO, 'POST %s mute=true' % AUDIO])
