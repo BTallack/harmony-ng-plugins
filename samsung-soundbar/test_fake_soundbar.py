@@ -2,7 +2,7 @@
 """samsung-soundbar against fake_soundbar (DTLS-PSK CoAP on 127.0.0.1:25879). The plugin is built
 with -DSB_IDLE_MS=3000 -DSB_RETRY_MS=1000 -DSB_RPC_MS=800; fake_soundbar.c is built next to it.
 Usage: test_fake_soundbar.py <plugin bin> <work>"""
-import os, queue, signal, subprocess, sys, threading, time
+import os, queue, shutil, signal, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
@@ -36,7 +36,11 @@ def requests(ev):
     return [e for e in ev if e.startswith(('GET ', 'POST '))]
 
 
-p = Plugin(BIN, WORK, 'samsung-soundbar')
+# a short path to WORK: the socket path (WORK/samsung-soundbar.sock) must fit AF_UNIX's 108 bytes
+os.makedirs(WORK, exist_ok=True)
+short = tempfile.mkdtemp(prefix='sb')
+os.symlink(os.path.abspath(WORK), short + '/w')
+p = Plugin(BIN, short + '/w', 'samsung-soundbar')
 cfg = {'host': '127.0.0.1', 'port': PORT, 'identity': IDENTITY, 'psk': PSK}
 
 try:
@@ -117,6 +121,7 @@ finally:
     rc = p.stop()
     ev = events()
     fake.kill()
+    shutil.rmtree(short)
 check('stops on SIGTERM', rc == 0)
 check('sends close_notify when it stops', 'close_notify' in ev)
 print('samsung-soundbar fake soundbar: %s' % ('all passed' if not failures else '%d FAILED' % len(failures)))
