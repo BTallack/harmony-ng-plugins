@@ -1,0 +1,41 @@
+# Samsung Soundbar
+
+Controls a Samsung soundbar on the local network, without the SmartThings cloud: power, volume,
+mute, inputs and sound modes. Tested on a HW-Q900T (firmware 1022.0); other Tizen "NetworkAudio"
+bars expose the same resources.
+
+The bar speaks OCF: CoAP over DTLS 1.2 with a pre-shared key (ECDHE-PSK, AES-128-CBC,
+SHA-256). `ocf_dtls.h` is a client for that one cipher suite, ported from
+[smartthings-local](https://pypi.org/project/smartthings-local/) 0.1.27, on the Hub's shared
+`libbearssl.so.0`. The plugin keeps one session open, checks it with a read after 30 s without
+traffic, and reopens it when the bar has dropped it.
+
+## Setup
+
+| Field | Value |
+|---|---|
+| Hostname / IP Address | the bar's address (give it a fixed lease) |
+| Secure CoAP Port | the `port` of the `"sec": true` links in the bar's `/oic/res` (51879 on the HW-Q900T). It can change when the bar restarts. |
+| OCF Identity | the bar's credential identity, a UUID |
+| Pre-Shared Key | its key, 32 or 64 hex digits |
+
+The identity and key are the ones the LocalThings Home Assistant integration uses for the bar.
+The plugin never logs them.
+
+The plugin talks to each bar from a fixed UDP port, 60000 plus the last number of the bar's
+IPv4 address: the bar keeps a table entry per client address and port with no time limit, so
+a new port per connection would fill it.
+
+## Commands
+
+`PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`, `VolumeDown` (held: one step per repeat),
+`Volume` (0-100), `Mute` (toggle), `MuteOn`, `MuteOff`, `InputHDMI1`, `InputHDMI2`,
+`InputOptical`, `InputBluetooth`, `InputWiFi`, `SoundStandard`, `SoundSurround`, `SoundGame`,
+`SoundAdaptive`.
+
+## Development
+
+- `test_fake_soundbar.py` runs the plugin against `fake_soundbar.c`, the bar's side of the
+  handshake and its resources (`scripts/run_host_tests.sh`).
+- `tools/sb_probe.c` talks to a real bar from a Mac or PC: it only reads unless given `--write`.
+  `tools/test_encoding.py` checks its requests byte for byte against smartthings-local.

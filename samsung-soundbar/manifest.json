@@ -1,0 +1,124 @@
+{
+  "id": "samsung-soundbar",
+  "name": "Samsung Soundbar",
+  "version": "0.1.0",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Control Samsung soundbars (HW-Q900T and other Tizen models) over their local OCF API with the bar's pre-shared key: power, volume, mute, inputs and sound modes, without the cloud.",
+  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-soundbar",
+  "entrypoint": "bin/samsung_soundbar",
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/samsung_soundbar"
+  ],
+  "device_definition": {
+    "device_type": "samsungsoundbar",
+    "display_name": "Samsung Soundbar",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Hostname / IP Address",
+        "type": "string",
+        "placeholder": "192.168.1.80"
+      },
+      {
+        "key": "port",
+        "label": "Secure CoAP Port (the bar's /oic/res lists it)",
+        "type": "number",
+        "default": 51879
+      },
+      {
+        "key": "identity",
+        "label": "OCF Identity (UUID)",
+        "type": "string",
+        "placeholder": "00000000-0000-0000-0000-000000000000"
+      },
+      {
+        "key": "psk",
+        "label": "Pre-Shared Key (hex)",
+        "type": "password"
+      }
+    ],
+    "default_commands": [
+      {
+        "name": "PowerOn",
+        "keyCode": "PLUGIN:samsung-soundbar:PowerOn"
+      },
+      {
+        "name": "PowerOff",
+        "keyCode": "PLUGIN:samsung-soundbar:PowerOff"
+      },
+      {
+        "name": "PowerToggle",
+        "keyCode": "PLUGIN:samsung-soundbar:PowerToggle"
+      },
+      {
+        "name": "VolumeUp",
+        "keyCode": "PLUGIN:samsung-soundbar:VolumeUp"
+      },
+      {
+        "name": "VolumeDown",
+        "keyCode": "PLUGIN:samsung-soundbar:VolumeDown"
+      },
+      {
+        "name": "Volume",
+        "keyCode": "PLUGIN:samsung-soundbar:Volume",
+        "range": [
+          0,
+          100
+        ]
+      },
+      {
+        "name": "Mute",
+        "keyCode": "PLUGIN:samsung-soundbar:Mute"
+      },
+      {
+        "name": "MuteOn",
+        "keyCode": "PLUGIN:samsung-soundbar:MuteOn"
+      },
+      {
+        "name": "MuteOff",
+        "keyCode": "PLUGIN:samsung-soundbar:MuteOff"
+      },
+      {
+        "name": "InputHDMI1",
+        "keyCode": "PLUGIN:samsung-soundbar:InputHDMI1"
+      },
+      {
+        "name": "InputHDMI2",
+        "keyCode": "PLUGIN:samsung-soundbar:InputHDMI2"
+      },
+      {
+        "name": "InputOptical",
+        "keyCode": "PLUGIN:samsung-soundbar:InputOptical"
+      },
+      {
+        "name": "InputBluetooth",
+        "keyCode": "PLUGIN:samsung-soundbar:InputBluetooth"
+      },
+      {
+        "name": "InputWiFi",
+        "keyCode": "PLUGIN:samsung-soundbar:InputWiFi"
+      },
+      {
+        "name": "SoundStandard",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundStandard"
+      },
+      {
+        "name": "SoundSurround",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundSurround"
+      },
+      {
+        "name": "SoundGame",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundGame"
+      },
+      {
+        "name": "SoundAdaptive",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundAdaptive"
+      }
+    ]
+  }
+}

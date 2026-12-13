@@ -1,5 +1,6 @@
-/* Samsung soundbar commands over ocf_dtls.h: which resource each one writes and its CBOR body,
- * as LocalThings writes them (registry/capabilities/soundbar.py _media_player_write). */
+/* Samsung soundbar over ocf_dtls.h: one kept session (reconnect and one retry when it fails),
+ * the remote's commands, and each write's resource and CBOR body as LocalThings writes them
+ * (registry/capabilities/soundbar.py _media_player_write). Never prints credential material. */
 #ifndef SOUNDBAR_H
 #define SOUNDBAR_H
 
@@ -12,17 +13,67 @@
 #define SB_MODE "/sec/networkaudio/mode"
 #define SB_SOUNDMODE "/sec/networkaudio/soundmode"
 #define SB_SOUNDMODE_KEY "x.com.samsung.networkaudio.soundmode"
+#define SB_VOL_CACHE_MS 2000   /* a held volume key steps from the volume it last wrote */
 
 /* shortcut: the HW-Q900T's advertised lists; read supportedModes and
  * x.com.samsung.networkaudio.supportedSoundmode at connect if another model is added */
 static const char *const sb_inputs[] = {"optical", "hdmi1", "hdmi2", "bt", "wifiidle", NULL};
 static const char *const sb_soundmodes[] = {"standard", "surround", "game", "adaptive sound", NULL};
 
+/* Remote commands that write one fixed value: name, sb_write command, value */
+static const char *const sb_fixed[][3] = {
+    {"PowerOn", "power", "on"}, {"PowerOff", "power", "off"},
+    {"MuteOn", "mute", "on"}, {"MuteOff", "mute", "off"},
+    {"InputHDMI1", "input", "hdmi1"}, {"InputHDMI2", "input", "hdmi2"},
+    {"InputOptical", "input", "optical"}, {"InputBluetooth", "input", "bt"},
+    {"InputWiFi", "input", "wifiidle"},
+    {"SoundStandard", "soundmode", "standard"}, {"SoundSurround", "soundmode", "surround"},
+    {"SoundGame", "soundmode", "game"}, {"SoundAdaptive", "soundmode", "adaptive sound"},
+    {NULL, NULL, NULL}};
+
 typedef struct {
     const char *path;
     unsigned char body[64];
     size_t len;
 } sb_write_t;
+
+typedef struct {
+    ocf_t c;
+    char ip[16];
+    int port, src;           /* src: fixed UDP source port, 0 for any */
+    unsigned char id[64], psk[32];
+    size_t idlen, psklen;
+    int timeout_ms;          /* per request; the handshake gets one more second */
+    int vol;                 /* volume cache, -1 unknown */
+    uint64_t vol_at, last;   /* when vol was read or written; the last answer */
+} sb_t;
+
+PLG_FN void sb_init(sb_t *s) {
+    memset(s, 0, sizeof *s);
+    s->c.fd = -1;
+    s->vol = -1;
+    s->timeout_ms = 3000;
+}
+
+/* Bytes of the hex digits in s into out; dashes, colons and spaces are skipped (a UUID).
+ * Returns their count, 0 for anything else. shortcut: hex only, as the PSK files come. */
+PLG_FN size_t sb_hex(const char *s, unsigned char *out, size_t cap) {
+    size_t n = 0;
+    int hi = -1;
+    for (; *s; s++) {
+        int v = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10
+              : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : -1;
+        if (v < 0) {
+            if (*s == '-' || *s == ':' || *s == ' ') continue;
+            return 0;
+        }
+        if (hi < 0) { hi = v; continue; }
+        if (n == cap) return 0;
+        out[n++] = (unsigned char)(hi << 4 | v);
+        hi = -1;
+    }
+    return hi < 0 ? n : 0;
+}
 
 PLG_FN int sb_listed(const char *const *list, const char *v) {
     for (; *list; list++)
@@ -58,40 +109,114 @@ PLG_FN int sb_write(sb_write_t *w, const char *cmd, const char *arg) {
     return 0;
 }
 
-/* Sends a write; returns 0 on any 2.xx answer, else -1 (c->err says why) */
-PLG_FN int sb_send(ocf_t *c, const sb_write_t *w, int timeout_ms) {
+PLG_FN void sb_close(sb_t *s) {
+    if (s->c.up) ocf_close(&s->c);
+    s->vol = -1;
+}
+
+/* Opens the session unless it is up; 0, or -1 with s->c.err set */
+PLG_FN int sb_open(sb_t *s) {
+    if (s->c.up) return 0;
+    return ocf_connect(&s->c, s->ip, s->port, s->src, s->id, s->idlen, s->psk, s->psklen,
+                       s->timeout_ms + 1000);
+}
+
+/* One request on the kept session. When it gets no answer the session is reopened and the
+ * request sent once more: every write here is absolute, so a repeat does no harm. Returns the
+ * response code, or -1 with s->c.err set. */
+PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t blen,
+                  unsigned char *out, size_t cap, size_t *olen) {
+    int tries, code = -1, was_up = s->c.up;
+    for (tries = 0; tries < 2 && code < 0; tries++) {
+        if (tries) {
+            if (!was_up) break;   /* a fresh session that failed: retrying adds nothing */
+            const char *why = s->c.err;
+            sb_close(s);
+            s->c.err = why;
+        }
+        if (sb_open(s)) return -1;
+        code = ocf_request(&s->c, path, body, blen, out, cap, olen, s->timeout_ms);
+    }
+    if (code >= 0) s->last = ocf_ms();
+    return code;
+}
+
+/* Sends a write; 0 on any 2.xx answer */
+PLG_FN int sb_put(sb_t *s, const sb_write_t *w) {
     unsigned char out[256];
     size_t olen;
-    int code = ocf_request(c, w->path, w->body, w->len, out, sizeof out, &olen, timeout_ms);
-    if (code >= 0 && code >> 5 != 2) c->err = "device refused the write";
+    int code = sb_req(s, w->path, w->body, w->len, out, sizeof out, &olen);
+    if (code >= 0 && code >> 5 != 2) s->c.err = "device refused the write";
     return code >= 0 && code >> 5 == 2 ? 0 : -1;
 }
 
-/* Reads volume and mute; returns 0, or -1 */
-PLG_FN int sb_read_audio(ocf_t *c, int *volume, int *mute, int timeout_ms) {
+/* A true/false field of a resource: 1, 0, or -1 */
+PLG_FN int sb_get_bool(sb_t *s, const char *path, const char *key) {
+    unsigned char b[512];
+    size_t n;
+    int v;
+    if (sb_req(s, path, NULL, 0, b, sizeof b, &n) != 0x45) return -1;
+    v = ocf_cbor_bool(ocf_cbor_get(b, n, key));
+    if (v < 0) s->c.err = "resource has no such field";
+    return v;
+}
+
+/* Reads volume and mute (and refreshes the volume cache); 0, or -1 */
+PLG_FN int sb_read_audio(sb_t *s, int *volume, int *mute) {
     unsigned char b[512];
     size_t n;
     long v;
-    if (ocf_request(c, SB_AUDIO, NULL, 0, b, sizeof b, &n, timeout_ms) != 0x45) return -1;
+    if (sb_req(s, SB_AUDIO, NULL, 0, b, sizeof b, &n) != 0x45) return -1;
     v = ocf_cbor_uint(ocf_cbor_get(b, n, "volume"), b + n);
     *mute = ocf_cbor_bool(ocf_cbor_get(b, n, "mute"));
-    if (v < 0 || *mute < 0) { c->err = "audio resource has no volume or mute"; return -1; }
-    *volume = (int)v;
+    if (v < 0 || v > 100 || *mute < 0) { s->c.err = "audio resource has no volume or mute"; return -1; }
+    *volume = s->vol = (int)v;
+    s->vol_at = ocf_ms();
     return 0;
 }
 
-/* Volume up or down by delta from *cache (read from the device when *cache < 0, so a repeating
- * button doesn't read every step); *cache holds the volume written. Returns 0, or -1. */
-PLG_FN int sb_volume_step(ocf_t *c, int delta, int *cache, int timeout_ms) {
+PLG_FN int sb_set(sb_t *s, const char *cmd, const char *arg) {
     sb_write_t w;
-    char v[8];
-    int vol = *cache, mute, next;
-    if (vol < 0 && sb_read_audio(c, &vol, &mute, timeout_ms)) return -1;
-    next = vol + delta < 0 ? 0 : vol + delta > 100 ? 100 : vol + delta;
-    snprintf(v, sizeof v, "%d", next);
-    if (sb_write(&w, "volume", v) || sb_send(c, &w, timeout_ms)) { *cache = -1; return -1; }
-    *cache = next;
+    if (sb_write(&w, cmd, arg)) { s->c.err = "unknown command or value"; return -1; }
+    return sb_put(s, &w);
+}
+
+PLG_FN int sb_set_volume(sb_t *s, long v) {
+    char t[8];
+    v = v < 0 ? 0 : v > 100 ? 100 : v;
+    snprintf(t, sizeof t, "%ld", v);
+    if (sb_set(s, "volume", t)) { s->vol = -1; return -1; }
+    s->vol = (int)v;
+    s->vol_at = ocf_ms();
     return 0;
+}
+
+/* Volume up or down by delta: from the cached volume while a key repeats, else read first */
+PLG_FN int sb_volume_step(sb_t *s, int delta) {
+    int vol = s->vol, mute;
+    if ((vol < 0 || ocf_ms() - s->vol_at > SB_VOL_CACHE_MS) && sb_read_audio(s, &vol, &mute)) return -1;
+    return sb_set_volume(s, vol + delta);
+}
+
+/* Runs one remote command (value: for Volume). 0 done, -1 failed (s->c.err), -2 unknown. */
+PLG_FN int sb_command(sb_t *s, const char *cmd, long value) {
+    int i, v, mute;
+    for (i = 0; sb_fixed[i][0]; i++)
+        if (!strcmp(cmd, sb_fixed[i][0])) return sb_set(s, sb_fixed[i][1], sb_fixed[i][2]);
+    if (!strcmp(cmd, "VolumeUp")) return sb_volume_step(s, 1);
+    if (!strcmp(cmd, "VolumeDown")) return sb_volume_step(s, -1);
+    if (!strcmp(cmd, "Volume")) return sb_set_volume(s, value);
+    /* toggles read first, then write the opposite as an absolute value: a retried write
+     * cannot toggle twice */
+    if (!strcmp(cmd, "PowerToggle")) {
+        if ((v = sb_get_bool(s, SB_SWITCH, "value")) < 0) return -1;
+        return sb_set(s, "power", v ? "off" : "on");
+    }
+    if (!strcmp(cmd, "Mute")) {
+        if (sb_read_audio(s, &v, &mute)) return -1;
+        return sb_set(s, "mute", mute ? "off" : "on");
+    }
+    return -2;
 }
 
 #endif

@@ -133,6 +133,7 @@ build_c lg-webos lg_webos.c lg_webos "$BEARSSL_LINK"
 build_c ps5-remote ps5_remote.c ps5_remote "$BEARSSL_LINK"
 build_c ps5-ava ps5_ava.c ps5_ava "$PLUGINS_ROOT/ps5-ava/third_party/monocypher/monocypher.c"
 build_c apple-tv apple_tv.c apple_tv "$BEARSSL_LINK"
+build_c samsung-soundbar samsung_soundbar.c samsung_soundbar "$BEARSSL_LINK"
 
 # 6. android-tv
 echo "[*] Compiling android-tv with the Hub's BearSSL..."
@@ -162,7 +163,7 @@ done
 # 7. Package into dist/. The archives are reproducible (sorted names, no times or owners, modes
 # not taken from the umask: 0644/0755), so the same binaries always give the same SHA-256.
 mkdir -p "$PLUGINS_ROOT/dist"
-for p in roku-ecp ps5-wake switch2-wake wol sony-bravia samsung-tv lg-webos ps5-remote ps5-ava android-tv apple-tv; do
+for p in roku-ecp ps5-wake switch2-wake wol sony-bravia samsung-tv lg-webos ps5-remote ps5-ava android-tv apple-tv samsung-soundbar; do
     echo "[*] Packaging $p..."
     if [ "$PLATFORM" != v4 ]; then
         # the manifest names the platform: the Hub refuses a plugin of another platform

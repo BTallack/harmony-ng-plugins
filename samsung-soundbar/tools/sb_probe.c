@@ -11,29 +11,21 @@
 #include <assert.h>
 #include "soundbar.h"
 
-#define TIMEOUT_MS 8000
+#define TIMEOUT_MS 4000
 
-/* Hex digits of a JSON string field into out; dashes, colons and spaces are skipped */
+/* A JSON string field's hex digits as bytes (sb_hex) */
 static size_t cred_hex(const char *json, const char *key, unsigned char *out, size_t cap) {
-    char pat[32];
-    const char *s;
-    size_t n = 0;
-    int hi = -1;
+    char pat[32], val[160];
+    const char *s, *e;
+    size_t n;
     snprintf(pat, sizeof pat, "\"%s\"", key);
-    if (!(s = strstr(json, pat)) || !(s = strchr(s + strlen(pat), '"'))) return 0;
-    for (s++; *s && *s != '"'; s++) {
-        int v = *s >= '0' && *s <= '9' ? *s - '0' : *s >= 'a' && *s <= 'f' ? *s - 'a' + 10
-              : *s >= 'A' && *s <= 'F' ? *s - 'A' + 10 : -1;
-        if (v < 0) {
-            if (*s == '-' || *s == ':' || *s == ' ') continue;
-            return 0;   /* shortcut: hex only; add base64 if a device's PSK ever comes that way */
-        }
-        if (hi < 0) { hi = v; continue; }
-        if (n == cap) return 0;
-        out[n++] = (unsigned char)(hi << 4 | v);
-        hi = -1;
-    }
-    return hi < 0 ? n : 0;
+    if (!(s = strstr(json, pat)) || !(s = strchr(s + strlen(pat), '"')) || !(e = strchr(++s, '"'))
+        || (size_t)(e - s) >= sizeof val) return 0;
+    memcpy(val, s, (size_t)(e - s));
+    val[e - s] = 0;
+    n = sb_hex(val, out, cap);
+    memset(val, 0, sizeof val);
+    return n;
 }
 
 static void cbor_print(const unsigned char **p, const unsigned char *end, int depth) {
@@ -66,11 +58,11 @@ static void cbor_print(const unsigned char **p, const unsigned char *end, int de
     }
 }
 
-static int get(ocf_t *c, const char *path, unsigned char *buf, size_t cap, size_t *len) {
+static int get(sb_t *s, const char *path, unsigned char *buf, size_t cap, size_t *len) {
     const unsigned char *p = buf;
-    int code = ocf_request(c, path, NULL, 0, buf, cap, len, TIMEOUT_MS);
+    int code = sb_req(s, path, NULL, 0, buf, cap, len);
     printf("GET %s -> ", path);
-    if (code < 0) { printf("failed: %s\n", c->err); return -1; }
+    if (code < 0) { printf("failed: %s\n", s->c.err); return -1; }
     printf("%d.%02d ", code >> 5, code & 31);
     cbor_print(&p, buf + *len, 0);
     printf("\n");
@@ -133,13 +125,14 @@ static void usage(const char *me) {
 
 int main(int argc, char **argv) {
     static const char *const all[] = {"/oic/p", SB_SWITCH, SB_AUDIO, SB_MODE, SB_SOUNDMODE, NULL};
-    unsigned char id[64], psk[32], buf[1024];
+    unsigned char buf[1024];
     char json[1024];
-    size_t idlen, psklen, len, jn, i;
+    size_t len, jn, i;
     const char *cmd = NULL, *arg = NULL;
     sb_write_t w;
     FILE *f;
     ocf_t c;
+    sb_t sb;
     int port, src = 0, rc = 0, a = 4, step = 0;
     uint64_t t0;
 
@@ -168,39 +161,42 @@ int main(int argc, char **argv) {
     jn = fread(json, 1, sizeof json - 1, f);
     fclose(f);
     json[jn] = 0;
-    idlen = cred_hex(json, "identity", id, sizeof id);
-    psklen = cred_hex(json, "psk", psk, sizeof psk);
+    sb_init(&sb);
+    sb.idlen = cred_hex(json, "identity", sb.id, sizeof sb.id);
+    sb.psklen = cred_hex(json, "psk", sb.psk, sizeof sb.psk);
     memset(json, 0, sizeof json);
-    if (idlen != 16 || (psklen != 16 && psklen != 32)) {
+    if (sb.idlen != 16 || (sb.psklen != 16 && sb.psklen != 32)) {
         fprintf(stderr, "credentials: identity must be a UUID (16 bytes), psk 16 or 32 hex bytes\n");
         return 2;
     }
+    snprintf(sb.ip, sizeof sb.ip, "%s", argv[1]);
+    sb.port = port;
+    sb.src = src;
+    sb.timeout_ms = TIMEOUT_MS;
 
     t0 = ocf_ms();
-    if (ocf_connect(&c, argv[1], port, src, id, idlen, psk, psklen, TIMEOUT_MS)) {
-        fprintf(stderr, "handshake failed: %s\n", c.err);
+    if (sb_open(&sb)) {
+        fprintf(stderr, "handshake failed: %s\n", sb.c.err);
         return 1;
     }
-    memset(psk, 0, sizeof psk);
     printf("handshake OK in %llu ms\n", (unsigned long long)(ocf_ms() - t0));
 
     if (cmd) {
-        int vol = -1;
         t0 = ocf_ms();
-        if (step ? sb_volume_step(&c, step, &vol, TIMEOUT_MS) : sb_send(&c, &w, TIMEOUT_MS)) {
-            printf("%s %s failed: %s\n", cmd, arg, c.err);
+        if (step ? sb_volume_step(&sb, step) : sb_put(&sb, &w)) {
+            printf("%s %s failed: %s\n", cmd, arg, sb.c.err);
             rc = 1;
         } else {
             printf("%s %s OK in %llu ms\n", cmd, arg, (unsigned long long)(ocf_ms() - t0));
-            if (get(&c, step ? SB_AUDIO : w.path, buf, sizeof buf, &len) < 0) rc = 1;
+            if (get(&sb, step ? SB_AUDIO : w.path, buf, sizeof buf, &len) < 0) rc = 1;
         }
     } else if (argc > a) {
         for (; a < argc; a++)
-            if (get(&c, argv[a], buf, sizeof buf, &len) < 0) rc = 1;
+            if (get(&sb, argv[a], buf, sizeof buf, &len) < 0) rc = 1;
     } else {
         for (i = 0; all[i]; i++)
-            if (get(&c, all[i], buf, sizeof buf, &len) < 0) rc = 1;
+            if (get(&sb, all[i], buf, sizeof buf, &len) < 0) rc = 1;
     }
-    ocf_close(&c);
+    sb_close(&sb);
     return rc;
 }

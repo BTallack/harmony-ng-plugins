@@ -251,7 +251,8 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
         struct pollfd pf = {c->fd, POLLIN, 0};
         long n;
         size_t off = 0;
-        if (now >= deadline) return ocf_abandon(c, "handshake timed out");
+        if (now >= deadline) return ocf_abandon(c, st == 4 ? "no answer to our key exchange (wrong PSK or identity?)"
+                                                            : "handshake timed out (wrong host or port?)");
         if (poll(&pf, 1, (int)(until > now ? until - now : 0)) <= 0) {
             if (ocf_ms() >= next_tx) {   /* resend our last flight, RFC 6347 4.2.4 backoff */
                 if (send(c->fd, flight, flen, 0) < 0) return ocf_abandon(c, "send failed");
@@ -287,7 +288,7 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                 continue;
             }
             if (type == 21) {
-                if (pl >= 2 && p[0] == 2) return ocf_abandon(c, p[1] == 40 || p[1] == 115
+                if (pl >= 2 && p[0] == 2) return ocf_abandon(c, p[1] == 40 || p[1] == 115 || st >= 4
                     ? "device refused the handshake (wrong PSK or identity?)" : "device sent a fatal alert");
                 continue;
             }
@@ -530,7 +531,7 @@ PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, si
 
     if (!n) { c->err = "path or body too long"; return -1; }
     if (ocf_send(c, m, n)) return -1;
-    next_tx = ocf_ms() + 2000;
+    next_tx = ocf_ms() + 1000;   /* LAN: RFC 7252 ACK_TIMEOUT halved */
 
     for (;;) {
         uint64_t now = ocf_ms(), until = next_tx < deadline ? next_tx : deadline;
@@ -541,7 +542,7 @@ PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, si
         if (now >= deadline) { c->err = "request timed out"; return -1; }
         if (now >= next_tx) {   /* CON retransmit, RFC 7252 4.2 */
             if (!acked && ocf_send(c, m, n)) return -1;
-            next_tx = now + (2000u << ++tries);
+            next_tx = now + (1000u << ++tries);
             continue;
         }
         r = ocf_recv(c, d, sizeof d, (int)(until - now));
