@@ -1,15 +1,15 @@
-/* Test client for ocf_dtls.h against a real soundbar, on a Mac or Linux PC: handshake, GET the
- * audio resource, toggle mute, read it back, then restore it. Prints no credential material.
+/* Test client for ocf_dtls.h and soundbar.h against a real soundbar, on a Mac or Linux PC.
+ * Reads only, unless given --write. Prints no credential material.
  *
  *   cc -O2 -Wall -I.. -I$BEARSSL/inc sb_probe.c $BEARSSL/build/libbearssl.a -o sb_probe
- *   ./sb_probe <host> <port> <credentials.json> [source port] [path ...]
+ *   ./sb_probe   (prints usage)
  *
  * credentials.json: {"identity": "<OCF UUID>", "psk": "<32 or 64 hex digits>"}.
- * With paths, it only GETs each one (no mute toggle). */
+ * test_encoding.py checks --encode against smartthings-local's own CoAP and CBOR encoders. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <assert.h>
-#include "ocf_dtls.h"
+#include "soundbar.h"
 
 #define TIMEOUT_MS 8000
 
@@ -77,16 +77,6 @@ static int get(ocf_t *c, const char *path, unsigned char *buf, size_t cap, size_
     return code;
 }
 
-static int set_mute(ocf_t *c, int mute) {
-    unsigned char body[32], out[256];
-    size_t n = ocf_cbor_map_bool(body, "mute", mute), olen;
-    int code = ocf_request(c, "/sec/networkaudio/audio", body, n, out, sizeof out, &olen, TIMEOUT_MS);
-    printf("POST /sec/networkaudio/audio {\"mute\": %s} -> ", mute ? "true" : "false");
-    if (code < 0) printf("failed: %s\n", c->err);
-    else printf("%d.%02d\n", code >> 5, code & 31);
-    return code;
-}
-
 /* Record layer round trip and CBOR encode/decode, before touching the network */
 static void self_check(void) {
     ocf_t c;
@@ -131,23 +121,49 @@ static void self_check(void) {
     assert(ocf_replayed(&c, 0) && !ocf_replayed(&c, 1000));
 }
 
+static void usage(const char *me) {
+    fprintf(stderr,
+        "usage: %s <host> <port> <credentials.json> [-s source port] [path ...]\n"
+        "         GET the paths (default: every soundbar resource); reads only\n"
+        "       %s <host> <port> <credentials.json> [-s source port] --write <command> <value>\n"
+        "         power on|off, mute on|off, volume 0-100|+N|-N, input <mode>, soundmode <mode>\n"
+        "       %s --encode <command> <value>\n"
+        "         print the CoAP request in hex; no network, no credentials\n", me, me, me);
+}
+
 int main(int argc, char **argv) {
+    static const char *const all[] = {"/oic/p", SB_SWITCH, SB_AUDIO, SB_MODE, SB_SOUNDMODE, NULL};
     unsigned char id[64], psk[32], buf[1024];
     char json[1024];
-    size_t idlen, psklen, len, jn;
-    const char *audio = "/sec/networkaudio/audio";
+    size_t idlen, psklen, len, jn, i;
+    const char *cmd = NULL, *arg = NULL;
+    sb_write_t w;
     FILE *f;
     ocf_t c;
-    int port, src = 0, mute, rc = 1, i, first = 4;
+    int port, src = 0, rc = 0, a = 4, step = 0;
     uint64_t t0;
 
-    if (argc < 4) {
-        fprintf(stderr, "usage: %s <host> <port> <credentials.json> [source port] [path ...]\n", argv[0]);
-        return 2;
-    }
     self_check();
+    if (argc == 4 && !strcmp(argv[1], "--encode")) {
+        unsigned char m[600];
+        memset(&c, 0, sizeof c);
+        if (sb_write(&w, argv[2], argv[3])) { fprintf(stderr, "unknown command or value\n"); return 2; }
+        len = ocf_coap_build(&c, m, w.path, w.body, w.len);
+        for (i = 0; i < len; i++) printf("%02x", m[i]);
+        printf("\n");
+        return 0;
+    }
+    if (argc < 4) { usage(argv[0]); return 2; }
     port = atoi(argv[2]);
-    if (argc > 4 && argv[4][0] != '/') { src = atoi(argv[4]); first = 5; }
+    if (argc > a + 1 && !strcmp(argv[a], "-s")) { src = atoi(argv[a + 1]); a += 2; }
+    if (argc > a && !strcmp(argv[a], "--write")) {
+        if (argc != a + 3) { usage(argv[0]); return 2; }
+        cmd = argv[a + 1];
+        arg = argv[a + 2];
+        if (!strcmp(cmd, "volume") && (arg[0] == '+' || arg[0] == '-')) step = atoi(arg);
+        if (!step && sb_write(&w, cmd, arg)) { fprintf(stderr, "unknown command or value\n"); return 2; }
+    }
+
     if (!(f = fopen(argv[3], "r"))) { perror("credentials"); return 2; }
     jn = fread(json, 1, sizeof json - 1, f);
     fclose(f);
@@ -168,28 +184,23 @@ int main(int argc, char **argv) {
     memset(psk, 0, sizeof psk);
     printf("handshake OK in %llu ms\n", (unsigned long long)(ocf_ms() - t0));
 
-    if (argc > first) {   /* just GET the paths given */
-        for (i = first, rc = 0; i < argc; i++)
-            if (get(&c, argv[i], buf, sizeof buf, &len) < 0) rc = 1;
-        ocf_close(&c);
-        return rc;
+    if (cmd) {
+        int vol = -1;
+        t0 = ocf_ms();
+        if (step ? sb_volume_step(&c, step, &vol, TIMEOUT_MS) : sb_send(&c, &w, TIMEOUT_MS)) {
+            printf("%s %s failed: %s\n", cmd, arg, c.err);
+            rc = 1;
+        } else {
+            printf("%s %s OK in %llu ms\n", cmd, arg, (unsigned long long)(ocf_ms() - t0));
+            if (get(&c, step ? SB_AUDIO : w.path, buf, sizeof buf, &len) < 0) rc = 1;
+        }
+    } else if (argc > a) {
+        for (; a < argc; a++)
+            if (get(&c, argv[a], buf, sizeof buf, &len) < 0) rc = 1;
+    } else {
+        for (i = 0; all[i]; i++)
+            if (get(&c, all[i], buf, sizeof buf, &len) < 0) rc = 1;
     }
-
-    if (get(&c, audio, buf, sizeof buf, &len) != 0x45) goto out;
-    mute = ocf_cbor_bool(ocf_cbor_get(buf, len, "mute"));
-    if (mute < 0) { printf("no mute value\n"); goto out; }
-    if (set_mute(&c, !mute) < 0) goto out;
-    if (get(&c, audio, buf, sizeof buf, &len) == 0x45 && ocf_cbor_bool(ocf_cbor_get(buf, len, "mute")) == !mute)
-        rc = 0;
-    else
-        printf("mute did not change\n");
-    if (set_mute(&c, mute) < 0) rc = 1;   /* leave it as we found it */
-    if (get(&c, audio, buf, sizeof buf, &len) != 0x45 || ocf_cbor_bool(ocf_cbor_get(buf, len, "mute")) != mute) {
-        printf("mute was not restored\n");
-        rc = 1;
-    }
-out:
     ocf_close(&c);
-    printf(rc ? "FAILED\n" : "OK: mute toggled and restored\n");
     return rc;
 }

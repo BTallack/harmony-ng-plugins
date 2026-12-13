@@ -485,20 +485,18 @@ PLG_FN size_t ocf_coap_opt(unsigned char *m, size_t n, int *last, int num, const
     return n + len;
 }
 
-/* Confirmable GET (body NULL) or POST of CBOR to path ("/a/b"). Copies the response payload
- * to out (*outlen) and returns the response code (0x44 = 2.04, 0x45 = 2.05), or -1. */
-PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, size_t blen,
-                       unsigned char *out, size_t cap, size_t *outlen, int timeout_ms) {
-    unsigned char m[600], d[OCF_DGRAM], cf = 60;
+/* A confirmable GET (body NULL) or POST of CBOR to path ("/a/b") into m (600 bytes), with the
+ * session's next message ID and token. Returns its length, 0 when path or body is too long. */
+PLG_FN size_t ocf_coap_build(ocf_t *c, unsigned char *m, const char *path,
+                             const unsigned char *body, size_t blen) {
+    unsigned char cf = 60;
     size_t n = 0;
-    int last = 0, acked = 0;
-    unsigned tries = 0;
+    int last = 0;
     const char *s = path;
     uint16_t mid = ++c->mid;
     uint32_t tok = ++c->token;
-    uint64_t deadline = ocf_ms() + (uint64_t)timeout_ms, next_tx;
 
-    if (strlen(path) > 200 || blen > 256) return -1;
+    if (strlen(path) > 200 || blen > 256) return 0;
     m[n++] = 0x44;   /* ver 1, CON, token length 4 */
     m[n++] = body ? 0x02 : 0x01;
     m[n++] = (unsigned char)(mid >> 8); m[n++] = (unsigned char)mid;
@@ -514,6 +512,23 @@ PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, si
     if (body) n = ocf_coap_opt(m, n, &last, 12, &cf, 1);         /* Content-Format: CBOR */
     n = ocf_coap_opt(m, n, &last, 17, &cf, 1);                   /* Accept: CBOR */
     if (body) { m[n++] = 0xFF; memcpy(m + n, body, blen); n += blen; }
+    return n;
+}
+
+/* Sends ocf_coap_build's request and waits for its answer, retransmitting it with the same
+ * message ID. Copies the response payload to out (*outlen) and returns the response code
+ * (0x44 = 2.04, 0x45 = 2.05), or -1 with c->err set. */
+PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, size_t blen,
+                       unsigned char *out, size_t cap, size_t *outlen, int timeout_ms) {
+    unsigned char m[600], d[OCF_DGRAM];
+    size_t n = ocf_coap_build(c, m, path, body, blen);
+    int acked = 0;
+    unsigned tries = 0;
+    uint16_t mid = c->mid;
+    uint32_t tok = c->token;
+    uint64_t deadline = ocf_ms() + (uint64_t)timeout_ms, next_tx;
+
+    if (!n) { c->err = "path or body too long"; return -1; }
     if (ocf_send(c, m, n)) return -1;
     next_tx = ocf_ms() + 2000;
 
