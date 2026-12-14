@@ -558,36 +558,146 @@ def encode_dns_name(name):
 
 
 class FakeMDNS:
-    def __init__(self, target_host, target_port):
+    FAKE_MDNS_GRP = '224.0.0.151' # Fake multicast group to avoid leaking fake mDNS to the network
+    FAKE_MDNS_PORT = 35353
+
+    def __init__(self, target_host, target_port, listen_address='127.0.0.1', listen_port=0, exclusive_listen_port=False):
         self.target_host = target_host
         self.target_port = target_port
         self.queries = 0
+        self.lastQueryWasUnicast = False
+        self.local_address = listen_address
+        self.local_port = listen_port
+
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(('127.0.0.1', 0))
+        self.sock.settimeout(0.5)
+
+        try:
+            first_octet = socket.inet_aton(listen_address)[0]
+        except OSError:
+            first_octet = 0
+        self.multicast = 224 <= first_octet <= 239 and listen_port != 0
+        if self.multicast and not exclusive_listen_port:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if hasattr(socket, "SO_REUSEPORT"):
+                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+
+        self.sock.bind(('0.0.0.0' if self.multicast else listen_address, listen_port))
+
+        if self.multicast:
+            membership = struct.pack(
+                '4s4s',
+                socket.inet_aton(listen_address),
+                socket.inet_aton('0.0.0.0')
+            )
+            self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
+
         self.port = self.sock.getsockname()[1]
-        threading.Thread(target=self._run, daemon=True).start()
+
+        self.stop_event = threading.Event()
+        self.ignore_next_query_event = threading.Event()
+
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def kill(self):
+        self.stop_event.set()
+        self.thread.join()
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+    def ignoreNextQuery(self):
+        self.ignore_next_query_event.set()
+
+    def parseQuery(self, pkt):
+        if len(pkt) < 12:
+            return None, None, None
+
+        _, _, qdcount, _, _, _ = struct.unpack_from('!HHHHHH', pkt, 0)
+        if qdcount < 1:
+            return None, None, None
+
+        offset = 12
+        labels = []
+        visited = set()
+        question_end = None
+
+        while True:
+            if offset >= len(pkt) or offset in visited:
+                return None, None, None
+            visited.add(offset)
+
+            length = pkt[offset]
+            if length == 0:
+                offset = question_end if question_end is not None else offset + 1
+                break
+            if length & 0xc0 == 0xc0:
+                if offset + 1 >= len(pkt):
+                    return None, None, None
+                if question_end is None:
+                    question_end = offset + 2
+                pointer = ((length & 0x3f) << 8) | pkt[offset + 1]
+                offset = pointer
+                continue
+            if length & 0xc0:
+                return None, None, None
+
+            offset += 1
+            if offset + length > len(pkt):
+                return None, None, None
+            labels.append(pkt[offset:offset + length].decode('ascii', errors='replace'))
+            offset += length
+
+        if offset + 4 > len(pkt):
+            return None, None, None
+
+        qtype, qclass = struct.unpack_from('!HH', pkt, offset)
+        qname = '.'.join(labels)
+        return qname, qtype, qclass
 
     def _run(self):
-        while True:
+        while not self.stop_event.is_set():
             try:
-                _, addr = self.sock.recvfrom(1024)
+                pkt, addr = self.sock.recvfrom(1024)
+            except TimeoutError:
+                continue
             except OSError:
                 return
+            
+            qname, qtype, qclass = self.parseQuery(pkt)
+            if qname is None or qtype is None or qclass is None:
+                continue
+            queryUnicast = (qclass & 0x8000) != 0
+            self.lastQueryWasUnicast = queryUnicast
+
             self.queries += 1
+
+            if (self.ignore_next_query_event.is_set()):
+                self.ignore_next_query_event.clear()
+                continue
+            
             srv_name = encode_dns_name('FakeATV._companion-link._tcp.local')
             tgt_name = encode_dns_name(self.target_host)
             srv_rd = struct.pack('!HHH', 0, 0, self.target_port) + tgt_name
             ans1 = srv_name + struct.pack('!HHIH', 33, 1, 120, len(srv_rd)) + srv_rd
             ans2 = tgt_name + struct.pack('!HHIH', 1, 1, 120, 4) + socket.inet_aton('127.0.0.1')
             pkt = struct.pack('!HHHHHH', 0, 0x8400, 0, 2, 0, 0) + ans1 + ans2
-            self.sock.sendto(pkt, addr)
+
+            if queryUnicast:
+                response_address = addr
+            else:
+                response_address = (self.local_address, self.local_port) if self.multicast else addr
+                
+            self.sock.sendto(pkt, response_address)
 
 
 tv1 = FakeAppleTV(pin='4242', atv_id='ATV-LIVING')
 tv2 = FakeAppleTV(pin='7788', atv_id='ATV-BEDROOM')
-mdns = FakeMDNS('fakeatv.local', tv1.port)
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address='127.0.0.1', listen_port=0)
 
-p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': '127.0.0.1', 'ATV_MDNS_PORT': str(mdns.port)})
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': '127.0.0.1', 'ATV_MDNS_PORT': str(mdns.port), 'ATV_DEBUG': '1'})
 
 # 1. Wrong PIN rejection (using mDNS port=0 discovery)
 p.clear_status()
@@ -595,6 +705,7 @@ p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
 st = p.status(timeout=5)
 check('start_pair reports pin stage', st and st['ok'] and st['stage'] == 'pin')
 check('mDNS queried for port=0', mdns.queries >= 1)
+check('mDNS query requested unicast response', mdns.lastQueryWasUnicast)
 
 p.clear_status()
 p.send('Pair', action='finish_pair', host='127.0.0.1', pin='0000')
@@ -686,6 +797,46 @@ check('tv1 did not receive tv2 command', tv1.next_event(timeout=0.15) is None)
 
 rc = p.stop()
 check('daemon exits cleanly on SIGTERM', rc == 0)
+
+
+#
+#  Try again with FakeMDNS multicast instead of unicast
+#
+# p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+mdns.kill()
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address=FakeMDNS.FAKE_MDNS_GRP, listen_port=FakeMDNS.FAKE_MDNS_PORT)
+
+# 1. Test mDNS multicast discovery with port=0 (should get multicast response)
+mdns.ignoreNextQuery()
+
+p.clear_status()
+p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
+st = p.status(timeout=5)
+check('mDNS multicast queried for port=0', mdns.queries >= 1)
+check('mDNS multicast retried query if response got lost', mdns.queries >= 2)
+check('mDNS query requested multicast response', not mdns.lastQueryWasUnicast)
+
+rc = p.stop()
+
+# 2. Test mDNS fallback to unicast when multicast bind fails
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+mdns.kill()
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address=FakeMDNS.FAKE_MDNS_GRP, listen_port=FakeMDNS.FAKE_MDNS_PORT, exclusive_listen_port=True)
+
+mdns.ignoreNextQuery()
+
+p.clear_status()
+p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
+st = p.status(timeout=5)
+check('mDNS multicast>unicast fallback queried for port=0', mdns.queries >= 1)
+check('mDNS multicast>unicast fallback retried query if response got lost', mdns.queries >= 2)
+check('mDNS query fell back to unicast response', mdns.lastQueryWasUnicast)
+
+rc = p.stop()
 
 if failures:
     print(f'FAILED ({len(failures)}): {failures}')
