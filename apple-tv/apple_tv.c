@@ -218,7 +218,7 @@ static int frame_recv(int fd, uint8_t *ftype, uint8_t *buf, size_t buf_sz, size_
         if (len > 0 && recv_exact(fd, buf, len, (int)(deadline - plg_mono_ms())) != 0) return -1;
 
         *ftype = hdr[0];
-        *out_len = len;        
+        *out_len = len;
         return 0;
     }
 
