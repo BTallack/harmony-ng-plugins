@@ -292,18 +292,18 @@
     {
       "id": "apple-tv",
       "name": "Apple TV (Companion Link)",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Apple TV HD and 4K (tvOS 13+) over local network via Companion Link (4-digit PIN pairing, mDNS port discovery, remote holds, apps, power, Wake-on-LAN). Protocol based on pyatv documentation (pyatv.dev/documentation/, MIT).",
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.1/apple-tv-plugin.tar.gz",
-      "sha256": "c2cfe4f99737c4fa0b0db1f155540b27619490b52f037f7bdc16992eb48d7692",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.2/apple-tv-plugin.tar.gz",
+      "sha256": "401961c2f9886a95c952f077c267a35f5f60c5d1e19e54fe1a0085ed7f75deb5",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.1/apple-tv-plugin-v4-time64.tar.gz",
-          "sha256": "99fc8b5ebca4805eb8fe42934e08e1e0ecb1c210eee523625501332406e585de",
+          "version": "1.0.2",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.2/apple-tv-plugin-v4-time64.tar.gz",
+          "sha256": "9a51967a368218796a77c541082a1b74f040cd910f7f63f7166d8e72e0053e54",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         }
