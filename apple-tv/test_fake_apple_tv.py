@@ -440,6 +440,7 @@ class FakeAppleTV:
                 tlv = tlv_unpack(msg['_pd'])
                 st = tlv[6][0]
                 if st == 1:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     srp_salt = secrets.token_bytes(16)
                     up = hashlib.sha512(f'Pair-Setup:{self.pin}'.encode()).digest()
                     x = int.from_bytes(hashlib.sha512(srp_salt + up).digest(), 'big')
@@ -450,6 +451,7 @@ class FakeAppleTV:
                     resp = opack_pack({'_pd': tlv_pack([(6, b'\x02'), (2, srp_salt), (3, srp_B.to_bytes(384, 'big'))])})
                     send_frame(sock, 4, resp)
                 elif st == 3:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     A_bytes = tlv[3]
                     A = int.from_bytes(A_bytes, 'big')
                     B_bytes = srp_B.to_bytes(384, 'big')
@@ -467,6 +469,7 @@ class FakeAppleTV:
                     m2 = hashlib.sha512(A_bytes + exp_m1 + srp_K).digest()
                     send_frame(sock, 4, opack_pack({'_pd': tlv_pack([(6, b'\x04'), (4, m2)])}))
                 elif st == 5:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     enc_key = hkdf_sha512(srp_K, b'Pair-Setup-Encrypt-Salt', b'Pair-Setup-Encrypt-Info', 32)
                     sub = tlv_unpack(aead_open(enc_key, b'\x00\x00\x00\x00PS-Msg05', b'', tlv[5]))
                     cid, cpk, csig = sub[1], sub[3], sub[10]
@@ -486,6 +489,7 @@ class FakeAppleTV:
                 tlv = tlv_unpack(msg['_pd'])
                 st = tlv[6][0]
                 if st == 1:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     cli_eph = tlv[3]
                     srv_eph_sk = secrets.token_bytes(32)
                     srv_eph_pk = x25519(srv_eph_sk, bytes([9]) + b'\x00' * 31)
@@ -496,6 +500,7 @@ class FakeAppleTV:
                     enc_out = aead_seal(pv_key, b'\x00\x00\x00\x00PV-Msg02', b'', sub_out)
                     send_frame(sock, 6, opack_pack({'_pd': tlv_pack([(6, b'\x02'), (3, srv_eph_pk), (5, enc_out)])}))
                 elif st == 3:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     sub = tlv_unpack(aead_open(pv_key, b'\x00\x00\x00\x00PV-Msg03', b'', tlv[5]))
                     cid, csig = sub[1], sub[10]
                     cpk = self.paired_clients.get(cid)
@@ -508,6 +513,7 @@ class FakeAppleTV:
                     send_frame(sock, 6, opack_pack({'_pd': tlv_pack([(6, b'\x04')])}))
 
             elif ftype == 8:  # E_OPACK
+                send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                 nonce = rx_ctr.to_bytes(12, 'little')
                 rx_ctr += 1
                 plain = aead_open(rx_key, nonce, hdr, payload)

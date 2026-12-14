@@ -206,13 +206,23 @@ static int frame_send(int fd, uint8_t ftype, const uint8_t *payload, size_t len)
 
 static int frame_recv(int fd, uint8_t *ftype, uint8_t *buf, size_t buf_sz, size_t *out_len, int timeout_ms) {
     uint8_t hdr[4];
-    if (recv_exact(fd, hdr, 4, timeout_ms) != 0) return -1;
-    uint32_t len = ((uint32_t)hdr[1] << 16) | ((uint32_t)hdr[2] << 8) | hdr[3];
-    if (len > buf_sz) return -1;
-    if (len > 0 && recv_exact(fd, buf, len, timeout_ms) != 0) return -1;
-    *ftype = hdr[0];
-    *out_len = len;
-    return 0;
+    uint32_t len = 0;
+    uint64_t deadline = plg_mono_ms() + (uint64_t)timeout_ms;
+
+    while (plg_mono_ms() < deadline) {
+        if (recv_exact(fd, hdr, 4, (int)(deadline - plg_mono_ms())) != 0) return -1;
+        len = ((uint32_t)hdr[1] << 16) | ((uint32_t)hdr[2] << 8) | hdr[3];
+
+        if (hdr[0] == ATV_FRAME_NOOP && len == 0) continue; /* keepalive noop */
+        if (len > buf_sz) return -1;
+        if (len > 0 && recv_exact(fd, buf, len, (int)(deadline - plg_mono_ms())) != 0) return -1;
+
+        *ftype = hdr[0];
+        *out_len = len;
+        return 0;
+    }
+
+    return -1; /* timeout */
 }
 
 /* Companion Link uses a 12-byte little-endian counter nonce (pyatv: Chacha20Cipher
