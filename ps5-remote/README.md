@@ -88,25 +88,17 @@ WKAL00001=20
 #PPSA01650=21
 ```
 
-## Liberation Macro DSL (`liberation_macro`)
+## Liberation Sequences (`Liberate` / `LiberateMedia2`) & `PortCheck`
 
-Comma-separated steps executed in order:
+`Liberate` (1st item on the Media tab) and `LiberateMedia2` (2nd item on the Media tab) are native Harmony-NG device sequences (`optional_commands` in `manifest.json`) that start with `PortCheck` (`stopOnError: true`).
 
-- `home[:wait_ms]` — sends ctrl `GoHome` (`0x14`), default wait `1000` ms.
-- `wait[:ms]` — pauses `ms` without pressing buttons.
-- `<button>[*repeat][:wait_ms]` — holds DualSense button for `150` ms, releases, waits `150` ms between repeats, then `wait_ms` (default `200` ms) after the step.
+When `probe_port` is non-zero (default `9021`), `PortCheck` tests TCP connect first and replies with an error if the port already accepts connections, stopping the sequence early. Set `probe_port` to `0` to always run the sequence.
 
-Default (targets the WebKit Auto-loader / Y2JB auto-loader pinned in the first slot of the Media tab):
-
-```text
-home,up,right,cross,right,cross,wait:7000,circle,wait:2000,up,left,cross
-```
-
-When `probe_port` is non-zero (default `9021`), `Liberate` tests TCP connect first and skips the macro if the port already accepts connections. Set `probe_port` to `0` to always run the macro.
+> **Upgrading from `<= 1.0.4`:** `liberation_macro` has been removed from plugin config. Add `PortCheck` and `Liberate` (or `LiberateMedia2`) from **Optional Commands** in the device editor, and update any remote button mapped to the old `Liberate` plugin command to use the new sequence command.
 
 ## Supported Commands
 
 - **Power & Session:** `PowerOn`, `PowerOff` (`goto_bed` Rest Mode), `PowerToggle`, `Connect`, `Disconnect`
-- **Liberation:** `Liberate`
+- **Liberation (optional sequences):** `PortCheck`, `Liberate` (Media slot 1), `LiberateMedia2` (Media slot 2)
 - **Navigation & DualSense (supports `press` / `repeat` / `release` holds):** `GoHome` (`Home`), `Cross` (`Select`), `Circle` (`Back`), `Square`, `Triangle`, `Up`, `Down`, `Left`, `Right`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `Options` (`Menu`), `Share` (`Create`), `Touchpad`, `PS`
 - **On-Screen Keyboard:** `text:<string>` (replaces OSK text and accepts)

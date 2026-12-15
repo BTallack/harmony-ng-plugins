@@ -38,7 +38,7 @@
       },
       {
         "key": "probe_port",
-        "label": "Liberation port check (0 = always run macro)",
+        "label": "Liberation port check (0 = always run sequence)",
         "type": "number",
         "default": 9021
       }

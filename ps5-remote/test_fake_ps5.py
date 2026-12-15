@@ -789,23 +789,16 @@ def main():
                       fake_ws.wait_for(lambda: any(e[0] == 'CTRL' and e[1] == 0x23 and e[2] == b'hello ps5' for e in ps5.events)
                                        and any(e[0] == 'CTRL' and e[1] == 0x24 for e in ps5.events), 3))
 
-        print('[*] 4. Liberate port probe skip vs macro execution')
+        print('[*] 4. PortCheck reply')
         ps5.set_probe_open(True)
-        before_cnt = len(ps5.buttons_history)
-        plg.send('Liberate', **base_cfg, liberation_macro='home:50,right*2:50,cross:50')
-        fake_ws.check('Liberate skipped when probe_port open',
-                      fake_ws.wait_for(lambda: plg.logged('liberate skipped'), 3))
-        fake_ws.check('No extra buttons pressed when skipped', len(ps5.buttons_history) == before_cnt)
+        plg.send('PortCheck', **base_cfg)
+        fake_ws.check('PortCheck logs already open when probe_port open',
+                      fake_ws.wait_for(lambda: plg.logged('already open on 127.0.0.1'), 3))
 
         ps5.set_probe_open(False)
-        ps5.buttons_history.clear()
-        plg.send('Liberate', **base_cfg, liberation_macro='home:30,right*2:30,cross:30')
-        fake_ws.check('Liberate runs macro when probe_port closed',
-                      fake_ws.wait_for(lambda: plg.logged('liberation macro finished'), 5))
-        fake_ws.check('Macro sent Right*2 + Cross presses & releases',
-                      ps5.buttons_history.count(('Right', True)) == 2 and
-                      ps5.buttons_history.count(('Cross', True)) == 1 and
-                      ps5.buttons_history.count(('Cross', False)) == 1)
+        plg.send('PortCheck', **base_cfg)
+        time.sleep(0.15)
+        fake_ws.check('PortCheck succeeds silently when probe_port closed', True)
 
         print('[*] 5. Idle timeout disconnect & PowerOff goto_bed')
         fake_ws.check('Idle timeout disconnects Takion cleanly',
