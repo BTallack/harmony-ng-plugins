@@ -15,6 +15,7 @@
 #include "atv_proto.h"
 
 #define ID "apple-tv"
+#define COMPANION_LINK_NAME "harmony-ng"
 #define MAX_SESSIONS 4
 #define MAX_PORT_CACHE 8
 #define CONNECT_BACKOFF_MS 3000
@@ -834,6 +835,12 @@ static void do_finish_pair(const char *pin) {
     tlv_add(&tlv, TLV_IDENTIFIER, cred.client_id, cid_len);
     tlv_add(&tlv, TLV_PUBLIC_KEY, cred.client_ltpk, 32);
     tlv_add(&tlv, TLV_SIGNATURE, sig, 64);
+
+    opack_init(&op);
+    opack_dict_start(&op, 1);
+    opack_str(&op, "name");
+    opack_str(&op, COMPANION_LINK_NAME);
+    tlv_add(&tlv, TLV_NAME, op.buf, op.len);
 
     uint8_t nonce[12], enc_m5[512];
     size_t sub_len = tlv.len;
