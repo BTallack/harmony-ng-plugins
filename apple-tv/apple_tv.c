@@ -156,7 +156,7 @@ static int resolve_target_port(const char *host, int cfg_port, int force_mdns) {
         int cached = port_cache_get(host);
         if (cached > 0) return cached;
     }
-    int discovered = atv_mdns_discover_port(host, 1200);
+    int discovered = atv_mdns_discover_port(host, 1200, 3, s_debug, ID);
     if (discovered > 0) {
         port_cache_set(host, discovered);
         if (s_debug) printf("[d] %s: mDNS discovered %s:%d\n", ID, host, discovered);
