@@ -93,6 +93,10 @@ $CC -shared -s -Wl,--gc-sections -Wl,--version-script="$BEARSSL_SO_DIR/exports.m
     -Wl,--whole-archive "$BEARSSL_LIB_DIR/libbearssl.a" -Wl,--no-whole-archive
 BEARSSL_LINK="-I$BEARSSL_DIR/inc -L$BEARSSL_SO_DIR -l:libbearssl.so.0"
 
+mkdir -p "$OUT/openwebif/bin"
+$CC $CFLAGS -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/openwebif/openwebif.c" -o "$OUT/openwebif/bin/openwebif"
+$STRIP "$OUT/openwebif/bin/openwebif"
+
 # 2. roku-ecp
 echo "[*] Compiling roku-ecp..."
 mkdir -p "$OUT/roku-ecp/bin"
@@ -143,7 +147,7 @@ echo "[+] android_tv binary built: $(ls -lh "$OUT/android-tv/bin/android_tv" | a
 
 # The plugins run on the Linux 6.18 Hub system (shared uClibc-ng, the toolchain's own C library):
 # the stock uClibc 0.9.30 limits (no <ctype.h>, __ctype_*_loc) are gone
-for b in roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5-wake/bin/ps5_page switch2-wake/bin/switch2_wake wol/bin/wol \
+for b in openwebif/bin/openwebif roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5-wake/bin/ps5_page switch2-wake/bin/switch2_wake wol/bin/wol \
          sony-bravia/bin/sony_bravia samsung-tv/bin/samsung_tv lg-webos/bin/lg_webos ps5-remote/bin/ps5_remote \
          ps5-ava/bin/ps5_ava android-tv/bin/android_tv apple-tv/bin/apple_tv; do
     # A library other than libc must be in the manifest's requires_libs: the Hub then refuses
@@ -162,7 +166,7 @@ done
 # 7. Package into dist/. The archives are reproducible (sorted names, no times or owners, modes
 # not taken from the umask: 0644/0755), so the same binaries always give the same SHA-256.
 mkdir -p "$PLUGINS_ROOT/dist"
-for p in roku-ecp ps5-wake switch2-wake wol sony-bravia samsung-tv lg-webos ps5-remote ps5-ava android-tv apple-tv; do
+for p in openwebif roku-ecp ps5-wake switch2-wake wol sony-bravia samsung-tv lg-webos ps5-remote ps5-ava android-tv apple-tv; do
     echo "[*] Packaging $p..."
     if [ "$PLATFORM" != v4 ]; then
         # the manifest names the platform: the Hub refuses a plugin of another platform

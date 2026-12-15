@@ -20,6 +20,9 @@ python3 "$ROOT/scripts/test_gen_repository.py"
 WORK="${WORK:-$ROOT/build/host_tests}"
 LIB="$WORK/bearssl_host/libbearssl.a"
 mkdir -p "$WORK"
+echo "[*] OpenWebif against a simulated receiver"
+gcc -Wall -Werror -I"$ROOT/common" "$ROOT/openwebif/openwebif.c" -o "$WORK/openwebif"
+timeout 30 python3 "$ROOT/openwebif/test.py" "$WORK/openwebif"
 
 if [ ! -f "$LIB" ]; then
     echo "[*] Building BearSSL for the host..."

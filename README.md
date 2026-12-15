@@ -10,6 +10,7 @@ This repository contains official reference plugins, curated device templates, p
 
 | Plugin | ID | Description | Device Type |
 | :--- | :--- | :--- | :--- |
+| **OpenWebif for Enigma2** | `openwebif` | Control Enigma2 receivers over local HTTP with optional Basic authentication. | `enigma2` |
 | **Roku ECP Controller** | `roku-ecp` | Control Roku streaming devices and Roku TVs over local Wi-Fi via External Control Protocol (ECP). | `roku` |
 | **PlayStation 5 BT Wake** | `ps5-wake` | Wake PlayStation 4 / PlayStation 5 consoles over Bluetooth using DualSense / DualShock emulation. | `ps5` |
 | **PlayStation 5 Remote Play** | `ps5-remote` | Control PS5 consoles over LAN (PIN pairing, DualSense holds, wake/rest, OSK typing, liberation macro). | `ps5` |
