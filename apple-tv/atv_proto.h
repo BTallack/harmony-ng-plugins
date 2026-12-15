@@ -34,6 +34,7 @@
 #define TLV_CERTIFICATE    0x09
 #define TLV_SIGNATURE      0x0A
 #define TLV_PERMISSIONS    0x0B
+#define TLV_NAME           0x11
 
 #define COMP_MSG_EVENT     1
 #define COMP_MSG_REQUEST   2
