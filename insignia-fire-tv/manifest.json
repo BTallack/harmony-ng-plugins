@@ -1,0 +1,96 @@
+{
+  "id": "insignia-fire-tv",
+  "name": "Insignia Fire TV",
+  "version": "0.1.1",
+  "author": "Harmony-NG Community",
+  "description": "Local Wi-Fi control for Insignia TVs with the Fire TV remote service. PIN pairing, navigation, playback and app shortcuts. Learn infrared power separately.",
+  "entrypoint": "bin/insignia_fire_tv",
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/insignia_fire_tv"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "pin_display",
+    "title": "Pair Insignia Fire TV",
+    "button_label": "Pair with TV",
+    "description": "Authorize Harmony-NG on the TV.",
+    "host_label": "TV IPv4 address",
+    "instructions": "Turn on the Fire TV and connect it to the Hub’s local network.",
+    "prompt": "Enter the four digits shown on the TV.",
+    "pin_length": 4
+  },
+  "device_definition": {
+    "device_type": "insigniafiretv",
+    "display_name": "Insignia Fire TV",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "TV IPv4 address",
+        "type": "string",
+        "placeholder": "192.168.1.60"
+      }
+    ],
+    "default_commands": [
+      {
+        "name": "DirectionUp",
+        "keyCode": "PLUGIN:insignia-fire-tv:DirectionUp"
+      },
+      {
+        "name": "DirectionDown",
+        "keyCode": "PLUGIN:insignia-fire-tv:DirectionDown"
+      },
+      {
+        "name": "DirectionLeft",
+        "keyCode": "PLUGIN:insignia-fire-tv:DirectionLeft"
+      },
+      {
+        "name": "DirectionRight",
+        "keyCode": "PLUGIN:insignia-fire-tv:DirectionRight"
+      },
+      {
+        "name": "Select",
+        "keyCode": "PLUGIN:insignia-fire-tv:Select"
+      },
+      {
+        "name": "Home",
+        "keyCode": "PLUGIN:insignia-fire-tv:Home"
+      },
+      {
+        "name": "Menu",
+        "keyCode": "PLUGIN:insignia-fire-tv:Menu"
+      },
+      {
+        "name": "Back",
+        "keyCode": "PLUGIN:insignia-fire-tv:Back"
+      },
+      {
+        "name": "Sleep",
+        "keyCode": "PLUGIN:insignia-fire-tv:Sleep"
+      },
+      {
+        "name": "PlayPause",
+        "keyCode": "PLUGIN:insignia-fire-tv:PlayPause"
+      },
+      {
+        "name": "SkipForward",
+        "keyCode": "PLUGIN:insignia-fire-tv:SkipForward"
+      },
+      {
+        "name": "SkipBack",
+        "keyCode": "PLUGIN:insignia-fire-tv:SkipBack"
+      },
+      {
+        "name": "Netflix",
+        "keyCode": "PLUGIN:insignia-fire-tv:Netflix"
+      },
+      {
+        "name": "YouTube",
+        "keyCode": "PLUGIN:insignia-fire-tv:YouTube"
+      }
+    ]
+  }
+}

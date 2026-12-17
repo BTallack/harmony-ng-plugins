@@ -30,6 +30,20 @@
       "file": "devices/denon-avr.json"
     },
     {
+      "id": "insignia-fire-tv",
+      "name": "Insignia Fire TV",
+      "manufacturer": "Insignia",
+      "model": "Fire TV Edition",
+      "category": "tv",
+      "description": "Local Wi-Fi control for Insignia TVs with the Fire TV remote service. PIN pairing, navigation, playback and app shortcuts. Learn infrared power separately.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/insignia-fire-tv.json",
+      "plugin": "insignia-fire-tv"
+    },
+    {
       "id": "kodi",
       "name": "Kodi",
       "manufacturer": "Kodi",
