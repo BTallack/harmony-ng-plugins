@@ -1,0 +1,78 @@
+{
+  "id": "android-adb",
+  "name": "Android ADB Remote",
+  "version": "1.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Control any Android-based device (Android TV, Google TV, Fire TV, Nvidia Shield, tablets) over ADB over TCP (port 5555) with RSA key pairing, key holds, text input, app launch, shell commands, and Wake-on-LAN.",
+  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-adb",
+  "entrypoint": "bin/android_adb",
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/android_adb"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "confirm",
+    "timeout_s": 45,
+    "title": "Pair Android ADB Device",
+    "button_label": "Pair via ADB",
+    "description": "The device will show an 'Allow USB debugging?' prompt on screen.",
+    "host_label": "Device IP Address / Host",
+    "instructions": "Enable Developer Options > ADB Debugging (or Network Debugging) on the device, press Pair via ADB, then select Allow on the device screen."
+  },
+  "device_definition": {
+    "device_type": "androidadb",
+    "display_name": "Android ADB Device",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Hostname / IP Address",
+        "type": "string",
+        "placeholder": "192.168.1.60"
+      },
+      {
+        "key": "port",
+        "label": "ADB TCP Port (default 5555)",
+        "type": "number",
+        "default": 5555
+      },
+      {
+        "key": "mac",
+        "label": "MAC Address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the device is on"
+      }
+    ],
+    "default_commands": [
+      { "name": "PowerToggle", "keyCode": "PLUGIN:android-adb:PowerToggle" },
+      { "name": "PowerOn", "keyCode": "PLUGIN:android-adb:PowerOn" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:android-adb:PowerOff" },
+      { "name": "WakeOnLan", "keyCode": "PLUGIN:android-adb:WakeOnLan" },
+      { "name": "Connect", "keyCode": "PLUGIN:android-adb:Connect" },
+      { "name": "Disconnect", "keyCode": "PLUGIN:android-adb:Disconnect" },
+      { "name": "Home", "keyCode": "PLUGIN:android-adb:Home" },
+      { "name": "Back", "keyCode": "PLUGIN:android-adb:Back" },
+      { "name": "Select", "keyCode": "PLUGIN:android-adb:Select" },
+      { "name": "DirectionUp", "keyCode": "PLUGIN:android-adb:Up" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:android-adb:Down" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:android-adb:Left" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:android-adb:Right" },
+      { "name": "Menu", "keyCode": "PLUGIN:android-adb:Menu" },
+      { "name": "Play", "keyCode": "PLUGIN:android-adb:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:android-adb:Pause" },
+      { "name": "PlayPause", "keyCode": "PLUGIN:android-adb:PlayPause" },
+      { "name": "Stop", "keyCode": "PLUGIN:android-adb:Stop" },
+      { "name": "Rewind", "keyCode": "PLUGIN:android-adb:Rewind" },
+      { "name": "FastForward", "keyCode": "PLUGIN:android-adb:FastForward" },
+      { "name": "Next", "keyCode": "PLUGIN:android-adb:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:android-adb:Previous" },
+      { "name": "VolumeUp", "keyCode": "PLUGIN:android-adb:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:android-adb:VolumeDown" },
+      { "name": "Mute", "keyCode": "PLUGIN:android-adb:Mute" },
+      { "name": "Reboot", "keyCode": "PLUGIN:android-adb:Reboot" }
+    ]
+  }
+}

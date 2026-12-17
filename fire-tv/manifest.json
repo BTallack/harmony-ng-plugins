@@ -1,0 +1,72 @@
+{
+  "id": "fire-tv",
+  "name": "Amazon Fire TV Remote",
+  "version": "1.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Control Amazon Fire TV OS devices over local network via WhisperPlay/Lightning HTTPS (port 8080) and DIAL wake (port 8009), with 4-digit PIN pairing and Wake-on-LAN.",
+  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/fire-tv",
+  "entrypoint": "bin/fire_tv",
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/fire_tv"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "pin_display",
+    "title": "Pair Fire TV",
+    "button_label": "Pair with Fire TV",
+    "description": "Pairing displays a 4-digit PIN on your Fire TV screen.",
+    "host_label": "Fire TV IP Address / Host",
+    "instructions": "Make sure your Fire TV is powered on and connected to the same local network.",
+    "prompt": "Enter the 4-digit PIN shown on your Fire TV screen:",
+    "pin_length": 4
+  },
+  "device_definition": {
+    "device_type": "firetv",
+    "display_name": "Amazon Fire TV",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Hostname / IP Address",
+        "type": "string",
+        "placeholder": "192.168.1.65"
+      },
+      {
+        "key": "mac",
+        "label": "MAC Address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the Fire TV is on"
+      }
+    ],
+    "default_commands": [
+      { "name": "PowerToggle", "keyCode": "PLUGIN:fire-tv:PowerToggle" },
+      { "name": "PowerOn", "keyCode": "PLUGIN:fire-tv:PowerOn" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:fire-tv:PowerOff" },
+      { "name": "WakeOnLan", "keyCode": "PLUGIN:fire-tv:WakeOnLan" },
+      { "name": "Connect", "keyCode": "PLUGIN:fire-tv:Connect" },
+      { "name": "Disconnect", "keyCode": "PLUGIN:fire-tv:Disconnect" },
+      { "name": "Home", "keyCode": "PLUGIN:fire-tv:Home" },
+      { "name": "Back", "keyCode": "PLUGIN:fire-tv:Back" },
+      { "name": "Select", "keyCode": "PLUGIN:fire-tv:Select" },
+      { "name": "DirectionUp", "keyCode": "PLUGIN:fire-tv:Up" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:fire-tv:Down" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:fire-tv:Left" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:fire-tv:Right" },
+      { "name": "Menu", "keyCode": "PLUGIN:fire-tv:Menu" },
+      { "name": "Play", "keyCode": "PLUGIN:fire-tv:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:fire-tv:Pause" },
+      { "name": "PlayPause", "keyCode": "PLUGIN:fire-tv:PlayPause" },
+      { "name": "Stop", "keyCode": "PLUGIN:fire-tv:Stop" },
+      { "name": "Rewind", "keyCode": "PLUGIN:fire-tv:Rewind" },
+      { "name": "FastForward", "keyCode": "PLUGIN:fire-tv:FastForward" },
+      { "name": "Next", "keyCode": "PLUGIN:fire-tv:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:fire-tv:Previous" },
+      { "name": "VolumeUp", "keyCode": "PLUGIN:fire-tv:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:fire-tv:VolumeDown" },
+      { "name": "Mute", "keyCode": "PLUGIN:fire-tv:Mute" }
+    ]
+  }
+}

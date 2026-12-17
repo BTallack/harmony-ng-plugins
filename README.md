@@ -18,6 +18,8 @@ This repository contains official reference plugins, curated device templates, p
 | **LG webOS TV** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
 | **Sony Bravia TV** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
 | **Wake-on-LAN** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
+| **Amazon Fire TV Remote** | `fire-tv` | Amazon Fire TV OS over WhisperPlay/Lightning HTTPS (8080) & DIAL wake (8009): 4-digit PIN pairing, apps, text, Wake-on-LAN. | `firetv` |
+| **Android ADB Remote** | `android-adb` | Control any Android-based device over ADB over TCP (port 5555) with RSA key pairing, key holds, apps, text, shell, and Wake-on-LAN. | `androidadb` |
 
 ---
 
@@ -28,6 +30,8 @@ Ready-made combined device configurations for Harmony-NG ([`devices/index.json`]
 | Template | ID | Description | Transports | Category |
 | :--- | :--- | :--- | :--- | :--- |
 | **Denon / Marantz AV receiver** | `denon-avr` | Network control of Denon and Marantz AV receivers over Telnet (port 23) or HTTP (port 8080). | TCP, HTTP, IR | `receiver` |
+| **Android TV / Google TV** | `android-tv` | Android TV and Google TV over LAN with `android-tv` (Remote v2) and optional `android-adb` fallback commands. | Plugin | `media` |
+| **Amazon Fire TV** | `fire-tv` | Amazon Fire TV OS over LAN with `fire-tv` (WhisperPlay/DIAL), optional `android-adb` fallback commands, and Wake-on-LAN. | Plugin | `media` |
 | **Kodi Media Center** | `kodi` | Kodi media centers over JSON-RPC (HTTP, port 8080 by default) or Bluetooth. | HTTP, BT | `media` |
 | **Onkyo / Pioneer / Integra AV receiver** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later), and Integra network receivers over eISCP (TCP port 60128). | TCP, IR | `receiver` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung Tizen TVs with the `samsung-tv` plugin over the network, with IR fallback for HDMI 1-4 inputs. | IR, Plugin | `tv` |

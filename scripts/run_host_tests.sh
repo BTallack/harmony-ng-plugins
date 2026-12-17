@@ -81,4 +81,28 @@ build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
 build_tv template my_plugin.c test_my_plugin.py
 
+echo "[*] fire-tv self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    "$ROOT/fire-tv/test_fire_tv.c" "$LIB" -o "$WORK/ftv_selfcheck"
+"$WORK/ftv_selfcheck"
+echo "[*] fire-tv fake Fire TV"
+E2E_FTV="$WORK/ftv_e2e"
+rm -rf "$E2E_FTV" && mkdir -p "$E2E_FTV"
+gcc -Wall -Werror -Wno-unused-function -DFTV_DIAL_PORT=18009 -DFTV_API_PORT=18080 -DFTV_DATA_DIR="\"$E2E_FTV/data\"" \
+    -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/fire-tv/fire_tv.c" "$LIB" -o "$E2E_FTV/fire_tv"
+timeout 60 python3 "$ROOT/fire-tv/test_fake_fire_tv.py" "$E2E_FTV/fire_tv" "$E2E_FTV" || {
+    echo "--- plugin log ---"; cat "$E2E_FTV/plugin.log"; exit 1; }
+
+echo "[*] android-adb self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    "$ROOT/android-adb/test_android_adb.c" "$LIB" -o "$WORK/adb_selfcheck"
+"$WORK/adb_selfcheck"
+echo "[*] android-adb fake ADB"
+E2E_ADB="$WORK/adb_e2e"
+rm -rf "$E2E_ADB" && mkdir -p "$E2E_ADB"
+gcc -Wall -Werror -Wno-unused-function -DADB_DEFAULT_PORT=15555 -DADB_DATA_DIR="\"$E2E_ADB/data\"" \
+    -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/android-adb/android_adb.c" "$LIB" -o "$E2E_ADB/android_adb"
+timeout 60 python3 "$ROOT/android-adb/test_fake_adb.py" "$E2E_ADB/android_adb" "$E2E_ADB" || {
+    echo "--- plugin log ---"; cat "$E2E_ADB/plugin.log"; exit 1; }
+
 echo "[+] Host tests passed"

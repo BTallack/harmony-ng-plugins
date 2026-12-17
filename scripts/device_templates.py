@@ -153,7 +153,9 @@ def main():
     root = sys.argv[1]
     write = '--write' in sys.argv[2:]
     repo = json.load(open(os.path.join(root, 'repository.json'), encoding='utf-8-sig'))
-    plugin_ids = {p['id'] for p in repo.get('plugins', [])}
+    plugin_ids = {p['id'] for p in repo.get('plugins', [])} | {
+        os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(root, '*', 'manifest.json'))
+    }
     entries, failed = [], False
     for path in sorted(glob.glob(os.path.join(root, 'devices', '*.json'))):
         if os.path.basename(path) == 'index.json':
