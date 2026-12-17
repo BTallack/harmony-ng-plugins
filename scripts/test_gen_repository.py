@@ -27,4 +27,25 @@ assert [n['version'] for n in e5['next']] == ['1.4.0', '2.0.0'] and e5['version'
 assert 'next' not in gr.place_release(dict(v3, version='1.2.1'), v3)
 assert 'next' not in gr.place_release(dict(v4, version='1.3.1'), v4)
 assert 'next' not in gr.place_release(dict(v4), None)
+
+# v4-time64 blocks: at the end of next, never carried twice, older ones kept only below a raised minimum
+t64 = {'version': '1.2.0', 'download_url': 't120', 'sha256': 'c' * 64, 'platform': gr.TIME64}
+p1 = gr.add_time64(dict(v3), None, t64)
+assert p1['next'] == [t64] and gr.release_of(p1) == gr.release_of(v3) and list(p1)[-1] == 'device_definition', p1
+assert gr.add_time64(gr.place_release(dict(v3), p1), p1, t64) == p1, 'regenerated unchanged'
+t64b = dict(t64, version='1.3.0', download_url='t130', min_harmony_version='4.0.0')
+p2 = gr.add_time64(gr.place_release(dict(v4), p1), p1, t64b)
+assert p2['next'] == [rel4, t64, t64b] and p2['version'] == '1.2.0', p2['next']
+p3 = gr.add_time64(gr.place_release(dict(v4, version='1.4.0', download_url='u140'), p2), p2,
+                   dict(t64b, version='1.4.0', download_url='t140'))
+assert [(n['version'], n.get('platform')) for n in p3['next']] == [('1.4.0', None), ('1.2.0', gr.TIME64),
+                                                                   ('1.4.0', gr.TIME64)], p3['next']
+# a Hub that does not read "platform" never takes a time64 block: none is newer than the top level
+# or than the v4 block of the same minimum
+for e in (p1, p2, p3):
+    for n in e['next']:
+        if n.get('platform'):
+            same_min = [b for b in e['next'] if 'platform' not in b and b.get('min_harmony_version') == n.get('min_harmony_version')]
+            ref = same_min[0] if same_min else e
+            assert gr.version_tuple(n['version']) <= gr.version_tuple(ref['version']), (n, ref)
 print('[+] gen_repository top level and next releases: all checks passed')

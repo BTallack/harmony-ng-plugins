@@ -41,7 +41,7 @@ Waking a PlayStation 5 from cold power-off over Bluetooth is strictly guarded by
 
 ## 3. CSR8811 Hardware Constraints & BCSP Radio Spoofing
 
-On Atheros AR9344 / CSR8811 UART hardware, the Bluetooth controller does **not** support on-the-fly BD_ADDR modification via raw HCI vendor commands (such as Broadcom `0xFC01` or standard HCI `0xFC00`). Over UART BCSP, runtime HCI commands to change MAC are either rejected or silently ignored.
+On Atheros AR9330 / CSR8811 UART hardware, the Bluetooth controller does **not** support on-the-fly BD_ADDR modification via raw HCI vendor commands (such as Broadcom `0xFC01` or standard HCI `0xFC00`). Over UART BCSP, runtime HCI commands to change MAC are either rejected or silently ignored.
 
 ### Proven Working Spoof Sequence:
 1. **BCSP Persistent Store (.psr) Patching**:

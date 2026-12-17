@@ -1,19 +1,35 @@
-# Android ADB Remote Plugin for Harmony-NG
+# Android ADB · experimental
 
-Native C daemon for controlling any Android-based device (Android TV, Google TV, Amazon Fire TV, Nvidia Shield, tablets) over **ADB over TCP** (port `5555`).
+Controls Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB on TCP
+(port 5555). The plugin has not been tested on real hardware yet.
 
-## Highlights
+## Set up
 
-- **Universal Android Compatibility**: Works on any device with **Developer Options > ADB Debugging / Network Debugging** enabled.
-- **Accept-on-TV RSA Pairing**: Generates a 2048-bit RSA keypair once using the Hub's shared `libbearssl.so.0` and stores it in `/data/harmony/plugin-data/android-adb/adbkey`.
-- **Full Remote & Shell Control**: Navigation/media keys (including `--longpress` holds), text input, app launching (`monkey` / `am start`), arbitrary `shell:<cmd>`, `Reboot`, and Wake-on-LAN fallback.
+1. On the device, turn on **Developer options > USB / ADB / network debugging**. It must listen on
+   a fixed TCP port. The "Wireless debugging" of Android 11 and later, with a pairing code, is
+   another protocol and does not work.
+2. Add the device with its address and choose **Pair via ADB**.
+3. Choose **Always allow** on the device's screen within 45 seconds.
 
-## Supported Commands
+The Hub makes its 2048-bit RSA key once, at the plugin's first start. This can take a while.
 
-- **Navigation**: `Home`, `Back`, `Select` (`Enter`, `OK`), `Up` (`DirectionUp`), `Down` (`DirectionDown`), `Left` (`DirectionLeft`), `Right` (`DirectionRight`), `Menu`, `0`–`9`
-- **Media**: `Play`, `Pause`, `PlayPause`, `Stop`, `Rewind`, `FastForward`, `Next`, `Previous`
-- **Volume & Power**: `VolumeUp`, `VolumeDown`, `Mute`, `PowerOn`, `PowerOff` (`Sleep`), `PowerToggle`, `WakeOnLan`, `Reboot`
-- **Text Input**: `text:<string>`
-- **App Launching**: `app:<package_name_or_uri>` / `launch:<package_name_or_uri>`
-- **Shell Commands**: `shell:<command>` (e.g. `shell:am force-stop com.netflix.ninja`)
-- **Connection**: `Connect`, `Disconnect`
+## Commands
+
+| Commands | Notes |
+| :--- | :--- |
+| `DirectionUp` `DirectionDown` `DirectionLeft` `DirectionRight` `VolumeUp` `VolumeDown` `Rewind` `FastForward` | A held button repeats. |
+| `Select` `Back` `Home` `Menu` `Mute` `Play` `Pause` `PlayPause` `Stop` `Next` `Previous` `0` to `9` | Once per press. |
+| `longpress:<key>` | A long press, for example `longpress:Home`. |
+| `PowerOn` | Wakes the device over ADB, else with Wake-on-LAN. |
+| `PowerOff` (`Sleep`) `PowerToggle` `Reboot` `WakeOnLan` | |
+| `app:<package or URI>` (`launch:`) | For example `app:com.netflix.ninja`. |
+| `text:<text>` | Types into the selected text field. Plain ASCII only, as Android's `input text`. |
+| `shell:<command>` | For example `shell:am force-stop com.netflix.ninja`. |
+
+## Behavior
+
+- A command is sent once. It reports a failure when the device refuses it or when it ends with an
+  error status.
+- A command that still runs after 10 seconds is stopped, as the plugin handles one command at a time.
+- The Allow question appears only when pairing, never on a button press.
+- Anyone with ADB access controls the device fully. Use it on a trusted network.

@@ -20,7 +20,7 @@
     }
   },
   "setup": {
-    "message": "Turn on the TV, enter its IP or hostname, and pair with the 6-character code shown on screen. For ADB fallback commands (ADB Wake, ADB Sleep, ADB Home, ADB Reboot), also install android-adb and enable Developer Options > ADB Debugging.",
+    "message": "Turn on the TV, enter its address, and pair with the 6-character code shown on screen. The ADB commands need the android-adb plugin, installed and paired, and ADB debugging turned on under Developer options.",
     "fields": [
       {
         "key": "host",

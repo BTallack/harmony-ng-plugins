@@ -6,12 +6,20 @@
     {
       "id": "android-tv",
       "name": "Android TV / Google TV Remote (v2)",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "author": "Harmony-NG Community",
       "description": "Control Android TV and Google TV devices over local network via Google TV Remote protocol v2 (TLS/PIN Pairing). PowerOn wakes a TV off the network with Wake-on-LAN.",
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.2/android-tv-plugin.tar.gz",
-      "sha256": "64f2b5126cbf440fc54c457139bafe1472755fc771dbd9f64bbb081e345427ae",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
+      "sha256": "ec3d2a8abe74c5db37600e0406ad5542958a588feaf33f7a3eea35bce80dd633",
+      "next": [
+        {
+          "version": "1.4.3",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
+          "sha256": "e38c848f267171d9acbc63632356cb8996d224e84cd6a0ac98b98c614c41dc0a",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "androidtv",
         "display_name": "Android TV / Google TV",
@@ -282,6 +290,196 @@
       }
     },
     {
+      "id": "apple-tv",
+      "name": "Apple TV (Companion Link)",
+      "version": "1.0.3",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Apple TV HD and 4K (tvOS 13+) over local network via Companion Link (4-digit PIN pairing, mDNS port discovery, remote holds, apps, power, Wake-on-LAN). Protocol based on pyatv documentation (pyatv.dev/documentation/, MIT).",
+      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.3/apple-tv-plugin.tar.gz",
+      "sha256": "1e5c5ec22bf4c383f6a3533beb4296aa2d1ede3814551c190f8bc290598d5d3d",
+      "next": [
+        {
+          "version": "1.0.3",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.3/apple-tv-plugin-v4-time64.tar.gz",
+          "sha256": "6415548df2a2d1e6cc3fa66aeb7e223161b7b4af485df8f734abc52a6d4260ec",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "appletv",
+        "display_name": "Apple TV",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "Hostname / IP Address",
+            "type": "string",
+            "placeholder": "192.168.1.50"
+          },
+          {
+            "key": "port",
+            "label": "Companion Port (0 = auto-discover via mDNS)",
+            "type": "number",
+            "default": 0
+          },
+          {
+            "key": "mac",
+            "label": "MAC Address (optional, for Wake-on-LAN)",
+            "type": "string",
+            "placeholder": "learned while Apple TV is on"
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:apple-tv:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:apple-tv:PowerOff"
+          },
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:apple-tv:PowerToggle"
+          },
+          {
+            "name": "Connect",
+            "keyCode": "PLUGIN:apple-tv:Connect"
+          },
+          {
+            "name": "Disconnect",
+            "keyCode": "PLUGIN:apple-tv:Disconnect"
+          },
+          {
+            "name": "Home",
+            "keyCode": "PLUGIN:apple-tv:Home"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:apple-tv:Menu"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:apple-tv:Menu"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:apple-tv:Select"
+          },
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:apple-tv:Up"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:apple-tv:Down"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:apple-tv:Left"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:apple-tv:Right"
+          },
+          {
+            "name": "PlayPause",
+            "keyCode": "PLUGIN:apple-tv:PlayPause"
+          },
+          {
+            "name": "Play",
+            "keyCode": "PLUGIN:apple-tv:Play"
+          },
+          {
+            "name": "Pause",
+            "keyCode": "PLUGIN:apple-tv:Pause"
+          },
+          {
+            "name": "Stop",
+            "keyCode": "PLUGIN:apple-tv:Stop"
+          },
+          {
+            "name": "Next",
+            "keyCode": "PLUGIN:apple-tv:Next"
+          },
+          {
+            "name": "Previous",
+            "keyCode": "PLUGIN:apple-tv:Previous"
+          },
+          {
+            "name": "FastForward",
+            "keyCode": "PLUGIN:apple-tv:FastForward"
+          },
+          {
+            "name": "Rewind",
+            "keyCode": "PLUGIN:apple-tv:Rewind"
+          },
+          {
+            "name": "VolumeUp",
+            "keyCode": "PLUGIN:apple-tv:VolumeUp"
+          },
+          {
+            "name": "VolumeDown",
+            "keyCode": "PLUGIN:apple-tv:VolumeDown"
+          },
+          {
+            "name": "ChannelUp",
+            "keyCode": "PLUGIN:apple-tv:ChannelUp"
+          },
+          {
+            "name": "ChannelDown",
+            "keyCode": "PLUGIN:apple-tv:ChannelDown"
+          },
+          {
+            "name": "Guide",
+            "keyCode": "PLUGIN:apple-tv:Guide"
+          },
+          {
+            "name": "Siri",
+            "keyCode": "PLUGIN:apple-tv:Siri"
+          },
+          {
+            "name": "Screensaver",
+            "keyCode": "PLUGIN:apple-tv:Screensaver"
+          },
+          {
+            "name": "YouTube",
+            "keyCode": "PLUGIN:apple-tv:app:youtube"
+          },
+          {
+            "name": "Netflix",
+            "keyCode": "PLUGIN:apple-tv:app:netflix"
+          },
+          {
+            "name": "Prime Video",
+            "keyCode": "PLUGIN:apple-tv:app:prime"
+          },
+          {
+            "name": "Disney+",
+            "keyCode": "PLUGIN:apple-tv:app:disney"
+          },
+          {
+            "name": "Plex",
+            "keyCode": "PLUGIN:apple-tv:app:plex"
+          },
+          {
+            "name": "Spotify",
+            "keyCode": "PLUGIN:apple-tv:app:spotify"
+          },
+          {
+            "name": "Apple TV",
+            "keyCode": "PLUGIN:apple-tv:app:appletv"
+          },
+          {
+            "name": "Apple Music",
+            "keyCode": "PLUGIN:apple-tv:app:music"
+          }
+        ]
+      }
+    },
+    {
       "id": "lg-webos",
       "name": "LG webOS TV",
       "version": "1.0.1",
@@ -290,6 +488,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/lg-webos",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin.tar.gz",
       "sha256": "d0f48fb904fd0ed21bb9d3dd5a122f8dc7b5c7387b9a849fb41495b8cc50a197",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin-v4-time64.tar.gz",
+          "sha256": "8404b5c0bdfac8c3f90d7cdc68751d9cebed0a59ef5a71d0e986811f81b7cba2",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "lgwebos",
         "display_name": "LG webOS TV",
@@ -536,6 +742,892 @@
       }
     },
     {
+      "id": "openwebif",
+      "name": "OpenWebif for Enigma2",
+      "version": "0.1.0",
+      "author": "Maximilian Schaar",
+      "description": "Local Enigma2 remote for trusted LANs. Optional HTTP Basic authentication.",
+      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/openwebif",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin.tar.gz",
+      "sha256": "7acd18169753cfd90001726c31c286031b5192b19b0515bbe4ff8887a51713ee",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-v4-time64.tar.gz",
+          "sha256": "54d72400a9f429922d1b1a25e15df3c3d6816d0518535596069131f11e655ff4",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "enigma2",
+        "display_name": "Enigma2 (OpenWebif)",
+        "config_fields": [
+          {
+            "key": "ip_address",
+            "label": "Receiver IPv4",
+            "type": "string",
+            "placeholder": "192.0.2.10"
+          },
+          {
+            "key": "port",
+            "label": "HTTP port",
+            "type": "number",
+            "default": 80
+          },
+          {
+            "key": "username",
+            "label": "Username (optional)",
+            "type": "string"
+          },
+          {
+            "key": "password",
+            "label": "Password (HTTP Basic, unencrypted)",
+            "type": "password"
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:openwebif:DirectionUp"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:openwebif:DirectionDown"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:openwebif:DirectionLeft"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:openwebif:DirectionRight"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:openwebif:Select"
+          },
+          {
+            "name": "Exit",
+            "keyCode": "PLUGIN:openwebif:Exit"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:openwebif:Menu"
+          },
+          {
+            "name": "Info",
+            "keyCode": "PLUGIN:openwebif:Info"
+          },
+          {
+            "name": "Guide",
+            "keyCode": "PLUGIN:openwebif:Guide"
+          },
+          {
+            "name": "Favorites",
+            "keyCode": "PLUGIN:openwebif:Favorites"
+          },
+          {
+            "name": "ChannelUp",
+            "keyCode": "PLUGIN:openwebif:ChannelUp"
+          },
+          {
+            "name": "ChannelDown",
+            "keyCode": "PLUGIN:openwebif:ChannelDown"
+          },
+          {
+            "name": "VolumeUp",
+            "keyCode": "PLUGIN:openwebif:VolumeUp"
+          },
+          {
+            "name": "VolumeDown",
+            "keyCode": "PLUGIN:openwebif:VolumeDown"
+          },
+          {
+            "name": "Mute",
+            "keyCode": "PLUGIN:openwebif:Mute"
+          },
+          {
+            "name": "Red",
+            "keyCode": "PLUGIN:openwebif:Red"
+          },
+          {
+            "name": "Green",
+            "keyCode": "PLUGIN:openwebif:Green"
+          },
+          {
+            "name": "Yellow",
+            "keyCode": "PLUGIN:openwebif:Yellow"
+          },
+          {
+            "name": "Blue",
+            "keyCode": "PLUGIN:openwebif:Blue"
+          },
+          {
+            "name": "Play",
+            "keyCode": "PLUGIN:openwebif:Play"
+          },
+          {
+            "name": "Pause",
+            "keyCode": "PLUGIN:openwebif:Pause"
+          },
+          {
+            "name": "PlayPause",
+            "keyCode": "PLUGIN:openwebif:PlayPause"
+          },
+          {
+            "name": "Stop",
+            "keyCode": "PLUGIN:openwebif:Stop"
+          },
+          {
+            "name": "Record",
+            "keyCode": "PLUGIN:openwebif:Record"
+          },
+          {
+            "name": "Rewind",
+            "keyCode": "PLUGIN:openwebif:Rewind"
+          },
+          {
+            "name": "FastForward",
+            "keyCode": "PLUGIN:openwebif:FastForward"
+          },
+          {
+            "name": "Previous",
+            "keyCode": "PLUGIN:openwebif:Previous"
+          },
+          {
+            "name": "Next",
+            "keyCode": "PLUGIN:openwebif:Next"
+          },
+          {
+            "name": "TV",
+            "keyCode": "PLUGIN:openwebif:TV"
+          },
+          {
+            "name": "Radio",
+            "keyCode": "PLUGIN:openwebif:Radio"
+          },
+          {
+            "name": "Audio",
+            "keyCode": "PLUGIN:openwebif:Audio"
+          },
+          {
+            "name": "Subtitle",
+            "keyCode": "PLUGIN:openwebif:Subtitle"
+          },
+          {
+            "name": "Teletext",
+            "keyCode": "PLUGIN:openwebif:Teletext"
+          },
+          {
+            "name": "Video",
+            "keyCode": "PLUGIN:openwebif:Video"
+          },
+          {
+            "name": "Help",
+            "keyCode": "PLUGIN:openwebif:Help"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:openwebif:Back"
+          },
+          {
+            "name": "Number0",
+            "keyCode": "PLUGIN:openwebif:Number0"
+          },
+          {
+            "name": "Number1",
+            "keyCode": "PLUGIN:openwebif:Number1"
+          },
+          {
+            "name": "Number2",
+            "keyCode": "PLUGIN:openwebif:Number2"
+          },
+          {
+            "name": "Number3",
+            "keyCode": "PLUGIN:openwebif:Number3"
+          },
+          {
+            "name": "Number4",
+            "keyCode": "PLUGIN:openwebif:Number4"
+          },
+          {
+            "name": "Number5",
+            "keyCode": "PLUGIN:openwebif:Number5"
+          },
+          {
+            "name": "Number6",
+            "keyCode": "PLUGIN:openwebif:Number6"
+          },
+          {
+            "name": "Number7",
+            "keyCode": "PLUGIN:openwebif:Number7"
+          },
+          {
+            "name": "Number8",
+            "keyCode": "PLUGIN:openwebif:Number8"
+          },
+          {
+            "name": "Number9",
+            "keyCode": "PLUGIN:openwebif:Number9"
+          },
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:openwebif:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:openwebif:PowerOff"
+          },
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:openwebif:PowerToggle"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ps5-ava",
+      "name": "PlayStation 5 (AVA1 / ps5upload)",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",
+      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
+      "sha256": "762ce83aef2c96a870534b85fa86a531bf7c96ef37981213af806429c7a5af35",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-v4-time64.tar.gz",
+          "sha256": "9a7d65d1b3629d7e0653b25482a0a2eb281d8ba424f51d74f164e45348ce57b8",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "ps5",
+        "display_name": "PlayStation 5 (AVA1)",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "PS5 IP Address / Hostname",
+            "type": "string",
+            "placeholder": "192.168.1.80"
+          },
+          {
+            "key": "port",
+            "label": "AVA1 TCP Port",
+            "type": "number",
+            "default": 9120
+          },
+          {
+            "key": "idle_timeout_s",
+            "label": "Idle Session Timeout (seconds, 0 = stay connected)",
+            "type": "number",
+            "default": 300
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:ps5-ava:PowerOff"
+          },
+          {
+            "name": "Standby",
+            "keyCode": "PLUGIN:ps5-ava:Standby"
+          },
+          {
+            "name": "Reboot",
+            "keyCode": "PLUGIN:ps5-ava:Reboot"
+          },
+          {
+            "name": "Connect",
+            "keyCode": "PLUGIN:ps5-ava:Connect"
+          },
+          {
+            "name": "Disconnect",
+            "keyCode": "PLUGIN:ps5-ava:Disconnect"
+          },
+          {
+            "name": "KillCurrent",
+            "keyCode": "PLUGIN:ps5-ava:KillCurrent"
+          },
+          {
+            "name": "SuspendCurrent",
+            "keyCode": "PLUGIN:ps5-ava:SuspendCurrent"
+          },
+          {
+            "name": "ResumeCurrent",
+            "keyCode": "PLUGIN:ps5-ava:ResumeCurrent"
+          },
+          {
+            "name": "Browser",
+            "keyCode": "PLUGIN:ps5-ava:Browser"
+          },
+          {
+            "name": "Status",
+            "keyCode": "PLUGIN:ps5-ava:Status"
+          }
+        ],
+        "optional_commands": [
+          {
+            "name": "Grand Theft Auto VI",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA38500"
+          },
+          {
+            "name": "NBA 2K27",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA35889"
+          },
+          {
+            "name": "Fortnite",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01922"
+          },
+          {
+            "name": "EA Sports FC 27",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA34015"
+          },
+          {
+            "name": "Call of Duty",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA07950"
+          },
+          {
+            "name": "Grand Theft Auto V",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01720"
+          },
+          {
+            "name": "Tom Clancy's Rainbow Six Siege",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01396"
+          },
+          {
+            "name": "Minecraft",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA17221"
+          },
+          {
+            "name": "Marvel Rivals",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA21669"
+          },
+          {
+            "name": "Cyberpunk 2077",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA03974"
+          },
+          {
+            "name": "Marvel's Spider-Man 2",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA03016"
+          },
+          {
+            "name": "Marvel's Spider-Man Remastered",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01467"
+          },
+          {
+            "name": "Marvel's Spider-Man: Miles Morales",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01411"
+          },
+          {
+            "name": "God of War Ragnarok",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA08329"
+          },
+          {
+            "name": "Elden Ring",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA04609"
+          },
+          {
+            "name": "Astro Bot",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA21564"
+          },
+          {
+            "name": "Baldur's Gate 3",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA14002"
+          },
+          {
+            "name": "Ghost of Tsushima Director's Cut",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA02225"
+          },
+          {
+            "name": "Ghost of Yotei",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA26344"
+          },
+          {
+            "name": "Helldivers 2",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01413"
+          },
+          {
+            "name": "Resident Evil 4",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA07412"
+          },
+          {
+            "name": "Resident Evil Requiem",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA31246"
+          },
+          {
+            "name": "Resident Evil Village",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01556"
+          },
+          {
+            "name": "007 First Light",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA11386"
+          },
+          {
+            "name": "Marvel's Wolverine",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA03671"
+          },
+          {
+            "name": "Clair Obscur: Expedition 33",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA17599"
+          },
+          {
+            "name": "Monster Hunter Wilds",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA07862"
+          },
+          {
+            "name": "Kingdom Come: Deliverance II",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA21704"
+          },
+          {
+            "name": "Death Stranding 2: On the Beach",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA02015"
+          },
+          {
+            "name": "Death Stranding Director's Cut",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01969"
+          },
+          {
+            "name": "Horizon Forbidden West",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01521"
+          },
+          {
+            "name": "Horizon Zero Dawn Remastered",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA13428"
+          },
+          {
+            "name": "Gran Turismo 7",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01317"
+          },
+          {
+            "name": "Final Fantasy VII Rebirth",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA08666"
+          },
+          {
+            "name": "Final Fantasy VII Remake Intergrade",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01903"
+          },
+          {
+            "name": "Final Fantasy XVI",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA10664"
+          },
+          {
+            "name": "Metaphor: ReFantazio",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA20799"
+          },
+          {
+            "name": "Persona 5 Royal",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA05109"
+          },
+          {
+            "name": "Hades II",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA36082"
+          },
+          {
+            "name": "Alan Wake II",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA02572"
+          },
+          {
+            "name": "Stellar Blade",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA13196"
+          },
+          {
+            "name": "Black Myth: Wukong",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA23226"
+          },
+          {
+            "name": "Ratchet & Clank: Rift Apart",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01473"
+          },
+          {
+            "name": "Returnal",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01284"
+          },
+          {
+            "name": "The Witcher 3: Wild Hunt - Complete Edition",
+            "keyCode": "PLUGIN:ps5-ava:launch:PPSA04021"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ps5-remote",
+      "name": "PlayStation 5 Remote Play",
+      "version": "1.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
+      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin.tar.gz",
+      "sha256": "ce76116d19af7a885191b081dfab808a64492721d0f94cab14dae9cb41b645ec",
+      "next": [
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin-v4-time64.tar.gz",
+          "sha256": "ee570680f66134532bfb165d9387e70a7b2fd1ba892ee96af08a41ac27f3d9f7",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "ps5",
+        "display_name": "PlayStation 5 (Remote Play)",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "PS5 IP Address / Hostname",
+            "type": "string",
+            "placeholder": "192.168.1.80"
+          },
+          {
+            "key": "account_id",
+            "label": "PSN Account ID (base64, 0x-hex, or decimal)",
+            "type": "string",
+            "placeholder": "base64 (12 chars) or 0x..."
+          },
+          {
+            "key": "link_pin",
+            "label": "Link Device PIN (optional one-time 8-digit PIN to auto-pair)",
+            "type": "password",
+            "placeholder": "8-digit PIN from PS5 Link Device"
+          },
+          {
+            "key": "login_pin",
+            "label": "PS5 Console Login Passcode (optional, 4 digits)",
+            "type": "password",
+            "placeholder": "4-digit user login PIN"
+          },
+          {
+            "key": "regist_key",
+            "label": "Registration Key (auto-filled by pairing, or manual)",
+            "type": "string",
+            "placeholder": "auto-filled or manual"
+          },
+          {
+            "key": "morning",
+            "label": "RP-Key / morning (32 hex, auto-filled by pairing, or manual)",
+            "type": "password",
+            "placeholder": "32 lowercase hex chars"
+          },
+          {
+            "key": "idle_timeout_s",
+            "label": "Idle Session Timeout (seconds, 0 = stay connected)",
+            "type": "number",
+            "default": 300
+          },
+          {
+            "key": "probe_port",
+            "label": "Liberation Port Check (TCP port, 0 = always run sequence)",
+            "type": "number",
+            "default": 9021
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:ps5-remote:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:ps5-remote:PowerOff"
+          },
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:ps5-remote:PowerToggle"
+          },
+          {
+            "name": "Connect",
+            "keyCode": "PLUGIN:ps5-remote:Connect"
+          },
+          {
+            "name": "Disconnect",
+            "keyCode": "PLUGIN:ps5-remote:Disconnect"
+          },
+          {
+            "name": "Home",
+            "keyCode": "PLUGIN:ps5-remote:GoHome"
+          },
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:ps5-remote:Up"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:ps5-remote:Down"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:ps5-remote:Left"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:ps5-remote:Right"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:ps5-remote:Cross"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:ps5-remote:Circle"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:ps5-remote:Options"
+          },
+          {
+            "name": "Cross",
+            "keyCode": "PLUGIN:ps5-remote:Cross"
+          },
+          {
+            "name": "Circle",
+            "keyCode": "PLUGIN:ps5-remote:Circle"
+          },
+          {
+            "name": "Square",
+            "keyCode": "PLUGIN:ps5-remote:Square"
+          },
+          {
+            "name": "Triangle",
+            "keyCode": "PLUGIN:ps5-remote:Triangle"
+          },
+          {
+            "name": "L1",
+            "keyCode": "PLUGIN:ps5-remote:L1"
+          },
+          {
+            "name": "R1",
+            "keyCode": "PLUGIN:ps5-remote:R1"
+          },
+          {
+            "name": "L2",
+            "keyCode": "PLUGIN:ps5-remote:L2"
+          },
+          {
+            "name": "R2",
+            "keyCode": "PLUGIN:ps5-remote:R2"
+          },
+          {
+            "name": "L3",
+            "keyCode": "PLUGIN:ps5-remote:L3"
+          },
+          {
+            "name": "R3",
+            "keyCode": "PLUGIN:ps5-remote:R3"
+          },
+          {
+            "name": "Options",
+            "keyCode": "PLUGIN:ps5-remote:Options"
+          },
+          {
+            "name": "Share",
+            "keyCode": "PLUGIN:ps5-remote:Share"
+          },
+          {
+            "name": "Touchpad",
+            "keyCode": "PLUGIN:ps5-remote:Touchpad"
+          },
+          {
+            "name": "PS",
+            "keyCode": "PLUGIN:ps5-remote:PS"
+          }
+        ],
+        "optional_commands": [
+          {
+            "name": "PortCheck",
+            "keyCode": "PLUGIN:ps5-remote:PortCheck"
+          },
+          {
+            "name": "Liberate",
+            "transport": "macro",
+            "commandClass": "fire_once",
+            "macroSteps": [
+              {
+                "type": "command",
+                "command": "PortCheck",
+                "stopOnError": true
+              },
+              {
+                "type": "command",
+                "command": "Home"
+              },
+              {
+                "type": "delay",
+                "delay": 1000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 7000
+              },
+              {
+                "type": "command",
+                "command": "Circle"
+              },
+              {
+                "type": "delay",
+                "delay": 2000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionLeft"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              }
+            ]
+          },
+          {
+            "name": "LiberateMedia2",
+            "transport": "macro",
+            "commandClass": "fire_once",
+            "macroSteps": [
+              {
+                "type": "command",
+                "command": "PortCheck",
+                "stopOnError": true
+              },
+              {
+                "type": "command",
+                "command": "Home"
+              },
+              {
+                "type": "delay",
+                "delay": 1000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 7000
+              },
+              {
+                "type": "command",
+                "command": "Circle"
+              },
+              {
+                "type": "delay",
+                "delay": 2000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionLeft"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "ps5-wake",
       "name": "PlayStation 5 BT Wake",
       "version": "1.2.0",
@@ -550,6 +1642,13 @@
           "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
           "sha256": "27c9b306337e6b17662b416534e75bb69f145b02a3eec14f16f2302ee517ce88",
           "min_harmony_version": "4.0.0"
+        },
+        {
+          "version": "1.3.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
+          "sha256": "21fcb29362633c064d1d689f118c11d372491553fa83faee19d63401e2ea0ce7",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
         }
       ],
       "device_definition": {
@@ -590,6 +1689,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/roku-ecp",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
       "sha256": "fd3f0a53de24fcdb25b7154081d477339441c016c69713d33c3413c7ab95667e",
+      "next": [
+        {
+          "version": "1.2.2",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-v4-time64.tar.gz",
+          "sha256": "e6effd252788463c88fcedb9db50954537ec11f03245c7c37c896b97037d0332",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "roku",
         "display_name": "Roku Player / TV",
@@ -684,6 +1791,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-tv",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
       "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
+      "next": [
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "sha256": "9aa79a4d0ac2ed94725d80f72c0dafb311ce12e6d1ddb23745aa1d44f8af969e",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "samsungtv",
         "display_name": "Samsung Smart TV",
@@ -944,6 +2059,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/sony-bravia",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
       "sha256": "56bc952a3922806c5bd5a9f9bffc419ab50c04fd55dcebdc590039884661d38c",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
+          "sha256": "1c85237ab310f2e598356f042bbebc0a1fe7978be9db917a28b2b0b60d38ec04",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "sonybravia",
         "display_name": "Sony Bravia TV",
@@ -1186,6 +2309,13 @@
           "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
           "sha256": "4d9ab87f068f31d7d6ad794e4a16098b11ff6f7b4ef8c56c709f672d9f3a7b3f",
           "min_harmony_version": "4.0.0"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
+          "sha256": "b65eaa671a82b3d03339c8c9981283dc229fe49130ec8c98a8d34ca973e1bdac",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
         }
       ],
       "device_definition": {
@@ -1232,6 +2362,14 @@
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/wol",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
       "sha256": "d6f9cff38c531a6749fa7df40d4b55a30fb122d92c15e4a15422f030c4b95e49",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
+          "sha256": "2c40a4f72074ba76dc9becf79ef6f6dd5beba88accc618af693467ad415e9a34",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "wol",
         "display_name": "Wake-on-LAN Device",

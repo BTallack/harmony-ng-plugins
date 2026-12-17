@@ -8,7 +8,10 @@
 #include "bearssl.h"
 
 #define ADB_VERSION 0x01000000U
-#define ADB_MAXDATA 262144U
+/* The classic limit: the device then sends no larger packet */
+#define ADB_MAXDATA 4096U
+/* A longer length is not ADB */
+#define ADB_SANE_LEN (1024U * 1024U)
 
 #define A_SYNC 0x434e5953U
 #define A_CNXN 0x4e584e43U
@@ -85,6 +88,7 @@ PLG_FN int adb_send_msg(int fd, uint32_t cmd, uint32_t arg0, uint32_t arg1,
     return 0;
 }
 
+/* One packet. A payload over max_len is cut to it (the rest is read and dropped). */
 PLG_FN int adb_recv_msg(int fd, adb_hdr_t *h, unsigned char *data, size_t max_len) {
     unsigned char hdr[24];
     if (adb_recv_all(fd, hdr, 24) != 0) return -1;
@@ -95,19 +99,16 @@ PLG_FN int adb_recv_msg(int fd, adb_hdr_t *h, unsigned char *data, size_t max_le
     h->data_crc32 = adb_get_le32(hdr + 16);
     h->magic = adb_get_le32(hdr + 20);
     if (h->magic != (h->command ^ 0xFFFFFFFFU)) return -1;
-    if (h->data_length > 0) {
-        if (h->data_length > max_len) {
-            /* Drain oversized payload in chunks */
-            unsigned char tmp[512];
-            size_t rem = h->data_length;
-            while (rem > 0) {
-                size_t chunk = rem < sizeof(tmp) ? rem : sizeof(tmp);
-                if (adb_recv_all(fd, tmp, chunk) != 0) return -1;
-                rem -= chunk;
-            }
-            return -1;
-        }
-        if (adb_recv_all(fd, data, h->data_length) != 0) return -1;
+    if (h->data_length > ADB_SANE_LEN) return -1;
+    size_t keep = h->data_length < max_len ? h->data_length : max_len;
+    size_t rem = h->data_length - keep;
+    if (keep && adb_recv_all(fd, data, keep) != 0) return -1;
+    h->data_length = (uint32_t)keep;
+    while (rem > 0) {
+        unsigned char tmp[512];
+        size_t chunk = rem < sizeof(tmp) ? rem : sizeof(tmp);
+        if (adb_recv_all(fd, tmp, chunk) != 0) return -1;
+        rem -= chunk;
     }
     return 0;
 }
@@ -259,7 +260,11 @@ PLG_FN int adb_init_key(const char *path, adb_key_t *k) {
     if (pk.nlen != ADB_RSA_BYTES) return -1;
     memcpy(k->n_be, pk.n, ADB_RSA_BYTES);
     adb_build_pubkey(k);
-    adb_save_key(path, k);
+    if (adb_save_key(path, k) != 0) {
+        /* a key that is gone after a restart would need a new pairing each time */
+        printf("[-] ADB RSA key not saved in %s\n", path);
+        return -1;
+    }
     printf("[+] ADB RSA key ready\n");
     return 0;
 }

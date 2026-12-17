@@ -3,8 +3,8 @@
 #  - device templates: checked against the Hub's limits, devices/index.json up to date
 #  - gen_repository.py: the release every Hub runs at the top level, newer ones in "next"
 #  - android-tv key names, app links and generated client certificate (test_android_tv.c)
-#  - android-tv against a fake TV over TLS (test_fake_tv.py: holds, stale repeats, errors,
-#    dead sessions)
+#  - android-tv against a fake TV over TLS (test_fake_tv.py: holds, releases owed to the TV,
+#    stale repeats, errors, a TV that does not ping, lost sessions)
 # Needs gcc, python3, openssl, and BearSSL sources in BEARSSL_DIR. Host BearSSL is built once
 # into $WORK/bearssl_host.
 set -euo pipefail
@@ -20,6 +20,9 @@ python3 "$ROOT/scripts/test_gen_repository.py"
 WORK="${WORK:-$ROOT/build/host_tests}"
 LIB="$WORK/bearssl_host/libbearssl.a"
 mkdir -p "$WORK"
+echo "[*] OpenWebif against a simulated receiver"
+gcc -Wall -Werror -I"$ROOT/common" "$ROOT/openwebif/openwebif.c" -o "$WORK/openwebif"
+timeout 30 python3 "$ROOT/openwebif/test.py" "$WORK/openwebif"
 
 if [ ! -f "$LIB" ]; then
     echo "[*] Building BearSSL for the host..."
@@ -37,7 +40,7 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$R
 echo "[*] android-tv fake TV"
 E2E="$WORK/atv_e2e"
 rm -rf "$E2E" && mkdir -p "$E2E"
-gcc -Wall -Werror -DATV_RX_STALE_MS=2500 -DATV_ACTIVE_MS=6000 -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+gcc -Wall -Werror -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-tv/android_tv.c" "$LIB" -o "$E2E/android_tv"
 timeout 180 python3 "$ROOT/android-tv/test_fake_tv.py" "$E2E/android_tv" "$E2E" || {
     echo "--- plugin log ---"; cat "$E2E/plugin.log"; exit 1; }
@@ -76,33 +79,44 @@ build_tv() {
     timeout 120 python3 "$ROOT/$d/$t" "$WORK/$d" "$WORK/${d}_e2e" || {
         echo "--- plugin log ---"; cat "$WORK/${d}_e2e/plugin.log"; exit 1; }
 }
+echo "[*] apple-tv self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/apple-tv/test_apple_tv.c" "$LIB" -o "$WORK/apple_tv_selfcheck"
+"$WORK/apple_tv_selfcheck"
+
+build_tv apple-tv apple_tv.c test_fake_apple_tv.py
 build_tv sony-bravia sony_bravia.c test_fake_bravia.py -DBRAVIA_PORT=18080
-build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
-build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
-build_tv template my_plugin.c test_my_plugin.py
-
-echo "[*] fire-tv self-check"
-gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
-    "$ROOT/fire-tv/test_fire_tv.c" "$LIB" -o "$WORK/ftv_selfcheck"
-"$WORK/ftv_selfcheck"
-echo "[*] fire-tv fake Fire TV"
-E2E_FTV="$WORK/ftv_e2e"
-rm -rf "$E2E_FTV" && mkdir -p "$E2E_FTV"
-gcc -Wall -Werror -Wno-unused-function -DFTV_DIAL_PORT=18009 -DFTV_API_PORT=18080 -DFTV_DATA_DIR="\"$E2E_FTV/data\"" \
-    -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/fire-tv/fire_tv.c" "$LIB" -o "$E2E_FTV/fire_tv"
-timeout 60 python3 "$ROOT/fire-tv/test_fake_fire_tv.py" "$E2E_FTV/fire_tv" "$E2E_FTV" || {
-    echo "--- plugin log ---"; cat "$E2E_FTV/plugin.log"; exit 1; }
-
+build_tv fire-tv fire_tv.c test_fake_fire_tv.py -DTV_PORT=18080 -DDIAL_PORT=18009 -DWAKE_WAIT_MS=1500
 echo "[*] android-adb self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-adb/test_android_adb.c" "$LIB" -o "$WORK/adb_selfcheck"
-"$WORK/adb_selfcheck"
-echo "[*] android-adb fake ADB"
-E2E_ADB="$WORK/adb_e2e"
-rm -rf "$E2E_ADB" && mkdir -p "$E2E_ADB"
-gcc -Wall -Werror -Wno-unused-function -DADB_DEFAULT_PORT=15555 -DADB_DATA_DIR="\"$E2E_ADB/data\"" \
-    -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/android-adb/android_adb.c" "$LIB" -o "$E2E_ADB/android_adb"
-timeout 60 python3 "$ROOT/android-adb/test_fake_adb.py" "$E2E_ADB/android_adb" "$E2E_ADB" || {
-    echo "--- plugin log ---"; cat "$E2E_ADB/plugin.log"; exit 1; }
+"$WORK/adb_selfcheck" "$WORK/adb_selfcheck_data"
+build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000
+build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
+build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
+echo "[*] ps5-remote self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    "$ROOT/ps5-remote/test_ps5_remote.c" "$LIB" -o "$WORK/ps5_remote_selfcheck"
+"$WORK/ps5_remote_selfcheck"
+echo "[*] ps5-remote fake PS5"
+E2E_PS5="$WORK/ps5_remote_e2e"
+rm -rf "$E2E_PS5" && mkdir -p "$E2E_PS5"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    -DPS5_DISCOVERY_PORT=29302 -DPS5_SESSION_PORT=29295 -DPS5_STREAM_PORT=29296 \
+    -DPS5_REGIST_SETTLE_MS=10 -DPS5_WAKE_POLL_MS=80 -DPS5_WAKE_TIMEOUT_MS=3000 -DPS5_INTER_REPEAT_MS=40 \
+    "$ROOT/ps5-remote/ps5_remote.c" "$LIB" -o "$E2E_PS5/ps5_remote"
+timeout 60 python3 "$ROOT/ps5-remote/test_fake_ps5.py" "$E2E_PS5/ps5_remote" "$E2E_PS5" || {
+    echo "--- plugin log ---"; cat "$E2E_PS5/plugin.log"; exit 1; }
+echo "[*] ps5-ava self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" -I"$ROOT/ps5-ava" \
+    "$ROOT/ps5-ava/test_ps5_ava.c" "$ROOT/ps5-ava/third_party/monocypher/monocypher.c" -o "$WORK/ps5_ava_selfcheck"
+"$WORK/ps5_ava_selfcheck"
+echo "[*] ps5-ava fake PS5"
+E2E_PS5_AVA="$WORK/ps5_ava_e2e"
+rm -rf "$E2E_PS5_AVA" && mkdir -p "$E2E_PS5_AVA"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" -I"$ROOT/ps5-ava" \
+    "$ROOT/ps5-ava/ps5_ava.c" "$ROOT/ps5-ava/third_party/monocypher/monocypher.c" -o "$E2E_PS5_AVA/ps5_ava"
+timeout 60 python3 "$ROOT/ps5-ava/test_fake_ps5_ava.py" "$E2E_PS5_AVA/ps5_ava" "$E2E_PS5_AVA" || {
+    echo "--- plugin log ---"; cat "$E2E_PS5_AVA/plugin.log"; exit 1; }
+build_tv template my_plugin.c test_my_plugin.py
 
 echo "[+] Host tests passed"

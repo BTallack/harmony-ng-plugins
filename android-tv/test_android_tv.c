@@ -87,6 +87,96 @@ int main(int argc, char **argv) {
         assert(write_blob(path, s_cert, s_cert_len, 0644) == 0);
     }
 
+    /* The control session is watched by TCP: keepalive and a user timeout on its socket */
+    int tfd = socket(AF_INET, SOCK_STREAM, 0);
+    assert(tfd >= 0);
+    assert(set_liveness_opts(tfd) == 0);
+    int opt = 0;
+    unsigned int uv = 0;
+    socklen_t vl = sizeof(opt);
+    assert(getsockopt(tfd, SOL_SOCKET, SO_KEEPALIVE, &opt, &vl) == 0 && opt == 1);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_KEEPIDLE, &opt, &vl) == 0 && opt == ATV_KEEPIDLE_S);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_KEEPINTVL, &opt, &vl) == 0 && opt == ATV_KEEPINTVL_S);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_KEEPCNT, &opt, &vl) == 0 && opt == ATV_KEEPCNT);
+    vl = sizeof(uv);
+    assert(getsockopt(tfd, IPPROTO_TCP, TCP_USER_TIMEOUT, &uv, &vl) == 0 && uv == ATV_USER_TIMEOUT_MS);
+    close(tfd);
+
+    /* A key-up the TV's TCP did not acknowledge is owed again when the session fails: a
+     * loopback pair whose reader stops, so the writer's bytes stay unacknowledged */
+    {
+        int ls = socket(AF_INET, SOCK_STREAM, 0);
+        struct sockaddr_in a;
+        memset(&a, 0, sizeof(a));
+        a.sin_family = AF_INET;
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t al = sizeof(a);
+        int small = 4096;
+        assert(ls >= 0 && setsockopt(ls, SOL_SOCKET, SO_RCVBUF, &small, sizeof(small)) == 0);
+        assert(bind(ls, (struct sockaddr *)&a, sizeof(a)) == 0 && listen(ls, 1) == 0);
+        assert(getsockname(ls, (struct sockaddr *)&a, &al) == 0);
+        int c = socket(AF_INET, SOCK_STREAM, 0);
+        assert(c >= 0 && connect(c, (struct sockaddr *)&a, sizeof(a)) == 0);
+        int peer = accept(ls, NULL, NULL);
+        assert(peer >= 0);
+        fcntl(c, F_SETFL, fcntl(c, F_GETFL, 0) | O_NONBLOCK);
+        unsigned char junk[4096];
+        memset(junk, 'k', sizeof(junk));
+        uint64_t total = 0;
+        for (;;) {
+            ssize_t w = send(c, junk, sizeof(junk), MSG_NOSIGNAL);
+            if (w <= 0) break;
+            total += (uint64_t)w;
+        }
+        int unacked = 0;
+        assert(ioctl(c, TIOCOUTQ, &unacked) == 0 && unacked > 0);
+        s_ctl.fd = c;
+        s_ctl_tx = total;
+
+        /* the key-up was the last write: not acknowledged, owed again */
+        memset(&s_down, 0, sizeof(s_down));
+        s_up_sent.keycode = KEYCODE_DPAD_RIGHT;
+        snprintf(s_up_sent.host, sizeof(s_up_sent.host), "tv");
+        s_up_sent.tx_end = total;
+        ctl_check_up_lost();
+        assert(s_down.keycode == KEYCODE_DPAD_RIGHT && strcmp(s_down.host, "tv") == 0 && s_down.owed_ms != 0);
+        assert(s_up_sent.keycode == 0);
+
+        /* the key-up was the first write, all the unacknowledged bytes came after it */
+        memset(&s_down, 0, sizeof(s_down));
+        s_up_sent.keycode = KEYCODE_DPAD_RIGHT;
+        s_up_sent.tx_end = 0;
+        ctl_check_up_lost();
+        assert(s_down.keycode == 0);
+
+        /* another key is down now: it stays the one tracked */
+        memset(&s_down, 0, sizeof(s_down));
+        s_down.keycode = KEYCODE_DPAD_LEFT;
+        snprintf(s_down.host, sizeof(s_down.host), "tv");
+        s_up_sent.keycode = KEYCODE_DPAD_RIGHT;
+        s_up_sent.tx_end = total;
+        ctl_check_up_lost();
+        assert(s_down.keycode == KEYCODE_DPAD_LEFT && s_down.owed_ms == 0);
+
+        /* everything acknowledged (the reader drained it): nothing owed */
+        fcntl(peer, F_SETFL, fcntl(peer, F_GETFL, 0) | O_NONBLOCK);
+        for (int i = 0; i < 2000 && (ioctl(c, TIOCOUTQ, &unacked) != 0 || unacked > 0); i++) {
+            while (recv(peer, junk, sizeof(junk), 0) > 0) {}
+            usleep(1000);
+        }
+        assert(unacked == 0);
+        memset(&s_down, 0, sizeof(s_down));
+        s_up_sent.keycode = KEYCODE_DPAD_RIGHT;
+        s_up_sent.tx_end = total;
+        ctl_check_up_lost();
+        assert(s_down.keycode == 0);
+
+        s_ctl.fd = -1;
+        close(c);
+        close(peer);
+        close(ls);
+    }
+
     printf("android_tv self-check OK\n");
     return 0;
 }

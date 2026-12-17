@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""E2E test for android-adb plugin against a fake ADB TCP daemon."""
+"""android-adb against a fake ADB device that checks the packets, runs no command, and can refuse,
+hang, flood or drop. Built with REPLY_MS=1000, RUN_MS=3000, PAIR_MS=4000."""
 import json
 import os
+from pathlib import Path
 import socket
 import struct
 import subprocess
@@ -9,177 +11,227 @@ import sys
 import threading
 import time
 
-BIN = sys.argv[1]
-WORK = sys.argv[2]
-os.makedirs(WORK, exist_ok=True)
+binary, work = sys.argv[1], Path(sys.argv[2])
+work.mkdir(parents=True, exist_ok=True)
+sock = str(work / 'adb.sock')
+status = Path('/tmp/plugins/android-adb.status')
+CNXN, AUTH, OPEN, OKAY, CLSE, WRTE = 0x4E584E43, 0x48545541, 0x4E45504F, 0x59414B4F, 0x45534C43, 0x45545257
+TOKEN, SIGNATURE, PUBKEY = 1, 2, 3
+MARK = '\necho HNG_EXIT=$?'
 
-ADB_PORT = 15555
-
-A_CNXN = 0x4E584E43
-A_AUTH = 0x48545541
-A_OPEN = 0x4E45504F
-A_OKAY = 0x59414B4F
-A_CLSE = 0x45534C43
-A_WRTE = 0x45545257
-
-ADB_AUTH_TOKEN = 1
-ADB_AUTH_SIGNATURE = 2
-ADB_AUTH_RSAPUBLICKEY = 3
-
-services_seen = []
-auth_stages = []
-lock = threading.Lock()
+ran, auths, conns = [], [], []
+trusted = False   # the user chose Always allow
+accept = True     # what the user answers
 
 
-def recv_exact(conn, n):
-    buf = b""
+def exactly(c, n):
+    buf = b''
     while len(buf) < n:
-        chunk = conn.recv(n - len(buf))
+        chunk = c.recv(n - len(buf))
         if not chunk:
-            raise EOFError("closed")
+            raise EOFError
         buf += chunk
     return buf
 
 
-def send_adb(conn, cmd, arg0, arg1, data=b""):
-    crc = sum(data) & 0xFFFFFFFF
-    magic = cmd ^ 0xFFFFFFFF
-    hdr = struct.pack("<6I", cmd, arg0, arg1, len(data), crc, magic)
-    conn.sendall(hdr + data)
+def send(c, cmd, a0, a1, data=b''):
+    c.sendall(struct.pack('<6I', cmd, a0, a1, len(data), sum(data) & 0xFFFFFFFF, cmd ^ 0xFFFFFFFF) + data)
 
 
-def recv_adb(conn):
-    hdr = recv_exact(conn, 24)
-    cmd, arg0, arg1, dlen, crc, magic = struct.unpack("<6I", hdr)
-    assert magic == (cmd ^ 0xFFFFFFFF), f"bad magic {magic:#x}"
-    data = recv_exact(conn, dlen) if dlen else b""
-    return cmd, arg0, arg1, data
+def recv(c):
+    cmd, a0, a1, n, crc, magic = struct.unpack('<6I', exactly(c, 24))
+    data = exactly(c, n)
+    assert magic == cmd ^ 0xFFFFFFFF and crc == sum(data) & 0xFFFFFFFF
+    return cmd, a0, a1, data
 
 
-def handle_client(conn):
+def device(c):
+    global trusted
     try:
-        cmd, arg0, arg1, data = recv_adb(conn)
-        assert cmd == A_CNXN
-        # Challenge with AUTH TOKEN
-        send_adb(conn, A_AUTH, ADB_AUTH_TOKEN, 0, b"\x01" * 20)
-        cmd, arg0, arg1, data = recv_adb(conn)
-        assert cmd == A_AUTH and arg0 == ADB_AUTH_SIGNATURE and len(data) == 256
-        with lock:
-            auth_stages.append("SIGNATURE")
-        # Force RSAPUBLICKEY pairing flow on first connect
-        send_adb(conn, A_AUTH, ADB_AUTH_TOKEN, 0, b"\x02" * 20)
-        cmd, arg0, arg1, data = recv_adb(conn)
-        assert cmd == A_AUTH and arg0 == ADB_AUTH_RSAPUBLICKEY
-        assert b"harmony-ng@hub" in data
-        with lock:
-            auth_stages.append("RSAPUBLICKEY")
-        send_adb(conn, A_CNXN, 0x01000000, 262144, b"device::\x00")
-
+        cmd, _, maxdata, _ = recv(c)
+        assert cmd == CNXN
+        send(c, AUTH, TOKEN, 0, b'\1' * 20)
+        cmd, kind, _, data = recv(c)
+        assert cmd == AUTH and kind == SIGNATURE and len(data) == 256
+        auths.append('signature')
+        if not trusted:
+            send(c, AUTH, TOKEN, 0, b'\2' * 20)
+            cmd, kind, _, data = recv(c)
+            assert cmd == AUTH and kind == PUBKEY and data.endswith(b' harmony-ng@hub\0')
+            auths.append('pubkey')
+            if not accept:
+                time.sleep(10)
+                return
+            time.sleep(1.5)  # longer than REPLY_MS: the user looks for the remote
+            trusted = True
+        send(c, CNXN, 0x01000000, 262144, b'device::\0')
         while True:
-            cmd, arg0, arg1, data = recv_adb(conn)
-            if cmd == A_OPEN:
-                svc = data.rstrip(b"\x00").decode("utf-8")
-                with lock:
-                    services_seen.append(svc)
-                local_id = arg0
-                remote_id = 100 + local_id
-                send_adb(conn, A_OKAY, remote_id, local_id)
-                send_adb(conn, A_WRTE, remote_id, local_id, b"ok\n")
-                # Read client OKAY for WRTE
-                c2, _, _, _ = recv_adb(conn)
-                assert c2 == A_OKAY
-                send_adb(conn, A_CLSE, remote_id, local_id)
-                c3, _, _, _ = recv_adb(conn)
-                assert c3 == A_CLSE
+            cmd, local, _, data = recv(c)
+            if cmd != OPEN:
+                continue
+            svc = data.rstrip(b'\0').decode()
+            ran.append(svc.replace(MARK, ''))
+            remote = 100 + local
+            if 'refuse' in svc:
+                send(c, CLSE, 0, local)
+                continue
+            if 'dead' in svc:
+                continue
+            send(c, OKAY, remote, local)
+            if svc == 'reboot:':
+                return
+            assert svc.startswith('shell:') and svc.endswith(MARK)
+            if 'hang' in svc:
+                continue
+            if 'slow' in svc:
+                time.sleep(2)
+            out = b'x' * 20000 if 'big' in svc else b'ok\r\n'
+            out += b'HNG_EXIT=%d\r\n' % (253 if 'missing' in svc else 0)
+            while out:
+                # a packet over the agreed size too: it must not break the connection
+                n = len(out) if 'huge' in svc else maxdata - 5
+                send(c, WRTE, remote, local, out[:n])
+                out = out[n:]
+                assert recv(c)[:3] == (OKAY, local, remote)
+            send(c, CLSE, remote, local)
+            assert recv(c)[0] == CLSE
     except (EOFError, OSError):
         pass
     finally:
-        conn.close()
-
-
-srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind(("127.0.0.1", ADB_PORT))
-srv.listen(4)
+        c.close()
 
 
 def accept_loop():
     while True:
         try:
-            c, _ = srv.accept()
-            threading.Thread(target=handle_client, args=(c,), daemon=True).start()
+            c = srv.accept()[0]
         except OSError:
-            break
+            return
+        conns.append(c)
+        threading.Thread(target=device, args=(c,), daemon=True).start()
 
 
+srv = socket.create_server(('127.0.0.1', 0))
+port = srv.getsockname()[1]
 threading.Thread(target=accept_loop, daemon=True).start()
-
-sock_path = os.path.join(WORK, "android_adb.sock")
-hub_sock_path = os.path.join(WORK, "hub.sock")
-hub_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
-hub_sock.bind(hub_sock_path)
-hub_sock.settimeout(15.0)
-
-env = os.environ.copy()
-env["HARMONY_SOCKET"] = sock_path
-env["HARMONY_HUB_SOCKET"] = hub_sock_path
-log_f = open(os.path.join(WORK, "plugin.log"), "w")
-proc = subprocess.Popen([BIN, sock_path], env=env, stdout=log_f, stderr=subprocess.STDOUT)
-
-for _ in range(50):
-    if os.path.exists(sock_path):
-        break
-    time.sleep(0.05)
-assert os.path.exists(sock_path), "plugin socket did not appear"
-
 tx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+hub = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+hub.bind(str(work / 'hub.sock'))
+hub.settimeout(20)
+log = (work / 'plugin.log').open('w')
+proc = subprocess.Popen([binary, sock], stdout=log, stderr=subprocess.STDOUT,
+                        env=dict(os.environ, HARMONY_PLUGIN_DATA=str(work), HARMONY_HUB_SOCKET=str(work / 'hub.sock')))
 
 
-def send_cmd(payload):
-    tx.sendto(json.dumps(payload).encode("utf-8"), sock_path)
-    raw = hub_sock.recv(4096)
-    return json.loads(raw.decode("utf-8"))
+def tell(command, action='tap', **kw):
+    msg = dict(command=command, action=action, config={'host': '127.0.0.1', 'port': port}, **kw)
+    tx.sendto(json.dumps(msg).encode(), sock)
+
+
+def ask(command, action='tap', **kw):
+    tell(command, action, id='7', **kw)
+    reply = json.loads(hub.recv(4096))
+    assert reply['id'] == '7'
+    return reply
+
+
+def runs(command, *expected, ok=True, reason='', action='tap'):
+    """command gives exactly these services on the device, each once"""
+    ran.clear()
+    reply = ask(command, action)
+    assert reply['ok'] == ok and reason in reply.get('reason', ''), (command, reply)
+    assert ran == list(expected), (command, ran)
+
+
+def pair(stage):
+    status.unlink(missing_ok=True)
+    tell('pair', 'start_pair')
+    stages = []
+    end = time.time() + 15
+    while time.time() < end:
+        if status.exists():
+            st = json.loads(status.read_text())
+            if not stages or stages[-1] != st['stage']:
+                stages.append(st['stage'])
+            if st['stage'] in ('done', 'error'):
+                break
+        time.sleep(.02)
+    assert stages == ['confirm_on_device', stage], stages
 
 
 try:
-    r = send_cmd({"id": "1", "action": "start_pair", "host": "127.0.0.1", "port": ADB_PORT})
-    assert r["ok"] is True, r
+    for _ in range(1500):  # the RSA key is made after the socket is bound
+        if os.path.exists(work / 'adbkey'):
+            break
+        time.sleep(.02)
+    assert os.stat(work / 'adbkey').st_mode & 0o777 == 0o600
 
-    r = send_cmd({"id": "2", "action": "tap", "host": "127.0.0.1", "port": ADB_PORT, "command": "Home"})
-    assert r["ok"] is True, r
+    # a button press never asks the user to allow the Hub
+    runs('Home', ok=False, reason='not paired')
+    assert auths == ['signature']
+    accept = False
+    pair('error')
+    accept = True
+    auths.clear()
+    pair('done')
+    assert auths == ['signature', 'pubkey']
 
-    r = send_cmd({"id": "3", "action": "press", "host": "127.0.0.1", "port": ADB_PORT, "command": "Up"})
-    assert r["ok"] is True, r
+    n = len(conns)
+    runs('Home', 'shell:input keyevent 3')
+    runs('Home', 'shell:input keyevent 3', action='press')  # a short press is no long press
+    runs('longpress:Home', 'shell:input keyevent --longpress 3')
+    ran.clear()
+    for action in ('press', 'repeat', 'release'):
+        tell('Up', action)
+        tell('Select', action)
+    tell('Up', 'repeat', ts=1)  # waited too long
+    assert ask('Down')['ok']
+    assert ran == ['shell:input keyevent %d' % k for k in (19, 23, 19, 20)], ran
 
-    r = send_cmd({"id": "4", "action": "tap", "host": "127.0.0.1", "port": ADB_PORT, "command": "text:hello"})
-    assert r["ok"] is True, r
+    runs('text:it\'s a "b"', 'shell:input text \'it\'\\\'\'s%sa%s"b"\'')
+    runs('app:com.netflix.ninja', "shell:monkey -p 'com.netflix.ninja' -c android.intent.category.LEANBACK_LAUNCHER"
+                                  ' -c android.intent.category.LAUNCHER 1')
+    runs('app:https://youtube.com', "shell:am start -a android.intent.action.VIEW -d 'https://youtube.com'")
+    runs('app:missing', "shell:monkey -p 'missing' -c android.intent.category.LEANBACK_LAUNCHER"
+                                ' -c android.intent.category.LAUNCHER 1', ok=False, reason='failed on the device')
+    runs('shell:refuse', 'shell:refuse', ok=False, reason='refused')
+    runs('shell:big', 'shell:big')
+    runs('shell:big huge', 'shell:big huge')
+    runs('shell:slow', 'shell:slow')  # longer than REPLY_MS
+    runs('nonsense', ok=False, reason='unknown command')
+    assert len(conns) == n, 'one connection for all of it'
 
-    r = send_cmd({"id": "5", "action": "tap", "host": "127.0.0.1", "port": ADB_PORT, "command": "app:com.netflix.ninja"})
-    assert r["ok"] is True, r
+    # each of these goes out once, and the plugin answers in time
+    t = time.time()
+    runs('shell:hang', 'shell:hang', ok=False, reason='still running')
+    runs('shell:dead', 'shell:dead', ok=False, reason='no answer')
+    assert time.time() - t < 6
+    runs('Reboot', 'reboot:')
+    runs('Home', 'shell:input keyevent 3')
 
-    r = send_cmd({"id": "6", "action": "tap", "host": "127.0.0.1", "port": ADB_PORT, "command": "app:https://youtube.com"})
-    assert r["ok"] is True, r
+    # a connection the device closed is replaced before the next command
+    conns[-1].shutdown(socket.SHUT_RDWR)
+    time.sleep(.2)
+    runs('Home', 'shell:input keyevent 3')
 
-    r = send_cmd({"id": "7", "action": "tap", "host": "127.0.0.1", "port": ADB_PORT, "command": "shell:dumpsys power"})
-    assert r["ok"] is True, r
+    commands = json.loads(Path(__file__).with_name('manifest.json').read_text())['device_definition']['default_commands']
+    for cmd in commands:
+        assert cmd['keyCode'].startswith('PLUGIN:android-adb:')
+        name = cmd['keyCode'].split(':')[2]
+        assert ask(name)['ok'] or name == 'WakeOnLan', cmd
 
-    r = send_cmd({"id": "8", "action": "tap", "host": "127.0.0.1", "port": ADB_PORT, "command": "Disconnect"})
-    assert r["ok"] is True, r
+    # off: no Wake-on-LAN address is known for the fake
+    srv.shutdown(socket.SHUT_RDWR)
+    srv.close()  # the last command, Reboot, closed the connection
+    assert commands[-1]['name'] == 'Reboot' and 'MAC' in ask('PowerOn')['reason']
 
-    with lock:
-        assert auth_stages == ["SIGNATURE", "RSAPUBLICKEY"], auth_stages
-        assert "shell:input keyevent 3" in services_seen, services_seen
-        assert "shell:input keyevent --longpress 19" in services_seen, services_seen
-        assert "shell:input text 'hello'" in services_seen, services_seen
-        assert "shell:monkey -p 'com.netflix.ninja' -c android.intent.category.LAUNCHER 1" in services_seen, services_seen
-        assert "shell:am start -a android.intent.action.VIEW -d 'https://youtube.com'" in services_seen, services_seen
-        assert "shell:dumpsys power" in services_seen, services_seen
-
-    print("[+] android-adb fake ADB E2E passed")
-finally:
     proc.terminate()
-    proc.wait(timeout=3)
-    srv.close()
+    assert proc.wait(timeout=3) == 0
+    print('android-adb pairing, keys, launch, refusals, hangs and reconnects passed')
+finally:
+    proc.kill()
+    proc.wait()
+    log.close()
     tx.close()
-    hub_sock.close()
-    log_f.close()
+    hub.close()
+    status.unlink(missing_ok=True)

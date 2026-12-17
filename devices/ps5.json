@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "id": "ps5",
+  "name": "Sony PlayStation 5",
+  "manufacturer": "Sony",
+  "model": "PlayStation 5 (Remote Play + BT Wake)",
+  "category": "console",
+  "icon": "gamepad",
+  "description": "Control PS5 over LAN via Remote Play (buttons, holds, Rest wake/sleep, liberation macro) with optional Bluetooth cold wake via ps5-wake.",
+  "transports": {
+    "plugin": {
+      "label": "PS5 Remote Play (LAN control, power & liberation macro)",
+      "default": true,
+      "id": "ps5-remote",
+      "default_commands": true,
+      "config": {
+        "host": "{{host}}",
+        "account_id": "{{account_id}}",
+        "probe_port": "{{probe_port}}"
+      }
+    }
+  },
+  "setup": {
+    "message": "Enable Settings > System > Remote Play on the PS5 and optionally pair via Link Device. For ColdWake from full power-off, also install and configure the ps5-wake plugin.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "PS5 IP address or hostname",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.80"
+      },
+      {
+        "key": "account_id",
+        "label": "PSN Account ID (base64, 0x-hex, or decimal)",
+        "type": "string",
+        "placeholder": "base64 (12 chars) or 0x..."
+      },
+      {
+        "key": "probe_port",
+        "label": "Liberation port check (0 = always run macro)",
+        "type": "number",
+        "default": 9021
+      }
+    ]
+  },
+  "commands": [
+    {
+      "name": "ColdWake",
+      "transport": "plugin",
+      "keyCode": "PLUGIN:ps5-wake:Wake"
+    }
+  ]
+}

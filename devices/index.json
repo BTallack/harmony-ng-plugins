@@ -15,6 +15,20 @@
       "plugin": "android-tv"
     },
     {
+      "id": "apple-tv",
+      "name": "Apple TV",
+      "manufacturer": "Apple",
+      "model": "Apple TV HD / 4K (tvOS 13 and later)",
+      "category": "media",
+      "description": "Apple TV HD and 4K over the network with the apple-tv Companion Link plugin (PIN pairing, remote holds, apps, power, Wake-on-LAN).",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/apple-tv.json",
+      "plugin": "apple-tv"
+    },
+    {
       "id": "denon-avr",
       "name": "Denon / Marantz AV receiver",
       "manufacturer": "Denon",
@@ -34,11 +48,26 @@
       "manufacturer": "Amazon",
       "model": "Fire TV Stick / Cube / Omni (Fire OS)",
       "category": "media",
-      "description": "Control Amazon Fire TV OS devices over LAN with the fire-tv WhisperPlay/DIAL plugin, plus optional ADB over TCP (android-adb) and Wake-on-LAN.",
+      "description": "Fire TV sticks, cubes and TVs over the local network with the fire-tv plugin: PIN pairing, navigation, playback, apps and text. Optional android-adb commands, and infrared for volume.",
       "transports": [
-        "plugin"
+        "plugin",
+        "ir"
       ],
       "file": "devices/fire-tv.json",
+      "plugin": "fire-tv"
+    },
+    {
+      "id": "insignia-fire-tv",
+      "name": "Insignia Fire TV",
+      "manufacturer": "Insignia",
+      "model": "Fire TV Edition",
+      "category": "tv",
+      "description": "Insignia Fire TV Edition sets over the local network with the fire-tv plugin: PIN pairing, navigation, playback and app shortcuts. Learned infrared for cold-start power, volume and inputs.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/insignia-fire-tv.json",
       "plugin": "fire-tv"
     },
     {
@@ -66,6 +95,32 @@
         "ir"
       ],
       "file": "devices/onkyo-eiscp.json"
+    },
+    {
+      "id": "ps5-jailbroken",
+      "name": "Sony PlayStation 5 (Jailbroken)",
+      "manufacturer": "Sony",
+      "model": "PlayStation 5 (BT Wake + Remote Play + AVA1)",
+      "category": "console",
+      "description": "Jailbroken PS5 combining ps5-wake (Bluetooth cold wake), ps5-remote (Remote Play controls & Liberate sequences), and ps5-ava (AVA1 app launching and lifecycle).",
+      "transports": [
+        "plugin"
+      ],
+      "file": "devices/ps5-jailbroken.json",
+      "plugin": "ps5-remote"
+    },
+    {
+      "id": "ps5",
+      "name": "Sony PlayStation 5",
+      "manufacturer": "Sony",
+      "model": "PlayStation 5 (Remote Play + BT Wake)",
+      "category": "console",
+      "description": "Control PS5 over LAN via Remote Play (buttons, holds, Rest wake/sleep, liberation macro) with optional Bluetooth cold wake via ps5-wake.",
+      "transports": [
+        "plugin"
+      ],
+      "file": "devices/ps5.json",
+      "plugin": "ps5-remote"
     },
     {
       "id": "samsung-tv",

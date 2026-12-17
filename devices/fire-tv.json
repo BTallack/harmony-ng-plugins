@@ -6,10 +6,10 @@
   "model": "Fire TV Stick / Cube / Omni (Fire OS)",
   "category": "media",
   "icon": "tv",
-  "description": "Control Amazon Fire TV OS devices over LAN with the fire-tv WhisperPlay/DIAL plugin, plus optional ADB over TCP (android-adb) and Wake-on-LAN.",
+  "description": "Fire TV sticks, cubes and TVs over the local network with the fire-tv plugin: PIN pairing, navigation, playback, apps and text. Optional android-adb commands, and infrared for volume.",
   "transports": {
     "plugin": {
-      "label": "fire-tv plugin (WhisperPlay/DIAL remote, apps, text & Wake-on-LAN)",
+      "label": "Fire TV remote over the network (PIN pairing)",
       "default": true,
       "id": "fire-tv",
       "default_commands": true,
@@ -17,10 +17,13 @@
         "host": "{{host}}",
         "mac": "{{mac}}"
       }
+    },
+    "ir": {
+      "label": "Infrared (learn power and volume from the TV or its remote)"
     }
   },
   "setup": {
-    "message": "Make sure the Fire TV is on the same network as the Hub and press Pair with Fire TV to enter the 4-digit PIN. For ADB fallback commands (ADB Wake, ADB Sleep, ADB Home, ADB Reboot), also install android-adb and enable Developer Options > ADB Debugging on the Fire TV.",
+    "message": "Turn the Fire TV on, enter its address, press Pair with Fire TV and enter the 4-digit PIN. The Fire TV service has no volume commands: use infrared or the TV. The ADB commands need the android-adb plugin, installed and paired, and ADB debugging turned on under Developer options.",
     "fields": [
       {
         "key": "host",
@@ -57,11 +60,6 @@
       "name": "ADB Reboot",
       "transport": "plugin",
       "keyCode": "PLUGIN:android-adb:Reboot"
-    },
-    {
-      "name": "WOL Wake",
-      "transport": "plugin",
-      "keyCode": "PLUGIN:wol:Wake"
     }
   ]
 }

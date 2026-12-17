@@ -1,20 +1,46 @@
-# Amazon Fire TV Remote Plugin for Harmony-NG
+# Fire TV · experimental
 
-Native C daemon for local network control of Amazon Fire TV OS devices via the **WhisperPlay / Lightning HTTPS REST API** (port `8080`) and **DIAL** wake/launch (port `8009`) — no ADB debugging required.
+Controls Fire TV sticks, cubes and Fire TV Edition sets (Insignia, Toshiba, ...) over the local
+service of Amazon's Fire TV remote app. No ADB, developer mode or Bluetooth pairing is needed.
+The service is not documented by Amazon, and the plugin has not been tested on real hardware yet.
 
-## Highlights
+## Set up
 
-- **Zero ADB Dependency**: Uses the official Fire TV Remote app protocol over HTTPS (`8080`) + DIAL (`8009`).
-- **4-Digit PIN Pairing**: Displays a 4-digit PIN on the Fire TV screen and stores the issued `X-Client-Token` in `/data/harmony/plugin-data/fire-tv/state.txt`.
-- **Shared BearSSL**: Links against the Hub's `/data/harmony/lib/libbearssl.so.0` (`requires_libs`).
-- **Wake-on-LAN Fallback**: Automatically learns the device's MAC address while awake and falls back to Wake-on-LAN on `PowerOn` when the device is unreachable.
+1. Add **Amazon Fire TV** from the device templates (**Insignia Fire TV** for an Insignia set),
+   or the plugin's own device. The Hub must reach TCP ports 8009 and 8080 of the Fire TV.
+   Reserve its address in the router, or use its host name.
+2. Choose **Pair with Fire TV** and enter the 4-digit PIN from the screen within two minutes.
+3. Test Home, the arrows and Back.
 
-## Supported Commands
+Pair again when the address changes, after a factory reset, or when the Fire TV stops accepting
+the pairing.
 
-- **Navigation**: `Home`, `Back`, `Select` (`Enter`, `OK`), `Up` (`DirectionUp`), `Down` (`DirectionDown`), `Left` (`DirectionLeft`), `Right` (`DirectionRight`), `Menu`
-- **Media**: `Play`, `Pause`, `PlayPause`, `Stop`, `Rewind`, `FastForward`, `Next`, `Previous`
-- **Volume & Power**: `VolumeUp`, `VolumeDown`, `Mute`, `PowerOn`, `PowerOff` (`Sleep`), `PowerToggle`, `WakeOnLan`
-- **Text Input**: `text:<string>`
-- **App Launching**: `app:<shortcut_or_package>` (`netflix`, `prime`, `youtube`, `disney`, `plex`, `kodi`, `spotify`, `twitch`, `hulu`, `max`, or any package name)
-- **Channel Digits**: `channel:<digits>`
-- **Connection**: `Connect`, `Disconnect`
+## Commands
+
+| Commands | Notes |
+| :--- | :--- |
+| `DirectionUp` `DirectionDown` `DirectionLeft` `DirectionRight` | Also `Up`, `Down`, `Left`, `Right`. A held button repeats. |
+| `Select` `Back` `Home` `Menu` | `Select` also as `OK`, `Enter`. |
+| `PlayPause` | `Play` and `Pause` send the same toggle: the service has no separate ones. |
+| `SkipForward` `SkipBack` | Seeks 10 seconds. Also `FastForward`, `Rewind`. |
+| `PowerOn` (`Wake`) | Wakes the device over port 8009, else with Wake-on-LAN. |
+| `PowerOff` (`Sleep`) | A device that already sleeps is not woken. |
+| `PowerToggle` | Sleep when it answers, else `PowerOn`. |
+| `WakeOnLan` | The MAC address is learned while the device is on. |
+| `Netflix` `YouTube` `PrimeVideo` `DisneyPlus` `Plex` `Kodi` `Spotify` `Twitch` `Hulu` `Max` | The app must be installed. |
+| `app:<name or package>` | For example `app:com.netflix.ninja`. |
+| `text:<text>` | Types into the selected text field. |
+
+The service has no commands for volume, mute, stop, inputs or next and previous track. Use
+infrared, or the [`android-adb`](../android-adb/) plugin for the keys.
+
+## Behavior
+
+- Only a pairing that shows its PIN accepts a new TLS key. The key's fingerprint and the token are
+  stored together, per address, in the plugin's private data directory. Pair on a trusted network.
+- A command is never sent twice. When the device does not take a connection, it is woken and the
+  connection is tried again for 5 seconds.
+- A TV in deep standby may answer only Wake-on-LAN or infrared.
+
+Protocol references: [hms-firetv](https://github.com/hms-homelab/hms-firetv) and
+[FireTVRest](https://github.com/SLC-Josh/FireTVRest).

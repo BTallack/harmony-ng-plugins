@@ -1,16 +1,20 @@
 #include <assert.h>
 #define ADB_NO_MAIN
-#define ADB_DATA_DIR "/tmp/test_adb_data"
 #include "android_adb.c"
 
-int main(void) {
-    system("rm -rf /tmp/test_adb_data && mkdir -p /tmp/test_adb_data");
+/* argv[1]: a directory for the key file */
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    char path[256];
+    mkdir(argv[1], 0700);
+    snprintf(path, sizeof(path), "%s/adbkey", argv[1]);
+    unlink(path);
     adb_key_t k1, k2;
-    assert(adb_init_key("/tmp/test_adb_data/adbkey", &k1) == 0);
+    assert(adb_init_key(path, &k1) == 0);
     assert(strstr(k1.pubkey_b64, " harmony-ng@hub") != NULL);
 
     /* Reload persisted key and verify public key matches */
-    assert(adb_load_key("/tmp/test_adb_data/adbkey", &k2) == 0);
+    assert(adb_load_key(path, &k2) == 0);
     assert(memcmp(k1.n_be, k2.n_be, ADB_RSA_BYTES) == 0);
     assert(strcmp(k1.pubkey_b64, k2.pubkey_b64) == 0);
 
@@ -27,16 +31,22 @@ int main(void) {
     assert(memcmp(hash_out, token, sizeof(token)) == 0);
 
     /* Keycode & shell quoting checks */
-    assert(adb_map_keycode("Home") == 3);
-    assert(adb_map_keycode("DirectionUp") == 19);
-    assert(adb_map_keycode("5") == 12);
-    assert(adb_map_keycode("Unknown") == -1);
+    int repeat;
+    assert(adb_map_keycode("Home", &repeat) == 3 && !repeat);
+    assert(adb_map_keycode("DirectionUp", &repeat) == 19 && repeat);
+    assert(adb_map_keycode("5", &repeat) == 12 && !repeat);
+    assert(adb_map_keycode("Unknown", &repeat) == -1);
 
-    char q[64];
-    adb_shell_quote("it's ok", q, sizeof(q));
-    assert(strcmp(q, "'it'\\''s ok'") == 0);
+    char q[64], small[8];
+    assert(adb_shell_quote("it's ok", q, sizeof(q), 0) == 0 && strcmp(q, "'it'\\''s ok'") == 0);
+    assert(adb_shell_quote("a b", q, sizeof(q), 1) == 0 && strcmp(q, "'a%sb'") == 0);
+    assert(adb_shell_quote("too long", small, sizeof(small), 0) == -1);
 
-    system("rm -rf /tmp/test_adb_data && mkdir -p /tmp/test_adb_data");
+    assert(adb_exit_status("HNG_EXIT=1\nHNG_EXIT=0\r\n") == 0);
+    assert(adb_exit_status("x\nHNG_EXIT=253\n") == 253);
+    assert(adb_exit_status("") == 0);
+
+    unlink(path);
     printf("[+] android-adb self-check passed\n");
     return 0;
 }

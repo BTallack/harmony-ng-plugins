@@ -2,8 +2,9 @@
   "id": "android-adb",
   "name": "Android ADB Remote",
   "version": "1.0.0",
+  "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
-  "description": "Control any Android-based device (Android TV, Google TV, Fire TV, Nvidia Shield, tablets) over ADB over TCP (port 5555) with RSA key pairing, key holds, text input, app launch, shell commands, and Wake-on-LAN.",
+  "description": "Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB (TCP port 5555): keys, long presses, text, app launch, shell commands and Wake-on-LAN. Allow-on-device pairing.",
   "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-adb",
   "entrypoint": "bin/android_adb",
   "requires_libs": [
@@ -16,12 +17,12 @@
   "pairing": {
     "supported": true,
     "type": "confirm",
-    "timeout_s": 45,
+    "timeout_s": 55,
     "title": "Pair Android ADB Device",
     "button_label": "Pair via ADB",
-    "description": "The device will show an 'Allow USB debugging?' prompt on screen.",
+    "description": "The device asks whether to allow USB debugging from the Hub.",
     "host_label": "Device IP Address / Host",
-    "instructions": "Enable Developer Options > ADB Debugging (or Network Debugging) on the device, press Pair via ADB, then select Allow on the device screen."
+    "instructions": "Turn on Developer options > USB, ADB or network debugging on the device, press Pair via ADB, then choose Always allow on the device screen."
   },
   "device_definition": {
     "device_type": "androidadb",
@@ -51,8 +52,6 @@
       { "name": "PowerOn", "keyCode": "PLUGIN:android-adb:PowerOn" },
       { "name": "PowerOff", "keyCode": "PLUGIN:android-adb:PowerOff" },
       { "name": "WakeOnLan", "keyCode": "PLUGIN:android-adb:WakeOnLan" },
-      { "name": "Connect", "keyCode": "PLUGIN:android-adb:Connect" },
-      { "name": "Disconnect", "keyCode": "PLUGIN:android-adb:Disconnect" },
       { "name": "Home", "keyCode": "PLUGIN:android-adb:Home" },
       { "name": "Back", "keyCode": "PLUGIN:android-adb:Back" },
       { "name": "Select", "keyCode": "PLUGIN:android-adb:Select" },
