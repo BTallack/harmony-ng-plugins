@@ -5,7 +5,7 @@
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-ava",
   "entrypoint": "bin/ps5_ava",
   "files": [
     "manifest.json",
