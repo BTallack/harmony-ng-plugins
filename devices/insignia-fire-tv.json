@@ -15,15 +15,14 @@
       "config": {
         "host": "{{host}}",
         "mac": "{{mac}}"
-      },
-      "default_commands": true
+      }
     },
     "ir": {
       "label": "Infrared (learn power, volume and inputs from a compatible remote)"
     }
   },
   "setup": {
-    "message": "Turn on the TV, enter its address (reserve it in the router), press Pair with Fire TV and enter the 4-digit PIN. Test Home. A TV that is fully off may not answer the network: tick infrared and learn its power command. Volume and inputs need infrared too.",
+    "message": "Turn on the TV, enter its address (reserve it in the router), press Pair with Fire TV and enter the 4-digit PIN. Test Home. Network PowerOn and PowerToggle are left out because a TV in deep standby may not answer the network: tick infrared and learn its power command for the power-on sequence. Volume and inputs need infrared too.",
     "fields": [
       {
         "key": "host",
@@ -40,5 +39,27 @@
       }
     ]
   },
-  "commands": []
+  "commands": [
+    { "name": "PowerOff", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:PowerOff" },
+    { "name": "WakeOnLan", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:WakeOnLan" },
+    { "name": "Home", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Home" },
+    { "name": "Back", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Back" },
+    { "name": "Select", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Select" },
+    { "name": "DirectionUp", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionUp" },
+    { "name": "DirectionDown", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionDown" },
+    { "name": "DirectionLeft", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionLeft" },
+    { "name": "DirectionRight", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionRight" },
+    { "name": "Menu", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Menu" },
+    { "name": "PlayPause", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:PlayPause" },
+    { "name": "Play", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Play" },
+    { "name": "Pause", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Pause" },
+    { "name": "Rewind", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Rewind" },
+    { "name": "FastForward", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:FastForward" },
+    { "name": "SkipBack", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:SkipBack" },
+    { "name": "SkipForward", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:SkipForward" },
+    { "name": "Netflix", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Netflix" },
+    { "name": "YouTube", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:YouTube" },
+    { "name": "PrimeVideo", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:PrimeVideo" },
+    { "name": "DisneyPlus", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DisneyPlus" }
+  ]
 }

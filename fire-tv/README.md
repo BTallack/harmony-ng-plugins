@@ -15,6 +15,17 @@ The service is not documented by Amazon, and the plugin has not been tested on r
 Pair again when the address changes, after a factory reset, or when the Fire TV stops accepting
 the pairing.
 
+## Moving from `insignia-fire-tv`
+
+`fire-tv` replaces `insignia-fire-tv` (0.1.1). To move an existing Hub setup:
+
+1. Install **Amazon Fire TV Remote** (`fire-tv`) from the Marketplace.
+2. Point the existing Insignia Fire TV device at `fire-tv` (update its plugin commands from
+   `PLUGIN:insignia-fire-tv:...` to `PLUGIN:fire-tv:...`, or add a new device from the **Insignia
+   Fire TV** template).
+3. Run **Pair with Fire TV** and enter the 4-digit PIN shown on screen.
+4. Remove the old `insignia-fire-tv` plugin.
+
 ## Commands
 
 | Commands | Notes |
