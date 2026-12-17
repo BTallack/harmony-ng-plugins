@@ -5,7 +5,7 @@
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB (TCP port 5555): keys, long presses, text, app launch, shell commands and Wake-on-LAN. Allow-on-device pairing.",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-adb",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-adb",
   "entrypoint": "bin/android_adb",
   "requires_libs": [
     "libbearssl.so.0"

@@ -5,7 +5,7 @@
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Fire TV sticks, cubes and Fire TV Edition sets over the local service of the Fire TV remote app: 4-digit PIN pairing, navigation, playback, apps, text and wake. No ADB or developer mode.",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/fire-tv",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/fire-tv",
   "entrypoint": "bin/fire_tv",
   "requires_libs": [
     "libbearssl.so.0"
