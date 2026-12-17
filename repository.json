@@ -4,6 +4,148 @@
   "homepage": "https://github.com/iranl/harmony-ng-plugins",
   "plugins": [
     {
+      "id": "android-adb",
+      "name": "Android ADB Remote",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB (TCP port 5555): keys, long presses, text, app launch, shell commands and Wake-on-LAN. Allow-on-device pairing.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-adb",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin.tar.gz",
+      "sha256": "0987c2dbc776646b83c92d503fa96c31b24303ecbb3c5cf948f9c38a813a342f",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-v4-time64.tar.gz",
+          "sha256": "7eb7fb1cfe8ab3e2ef9e744350fdd227dd084926ce25d5fd7f9c950d0a85bb29",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "androidadb",
+        "display_name": "Android ADB Device",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "Hostname / IP Address",
+            "type": "string",
+            "placeholder": "192.168.1.60"
+          },
+          {
+            "key": "port",
+            "label": "ADB TCP Port (default 5555)",
+            "type": "number",
+            "default": 5555
+          },
+          {
+            "key": "mac",
+            "label": "MAC Address (optional, for Wake-on-LAN)",
+            "type": "string",
+            "placeholder": "learned while the device is on"
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:android-adb:PowerToggle"
+          },
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:android-adb:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:android-adb:PowerOff"
+          },
+          {
+            "name": "WakeOnLan",
+            "keyCode": "PLUGIN:android-adb:WakeOnLan"
+          },
+          {
+            "name": "Home",
+            "keyCode": "PLUGIN:android-adb:Home"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:android-adb:Back"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:android-adb:Select"
+          },
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:android-adb:Up"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:android-adb:Down"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:android-adb:Left"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:android-adb:Right"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:android-adb:Menu"
+          },
+          {
+            "name": "Play",
+            "keyCode": "PLUGIN:android-adb:Play"
+          },
+          {
+            "name": "Pause",
+            "keyCode": "PLUGIN:android-adb:Pause"
+          },
+          {
+            "name": "PlayPause",
+            "keyCode": "PLUGIN:android-adb:PlayPause"
+          },
+          {
+            "name": "Stop",
+            "keyCode": "PLUGIN:android-adb:Stop"
+          },
+          {
+            "name": "Rewind",
+            "keyCode": "PLUGIN:android-adb:Rewind"
+          },
+          {
+            "name": "FastForward",
+            "keyCode": "PLUGIN:android-adb:FastForward"
+          },
+          {
+            "name": "Next",
+            "keyCode": "PLUGIN:android-adb:Next"
+          },
+          {
+            "name": "Previous",
+            "keyCode": "PLUGIN:android-adb:Previous"
+          },
+          {
+            "name": "VolumeUp",
+            "keyCode": "PLUGIN:android-adb:VolumeUp"
+          },
+          {
+            "name": "VolumeDown",
+            "keyCode": "PLUGIN:android-adb:VolumeDown"
+          },
+          {
+            "name": "Mute",
+            "keyCode": "PLUGIN:android-adb:Mute"
+          },
+          {
+            "name": "Reboot",
+            "keyCode": "PLUGIN:android-adb:Reboot"
+          }
+        ]
+      }
+    },
+    {
       "id": "android-tv",
       "name": "Android TV / Google TV Remote (v2)",
       "version": "1.4.3",
@@ -500,89 +642,133 @@
       }
     },
     {
-      "id": "insignia-fire-tv",
-      "name": "Insignia Fire TV",
-      "version": "0.1.1",
+      "id": "fire-tv",
+      "name": "Amazon Fire TV Remote",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Local Wi-Fi control for Insignia TVs with the Fire TV remote service. PIN pairing, navigation, playback and app shortcuts. Learn infrared power separately.",
-      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/insignia-fire-tv",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/insignia-fire-tv-v0.1.1/insignia-fire-tv-plugin.tar.gz",
-      "sha256": "65a4978e02568574cd4c4b133da98152ccabb60e8381e392fade59fa037d95e2",
+      "description": "Fire TV sticks, cubes and Fire TV Edition sets over the local service of the Fire TV remote app: 4-digit PIN pairing, navigation, playback, apps, text and wake. No ADB or developer mode.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/fire-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin.tar.gz",
+      "sha256": "eef2edf610031611798d6997582d39e725399e01c1df5b22a57913b8be75a3d3",
       "next": [
         {
-          "version": "0.1.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/insignia-fire-tv-v0.1.1/insignia-fire-tv-plugin-v4-time64.tar.gz",
-          "sha256": "8dfc39bafa9895f3fb23936503070e24ab92860fe9b60410414d573bca46e530",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin-v4-time64.tar.gz",
+          "sha256": "b3cba8c0862e6269f29352377deabcbcc34ea279cb3d5f7df5874e81a8f89e3b",
+          "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         }
       ],
       "device_definition": {
-        "device_type": "insigniafiretv",
-        "display_name": "Insignia Fire TV",
+        "device_type": "firetv",
+        "display_name": "Amazon Fire TV",
         "config_fields": [
           {
             "key": "host",
-            "label": "TV IPv4 address",
+            "label": "Hostname / IP Address",
             "type": "string",
-            "placeholder": "192.168.1.60"
+            "placeholder": "192.168.1.65"
+          },
+          {
+            "key": "mac",
+            "label": "MAC Address (optional, for Wake-on-LAN)",
+            "type": "string",
+            "placeholder": "learned while the Fire TV is on"
           }
         ],
         "default_commands": [
           {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:insignia-fire-tv:DirectionUp"
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:fire-tv:PowerToggle"
           },
           {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:insignia-fire-tv:DirectionDown"
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:fire-tv:PowerOn"
           },
           {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:insignia-fire-tv:DirectionLeft"
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:fire-tv:PowerOff"
           },
           {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:insignia-fire-tv:DirectionRight"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:insignia-fire-tv:Select"
+            "name": "WakeOnLan",
+            "keyCode": "PLUGIN:fire-tv:WakeOnLan"
           },
           {
             "name": "Home",
-            "keyCode": "PLUGIN:insignia-fire-tv:Home"
-          },
-          {
-            "name": "Menu",
-            "keyCode": "PLUGIN:insignia-fire-tv:Menu"
+            "keyCode": "PLUGIN:fire-tv:Home"
           },
           {
             "name": "Back",
-            "keyCode": "PLUGIN:insignia-fire-tv:Back"
+            "keyCode": "PLUGIN:fire-tv:Back"
           },
           {
-            "name": "Sleep",
-            "keyCode": "PLUGIN:insignia-fire-tv:Sleep"
+            "name": "Select",
+            "keyCode": "PLUGIN:fire-tv:Select"
+          },
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:fire-tv:DirectionUp"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:fire-tv:DirectionDown"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:fire-tv:DirectionLeft"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:fire-tv:DirectionRight"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:fire-tv:Menu"
           },
           {
             "name": "PlayPause",
-            "keyCode": "PLUGIN:insignia-fire-tv:PlayPause"
+            "keyCode": "PLUGIN:fire-tv:PlayPause"
           },
           {
-            "name": "SkipForward",
-            "keyCode": "PLUGIN:insignia-fire-tv:SkipForward"
+            "name": "Play",
+            "keyCode": "PLUGIN:fire-tv:Play"
+          },
+          {
+            "name": "Pause",
+            "keyCode": "PLUGIN:fire-tv:Pause"
+          },
+          {
+            "name": "Rewind",
+            "keyCode": "PLUGIN:fire-tv:Rewind"
+          },
+          {
+            "name": "FastForward",
+            "keyCode": "PLUGIN:fire-tv:FastForward"
           },
           {
             "name": "SkipBack",
-            "keyCode": "PLUGIN:insignia-fire-tv:SkipBack"
+            "keyCode": "PLUGIN:fire-tv:SkipBack"
+          },
+          {
+            "name": "SkipForward",
+            "keyCode": "PLUGIN:fire-tv:SkipForward"
           },
           {
             "name": "Netflix",
-            "keyCode": "PLUGIN:insignia-fire-tv:Netflix"
+            "keyCode": "PLUGIN:fire-tv:Netflix"
           },
           {
             "name": "YouTube",
-            "keyCode": "PLUGIN:insignia-fire-tv:YouTube"
+            "keyCode": "PLUGIN:fire-tv:YouTube"
+          },
+          {
+            "name": "PrimeVideo",
+            "keyCode": "PLUGIN:fire-tv:PrimeVideo"
+          },
+          {
+            "name": "DisneyPlus",
+            "keyCode": "PLUGIN:fire-tv:DisneyPlus"
           }
         ]
       }
