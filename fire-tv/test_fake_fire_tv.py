@@ -1,4 +1,5 @@
-"""Integration test using the Hub datagram protocol and two local HTTP services."""
+"""fire-tv against a fake Fire TV: the DIAL service (18009) and the HTTPS remote service (18080).
+The fake knows only the documented routes and refuses the rest."""
 import http.server
 import json
 import os
@@ -13,12 +14,28 @@ import time
 binary, work = sys.argv[1], Path(sys.argv[2])
 work.mkdir(parents=True, exist_ok=True)
 sock = str(work / 'tv.sock')
-status = Path('/tmp/plugins/insignia-fire-tv.status')
+status = Path('/tmp/plugins/fire-tv.status')
 host = '127.0.0.1'
 record = work / (host + '.pair')
 token = 'FixtureOnly_123'
 events = []
 mode = 'ok'
+ACTIONS = ('dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'select', 'home', 'back', 'menu', 'sleep')
+
+
+def known(path, body):
+    """The status code of an authorized command"""
+    if path.startswith('/v1/FireTV?action='):
+        return 200 if path.split('=')[1] in ACTIONS else 400
+    if path == '/v1/media?action=play':
+        return 200
+    if path == '/v1/media?action=scan':
+        return 200 if json.loads(body)['direction'] in ('forward', 'backward') else 400
+    if path.startswith('/v1/FireTV/app/') or path == '/v1/FireTV/text':
+        return 200
+    if path == '/v1/FireTV/keyboard':
+        return 404 if mode == 'old' else 200
+    return 404
 
 
 class TV(http.server.BaseHTTPRequestHandler):
@@ -51,8 +68,7 @@ class TV(http.server.BaseHTTPRequestHandler):
                     chunked = mode == 'chunked'
             else:
                 assert client == token
-                if mode == 'reject':
-                    code = 401
+                code = 401 if mode == 'reject' else known(self.path, body)
         self.send_response(code)
         if chunked:
             self.send_header('Transfer-Encoding', 'chunked')
@@ -89,6 +105,18 @@ def send(command, action='tap', **kwargs):
     sender.sendto(json.dumps(msg).encode(), sock)
 
 
+def ask(command, action='tap', **kwargs):
+    """The plugin's reply to a command"""
+    send(command, action, id='r1', **kwargs)
+    reply = json.loads(hub.recv(4096))
+    assert reply['id'] == 'r1'
+    return reply
+
+
+def paths():
+    return [e[0] for e in events]
+
+
 def pair(stage, pin=None, **kwargs):
     status.unlink(missing_ok=True)
     if pin is None:
@@ -102,7 +130,7 @@ def pair(stage, pin=None, **kwargs):
 
 
 def launch():
-    return subprocess.Popen([binary, sock], env=dict(os.environ, HARMONY_PLUGIN_DATA=str(work)),
+    return subprocess.Popen([binary, sock], env=dict(os.environ, HARMONY_PLUGIN_DATA=str(work), HARMONY_HUB_SOCKET=str(work / 'hub.sock')),
                             stdout=log, stderr=subprocess.STDOUT)
 
 
@@ -114,11 +142,14 @@ servers[1].socket = context.wrap_socket(servers[1].socket, server_side=True)
 for server in servers:
     threading.Thread(target=server.serve_forever, daemon=True).start()
 sender = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+hub = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+hub.bind(str(work / 'hub.sock'))
+hub.settimeout(20)
 log = (work/'plugin.log').open('w')
 proc = launch()
 try:
     wait(lambda: os.path.exists(sock))
-    send('Home')
+    assert 'not paired' in ask('Home')['reason']
     pair('error', '0123')
     pair('error', host='../invalid')
     assert not events
@@ -148,35 +179,103 @@ try:
     send('Back')
     wait(lambda: len(events) >= 2)
     assert [e[0] for e in events] == ['/v1/FireTV?action=home', '/v1/FireTV?action=back']
+    # a held arrow repeats, unless the repeat waited too long
+    events.clear()
+    for action in ('press', 'repeat', 'release'):
+        send('DirectionUp', action)
+    send('DirectionUp', 'repeat', ts=1)
+    assert ask('Back')['ok']
+    assert paths() == ['/v1/FireTV?action=dpad_up'] * 2 + ['/v1/FireTV?action=back']
+
+    # every command of the manifest is one the service knows (the fake's MAC is not in ARP)
     manifest = json.loads(Path(__file__).with_name('manifest.json').read_text())
     commands = manifest['device_definition']['default_commands']
-    for i, cmd in enumerate(commands, 3):
-        assert cmd['keyCode'] == 'PLUGIN:insignia-fire-tv:' + cmd['name']
-        send(cmd['name'])
-        wait(lambda: len(events) == i)
-        assert events[-1][2] == token
-        if cmd['name'].startswith('Skip'):
-            assert json.loads(events[-1][1])['direction'] in ('forward', 'backward')
+    for cmd in commands:
+        assert cmd['keyCode'] == 'PLUGIN:fire-tv:' + cmd['name']
+        if cmd['name'] == 'WakeOnLan':
+            assert not ask(cmd['name'])['ok']
+            continue
+        events.clear()
+        reply = ask(cmd['name'])
+        assert reply['ok'], (cmd, reply)
+        assert len(events) == 1 and events[0][2] == (None if cmd['name'] == 'PowerOn' else token), events
+
+    events.clear()
+    assert ask('app:Kodi')['ok'] and ask('launch:com.example.tv')['ok']
+    assert paths() == ['/v1/FireTV/app/org.xbmc.kodi', '/v1/FireTV/app/com.example.tv']
+    for bad in ('app:a/../b', 'app:', 'app:x\r\nX-Evil: 1', 'VolumeUp', 'nonsense'):
+        assert not ask(bad)['ok'], bad
+    assert len(events) == 2
+
+    events.clear()
+    text = 'say "hi" \u00e9'
+    assert ask('text:' + text)['ok']
+    assert paths() == ['/v1/FireTV/keyboard'] and json.loads(events[0][1])['text'] == text
+    mode = 'old'  # older firmware has only /text
+    events.clear()
+    assert ask('text:abc')['ok'] and paths() == ['/v1/FireTV/keyboard', '/v1/FireTV/text']
+    mode = 'ok'
+
+    # asleep: the remote service is down until DIAL wakes it
+    def api_down():
+        servers[1].shutdown()
+        servers[1].server_close()
+
+    def api_up():
+        servers[1] = http.server.HTTPServer((host, 18080), TV)
+        servers[1].socket = context.wrap_socket(servers[1].socket, server_side=True)
+        threading.Thread(target=servers[1].serve_forever, daemon=True).start()
+
+    api_down()
+    events.clear()
+    assert ask('PowerOff')['ok'] and not events, 'a sleeping device is not woken to sleep'
+    assert ask('PowerToggle')['ok'] and paths() == ['/apps/FireTVRemote']
+    events.clear()
+    assert 'no answer' in ask('Home')['reason'] and paths() == ['/apps/FireTVRemote']
+    events.clear()
+    timer = threading.Timer(.7, api_up)
+    timer.start()
+    assert ask('Home')['ok'], 'the command goes out once the service is up'
+    timer.join()
+    assert paths() == ['/apps/FireTVRemote', '/v1/FireTV?action=home']
+    assert ask('PowerToggle')['ok'] and paths()[-1] == '/v1/FireTV?action=sleep'
+
+    # fully off: Wake-on-LAN, then DIAL until the device is there
+    api_down()
+    servers[0].shutdown()
+    servers[0].server_close()
+    assert 'MAC' in ask('PowerOn')['reason']
+    (work / ('mac-' + host)).write_text('02:00:00:00:00:01')
+    events.clear()
+    reply = ask('PowerOn')
+    if reply['ok']:  # a sandbox without a broadcast route cannot send the packet
+        servers[0] = http.server.HTTPServer((host, 18009), TV)
+        threading.Thread(target=servers[0].serve_forever, daemon=True).start()
+        wait(lambda: paths() == ['/apps/FireTVRemote'])
+    else:
+        servers[0] = http.server.HTTPServer((host, 18009), TV)
+        threading.Thread(target=servers[0].serve_forever, daemon=True).start()
+    api_up()
+
     mode = 'reject'
-    send('Menu')
-    wait(lambda: len(events) == len(commands)+3)
+    assert 'pair again' in ask('Menu')['reason']
     mode = 'ok'
     pair('pin')
-    assert events[-3][0].endswith('action=menu')
     change_key()
-    count = len(events)
-    send('Home')
+    events.clear()
+    assert 'pair again' in ask('Home')['reason']
     pair('error', '0123')
-    assert len(events) == count and record.read_bytes() == saved
+    assert not events and record.read_bytes() == saved, 'nothing is sent to a TV with another key'
     pair('pin')
     pair('done', '0123')
-    assert record.read_bytes() != saved
+    assert record.read_bytes() != saved and ask('Home')['ok']
     print('Fire TV PIN, TLS key change, persistence, rejection and', len(commands), 'commands passed')
 finally:
     proc.terminate()
     proc.wait(timeout=4)
     log.close()
     sender.close()
+    hub.close()
     status.unlink(missing_ok=True)
     for server in servers:
         server.shutdown()
