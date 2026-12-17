@@ -9,13 +9,13 @@
       "version": "1.4.3",
       "author": "Harmony-NG Community",
       "description": "Control Android TV and Google TV devices over local network via Google TV Remote protocol v2 (TLS/PIN Pairing). PowerOn wakes a TV off the network with Wake-on-LAN.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
       "sha256": "ec3d2a8abe74c5db37600e0406ad5542958a588feaf33f7a3eea35bce80dd633",
       "next": [
         {
           "version": "1.4.3",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
           "sha256": "e38c848f267171d9acbc63632356cb8996d224e84cd6a0ac98b98c614c41dc0a",
           "platform": "v4-time64"
         }
@@ -292,18 +292,18 @@
     {
       "id": "apple-tv",
       "name": "Apple TV (Companion Link)",
-      "version": "1.0.3",
+      "version": "1.1.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Apple TV HD and 4K (tvOS 13+) over local network via Companion Link (4-digit PIN pairing, mDNS port discovery, remote holds, apps, power, Wake-on-LAN). Protocol based on pyatv documentation (pyatv.dev/documentation/, MIT).",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.3/apple-tv-plugin.tar.gz",
-      "sha256": "1e5c5ec22bf4c383f6a3533beb4296aa2d1ede3814551c190f8bc290598d5d3d",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin.tar.gz",
+      "sha256": "9f239eb58dcc02ca5cd0d1542e1e5d2e59564f122b6acbc25efea5aaf27da76a",
       "next": [
         {
-          "version": "1.0.3",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.3/apple-tv-plugin-v4-time64.tar.gz",
-          "sha256": "6415548df2a2d1e6cc3fa66aeb7e223161b7b4af485df8f734abc52a6d4260ec",
+          "version": "1.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin-v4-time64.tar.gz",
+          "sha256": "d4a0ce432213bd69f0c9cd93535a4b97c6a53ea3dcdc799258c29e7c85fdc973",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         }
@@ -320,7 +320,7 @@
           },
           {
             "key": "port",
-            "label": "Companion Port (0 = auto-discover via mDNS)",
+            "label": "Companion port (leave blank or use 0 for automatic discovery)",
             "type": "number",
             "default": 0
           },
@@ -417,6 +417,26 @@
             "keyCode": "PLUGIN:apple-tv:Rewind"
           },
           {
+            "name": "AppSwitcher",
+            "keyCode": "PLUGIN:apple-tv:AppSwitcher"
+          },
+          {
+            "name": "SkipForward",
+            "keyCode": "PLUGIN:apple-tv:SkipForward"
+          },
+          {
+            "name": "SkipBackward",
+            "keyCode": "PLUGIN:apple-tv:SkipBackward"
+          },
+          {
+            "name": "NextTrack",
+            "keyCode": "PLUGIN:apple-tv:NextTrack"
+          },
+          {
+            "name": "PreviousTrack",
+            "keyCode": "PLUGIN:apple-tv:PreviousTrack"
+          },
+          {
             "name": "VolumeUp",
             "keyCode": "PLUGIN:apple-tv:VolumeUp"
           },
@@ -480,19 +500,107 @@
       }
     },
     {
-      "id": "lg-webos",
-      "name": "LG webOS TV",
-      "version": "1.0.1",
+      "id": "insignia-fire-tv",
+      "name": "Insignia Fire TV",
+      "version": "0.1.1",
       "author": "Harmony-NG Community",
-      "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/lg-webos",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin.tar.gz",
-      "sha256": "d0f48fb904fd0ed21bb9d3dd5a122f8dc7b5c7387b9a849fb41495b8cc50a197",
+      "description": "Local Wi-Fi control for Insignia TVs with the Fire TV remote service. PIN pairing, navigation, playback and app shortcuts. Learn infrared power separately.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/insignia-fire-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/insignia-fire-tv-v0.1.1/insignia-fire-tv-plugin.tar.gz",
+      "sha256": "65a4978e02568574cd4c4b133da98152ccabb60e8381e392fade59fa037d95e2",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin-v4-time64.tar.gz",
-          "sha256": "8404b5c0bdfac8c3f90d7cdc68751d9cebed0a59ef5a71d0e986811f81b7cba2",
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/insignia-fire-tv-v0.1.1/insignia-fire-tv-plugin-v4-time64.tar.gz",
+          "sha256": "8dfc39bafa9895f3fb23936503070e24ab92860fe9b60410414d573bca46e530",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "insigniafiretv",
+        "display_name": "Insignia Fire TV",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "TV IPv4 address",
+            "type": "string",
+            "placeholder": "192.168.1.60"
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:insignia-fire-tv:DirectionUp"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:insignia-fire-tv:DirectionDown"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:insignia-fire-tv:DirectionLeft"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:insignia-fire-tv:DirectionRight"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:insignia-fire-tv:Select"
+          },
+          {
+            "name": "Home",
+            "keyCode": "PLUGIN:insignia-fire-tv:Home"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:insignia-fire-tv:Menu"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:insignia-fire-tv:Back"
+          },
+          {
+            "name": "Sleep",
+            "keyCode": "PLUGIN:insignia-fire-tv:Sleep"
+          },
+          {
+            "name": "PlayPause",
+            "keyCode": "PLUGIN:insignia-fire-tv:PlayPause"
+          },
+          {
+            "name": "SkipForward",
+            "keyCode": "PLUGIN:insignia-fire-tv:SkipForward"
+          },
+          {
+            "name": "SkipBack",
+            "keyCode": "PLUGIN:insignia-fire-tv:SkipBack"
+          },
+          {
+            "name": "Netflix",
+            "keyCode": "PLUGIN:insignia-fire-tv:Netflix"
+          },
+          {
+            "name": "YouTube",
+            "keyCode": "PLUGIN:insignia-fire-tv:YouTube"
+          }
+        ]
+      }
+    },
+    {
+      "id": "lg-webos",
+      "name": "LG webOS TV",
+      "version": "1.0.2",
+      "author": "Harmony-NG Community",
+      "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lg-webos",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin.tar.gz",
+      "sha256": "56c1c283b38ddf6f3d781f25754d49b0f4f80e4e116e0c606a39385407659f6f",
+      "next": [
+        {
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-v4-time64.tar.gz",
+          "sha256": "daa6764b5197ec8c1509ea25613afeadd18d853596f197a6f401da3a06a63d5e",
           "platform": "v4-time64"
         }
       ],
@@ -747,13 +855,13 @@
       "version": "0.1.0",
       "author": "Maximilian Schaar",
       "description": "Local Enigma2 remote for trusted LANs. Optional HTTP Basic authentication.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/openwebif",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/openwebif",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin.tar.gz",
       "sha256": "7acd18169753cfd90001726c31c286031b5192b19b0515bbe4ff8887a51713ee",
       "next": [
         {
           "version": "0.1.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-v4-time64.tar.gz",
           "sha256": "54d72400a9f429922d1b1a25e15df3c3d6816d0518535596069131f11e655ff4",
           "platform": "v4-time64"
         }
@@ -992,13 +1100,13 @@
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-ava",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
       "sha256": "762ce83aef2c96a870534b85fa86a531bf7c96ef37981213af806429c7a5af35",
       "next": [
         {
           "version": "1.0.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-v4-time64.tar.gz",
           "sha256": "9a7d65d1b3629d7e0653b25482a0a2eb281d8ba424f51d74f164e45348ce57b8",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
@@ -1260,13 +1368,13 @@
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-remote",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin.tar.gz",
       "sha256": "ce76116d19af7a885191b081dfab808a64492721d0f94cab14dae9cb41b645ec",
       "next": [
         {
           "version": "1.1.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin-v4-time64.tar.gz",
           "sha256": "ee570680f66134532bfb165d9387e70a7b2fd1ba892ee96af08a41ac27f3d9f7",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
@@ -1633,19 +1741,19 @@
       "version": "1.2.0",
       "author": "Harmony-NG Community",
       "description": "Wake PlayStation 4 and PlayStation 5 consoles over Bluetooth via DualSense/DualShock controller emulation",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-wake",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-wake",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.2.0/ps5-wake-plugin.tar.gz",
       "sha256": "eb4ed07078a77f0cd6bc782811cad05980d1122b49c3c4c7f3a6ee33d764a3c1",
       "next": [
         {
           "version": "1.3.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
           "sha256": "27c9b306337e6b17662b416534e75bb69f145b02a3eec14f16f2302ee517ce88",
           "min_harmony_version": "4.0.0"
         },
         {
           "version": "1.3.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
           "sha256": "21fcb29362633c064d1d689f118c11d372491553fa83faee19d63401e2ea0ce7",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
@@ -1686,13 +1794,13 @@
       "version": "1.2.2",
       "author": "Harmony-NG Community",
       "description": "Control Roku streaming boxes and Roku TVs over local Wi-Fi via External Control Protocol (ECP)",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/roku-ecp",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/roku-ecp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
       "sha256": "fd3f0a53de24fcdb25b7154081d477339441c016c69713d33c3413c7ab95667e",
       "next": [
         {
           "version": "1.2.2",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-v4-time64.tar.gz",
           "sha256": "e6effd252788463c88fcedb9db50954537ec11f03245c7c37c896b97037d0332",
           "platform": "v4-time64"
         }
@@ -1788,13 +1896,13 @@
       "version": "1.2.0",
       "author": "Harmony-NG Community",
       "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, power state, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
       "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
       "next": [
         {
           "version": "1.2.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
           "sha256": "9aa79a4d0ac2ed94725d80f72c0dafb311ce12e6d1ddb23745aa1d44f8af969e",
           "platform": "v4-time64"
         }
@@ -2056,13 +2164,13 @@
       "version": "1.0.1",
       "author": "Harmony-NG Community",
       "description": "Control Sony Bravia TVs (2013 and later) with their IP control API and a pre-shared key: every remote key, power on and off, HDMI inputs, text, and Wake-on-LAN.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/sony-bravia",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-bravia",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
       "sha256": "56bc952a3922806c5bd5a9f9bffc419ab50c04fd55dcebdc590039884661d38c",
       "next": [
         {
           "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
           "sha256": "1c85237ab310f2e598356f042bbebc0a1fe7978be9db917a28b2b0b60d38ec04",
           "platform": "v4-time64"
         }
@@ -2300,19 +2408,19 @@
       "version": "1.1.0",
       "author": "Harmony-NG Community",
       "description": "Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 or Pro Controller 2",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/switch2-wake",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/switch2-wake",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.1.0/switch2-wake-plugin.tar.gz",
       "sha256": "286fc1e20942149dd201f60acce35eb5a8214896daeca8f522ac57b3ce5a88c0",
       "next": [
         {
           "version": "1.2.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
           "sha256": "4d9ab87f068f31d7d6ad794e4a16098b11ff6f7b4ef8c56c709f672d9f3a7b3f",
           "min_harmony_version": "4.0.0"
         },
         {
           "version": "1.2.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
           "sha256": "b65eaa671a82b3d03339c8c9981283dc229fe49130ec8c98a8d34ca973e1bdac",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
@@ -2359,13 +2467,13 @@
       "version": "1.0.1",
       "author": "Harmony-NG Community",
       "description": "Turn on PCs, NAS, TVs and consoles with Wake-on-LAN. Add a Wake-on-LAN device, or give any device a command with keyCode PLUGIN:wol:<MAC>.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/wol",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wol",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
       "sha256": "d6f9cff38c531a6749fa7df40d4b55a30fb122d92c15e4a15422f030c4b95e49",
       "next": [
         {
           "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
           "sha256": "2c40a4f72074ba76dc9becf79ef6f6dd5beba88accc618af693467ad415e9a34",
           "platform": "v4-time64"
         }
