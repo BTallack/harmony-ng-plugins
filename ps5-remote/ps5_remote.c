@@ -32,9 +32,6 @@
 #ifndef PS5_PROBE_TIMEOUT_MS
 #define PS5_PROBE_TIMEOUT_MS 700
 #endif
-#ifndef PS5_INTER_REPEAT_MS
-#define PS5_INTER_REPEAT_MS 150
-#endif
 
 typedef enum {
     PS5_PEND_NONE = 0,
@@ -52,19 +49,6 @@ typedef struct {
 
 typedef struct {
     int active;
-    uint64_t deadline_ms;
-    ps5_macro_step_t steps[PS5_MACRO_MAX_STEPS];
-    size_t count;
-    size_t idx;
-    uint8_t rep_idx;
-    int sub_state; /* 0=start step, 1=holding btn, 2=inter-repeat gap, 3=post-step wait */
-    int probe_port;
-    char host[128];
-    ps5_creds_t creds;
-} ps5_macro_runner_t;
-
-typedef struct {
-    int active;
     char host[128];
     ps5_creds_t creds;
     uint64_t next_poll_ms;
@@ -73,7 +57,6 @@ typedef struct {
 
 static volatile sig_atomic_t g_running = 1;
 static ps5_session_t g_sess;
-static ps5_macro_runner_t g_macro;
 static ps5_wake_runner_t g_wake;
 static ps5_pending_t g_pending;
 static uint32_t g_held_btn = 0;
@@ -97,7 +80,6 @@ static void clear_pending(void) {
 }
 
 static void cancel_tasks(void) {
-    memset(&g_macro, 0, sizeof(g_macro));
     memset(&g_wake, 0, sizeof(g_wake));
     clear_pending();
 }
@@ -303,95 +285,6 @@ static int probe_port_open(const char *host, int port) {
     return 0;
 }
 
-static int begin_macro_run(const char *host, const ps5_creds_t *creds, const char *spec,
-                           int probe_port) {
-    memset(&g_macro, 0, sizeof(g_macro));
-    const char *use_spec = (spec && spec[0]) ? spec : PS5_DEFAULT_MACRO;
-    if (ps5_parse_macro(use_spec, g_macro.steps, PS5_MACRO_MAX_STEPS, &g_macro.count) != 0) {
-        printf("[-] %s: invalid liberation_macro syntax\n", PS5_PLUGIN_ID);
-        return -1;
-    }
-    snprintf(g_macro.host, sizeof(g_macro.host), "%s", host);
-    g_macro.creds = *creds;
-    g_macro.probe_port = probe_port;
-    g_macro.active = 1;
-
-    if (g_macro.probe_port > 0 && probe_port_open(host, g_macro.probe_port)) {
-        printf("[+] %s: liberate skipped (port %d already open on %s)\n",
-               PS5_PLUGIN_ID, g_macro.probe_port, host);
-        memset(&g_macro, 0, sizeof(g_macro));
-        return 0;
-    }
-
-    char err[256];
-    if (ensure_session_async(host, creds, err, sizeof(err)) < 0) {
-        printf("[-] %s: liberate failed: %s\n", PS5_PLUGIN_ID, err);
-        memset(&g_macro, 0, sizeof(g_macro));
-        return -1;
-    }
-    return 0;
-}
-
-static void step_macro_runner(void) {
-    if (!g_macro.active) return;
-    uint64_t now = plg_mono_ms();
-
-    if (session_is_connecting(&g_sess)) return;
-    if (g_sess.state != PS5_SESS_CONNECTED) {
-        printf("[-] %s: session dropped during liberation macro\n", PS5_PLUGIN_ID);
-        memset(&g_macro, 0, sizeof(g_macro));
-        return;
-    }
-
-    while (g_macro.active && g_macro.idx < g_macro.count) {
-        now = plg_mono_ms();
-        const ps5_macro_step_t *st = &g_macro.steps[g_macro.idx];
-        if (g_macro.sub_state == 0) {
-            if (st->kind == PS5_STEP_HOME) {
-                (void)ps5_session_go_home(&g_sess);
-                g_macro.sub_state = 3;
-                g_macro.deadline_ms = now + st->wait_ms;
-            } else if (st->kind == PS5_STEP_WAIT) {
-                g_macro.sub_state = 3;
-                g_macro.deadline_ms = now + st->wait_ms;
-            } else {
-                (void)ps5_session_set_button(&g_sess, st->btn, 1);
-                g_macro.sub_state = 1;
-                g_macro.deadline_ms = now + st->hold_ms;
-            }
-            if (now < g_macro.deadline_ms) break;
-        } else if (g_macro.sub_state == 1) {
-            if (now < g_macro.deadline_ms) break;
-            (void)ps5_session_set_button(&g_sess, st->btn, 0);
-            g_macro.rep_idx++;
-            if (g_macro.rep_idx < st->repeat) {
-                g_macro.sub_state = 2;
-                g_macro.deadline_ms = now + PS5_INTER_REPEAT_MS;
-            } else {
-                g_macro.sub_state = 3;
-                g_macro.deadline_ms = now + st->wait_ms;
-            }
-            if (now < g_macro.deadline_ms) break;
-        } else if (g_macro.sub_state == 2) {
-            if (now < g_macro.deadline_ms) break;
-            (void)ps5_session_set_button(&g_sess, st->btn, 1);
-            g_macro.sub_state = 1;
-            g_macro.deadline_ms = now + st->hold_ms;
-            if (now < g_macro.deadline_ms) break;
-        } else {
-            if (now < g_macro.deadline_ms) break;
-            g_macro.idx++;
-            g_macro.rep_idx = 0;
-            g_macro.sub_state = 0;
-        }
-    }
-
-    if (g_macro.active && g_macro.idx >= g_macro.count) {
-        printf("[+] %s: liberation macro finished on %s\n", PS5_PLUGIN_ID, g_macro.host);
-        memset(&g_macro, 0, sizeof(g_macro));
-    }
-}
-
 static void start_power_on(const char *host, const ps5_creds_t *creds) {
     cancel_tasks();
     ps5_disc_info_t info;
@@ -487,7 +380,7 @@ static void handle_pair(const char *buf, const plg_msg_t *m) {
     }
 }
 
-static void handle_command(const char *buf) {
+static void handle_command(int sock, const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
     if (!m.command[0] || m.stale) return;
@@ -504,8 +397,26 @@ static void handle_command(const char *buf) {
     long idle_s = plg_json_int(buf, "idle_timeout_s", PS5_DEFAULT_IDLE_S);
     g_idle_timeout_s = idle_s < 0 ? 0 : idle_s;
     long probe_port = plg_json_int(buf, "probe_port", 9021);
-    char macro_spec[512] = "";
-    plg_json_str(buf, "liberation_macro", macro_spec, sizeof(macro_spec));
+
+    if (plg_streq(m.command, "PortCheck")) {
+        if (!plg_once(&m)) return;
+        if (probe_port > 0 && probe_port_open(m.host, (int)probe_port)) {
+            printf("[+] %s: port %ld already open on %s (skipping sequence)\n",
+                   PS5_PLUGIN_ID, probe_port, m.host);
+            plg_reply(sock, &m, 0, "already_liberated");
+        } else {
+            plg_reply(sock, &m, 1, NULL);
+        }
+        return;
+    }
+
+    if (plg_streq(m.command, "Liberate")) {
+        if (plg_once(&m)) {
+            printf("[*] %s: Liberate is now a Hub device sequence; add PortCheck and Liberate (or LiberateMedia2) from optional_commands\n",
+                   PS5_PLUGIN_ID);
+        }
+        return;
+    }
 
     if (plg_streq(m.command, "Disconnect")) {
         cancel_tasks();
@@ -576,16 +487,7 @@ static void handle_command(const char *buf) {
         return;
     }
 
-    if (plg_streq(m.command, "Liberate")) {
-        if (plg_once(&m)) {
-            cancel_tasks();
-            release_active_keys();
-            (void)begin_macro_run(m.host, &creds, macro_spec, (int)probe_port);
-        }
-        return;
-    }
-
-    if (plg_streq(m.command, "Home") || plg_streq(m.command, "GoHome")) {
+    if (plg_streq(m.command, "GoHome") || plg_streq(m.command, "Home")) {
         if (!plg_once(&m)) return;
         cancel_tasks();
         int sret = ensure_session_async(m.host, &creds, err, sizeof(err));
@@ -736,10 +638,6 @@ static int next_loop_timeout_ms(void) {
         int rem = g_tap_release_ms > now ? (int)(g_tap_release_ms - now) : 0;
         if (rem < timeout) timeout = rem;
     }
-    if (g_macro.active) {
-        int rem = g_macro.deadline_ms > now ? (int)(g_macro.deadline_ms - now) : 0;
-        if (rem < timeout) timeout = rem;
-    }
     if (g_wake.active) {
         int rem = g_wake.next_poll_ms > now ? (int)(g_wake.next_poll_ms - now) : 0;
         if (rem < timeout) timeout = rem;
@@ -783,7 +681,7 @@ int main(int argc, char **argv) {
                     break;
                 }
                 buf[rn] = '\0';
-                handle_command(buf);
+                handle_command(sock, buf);
             }
         }
         (void)ctrl_i;
@@ -825,10 +723,9 @@ int main(int argc, char **argv) {
         }
 
         step_wake_runner();
-        step_macro_runner();
 
         if (g_idle_timeout_s > 0 && g_sess.state == PS5_SESS_CONNECTED &&
-            !g_held_btn && !g_tap_btn && !g_macro.active && !g_wake.active &&
+            !g_held_btn && !g_tap_btn && !g_wake.active &&
             now >= g_sess.last_cmd_ms + (uint64_t)g_idle_timeout_s * 1000ULL) {
             printf("[*] %s: closing idle session to %s\n", PS5_PLUGIN_ID, g_sess.host);
             ps5_session_close(&g_sess);
