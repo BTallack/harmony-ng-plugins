@@ -16,6 +16,7 @@ This repository contains official reference plugins, curated device templates, p
 | **PlayStation 5 Remote Play** | `ps5-remote` | Control PS5 consoles over LAN (PIN pairing, DualSense holds, wake/rest, OSK typing, liberation macro). | `ps5` |
 | **PlayStation 5 (AVA1)** | `ps5-ava` | Control jailbroken PS5 consoles running `ps5upload` over AVA1 (6-digit CPace pairing, direct PPSA launch, app kill/suspend, Standby/Shutdown). | `ps5` |
 | **Nintendo Switch 2 BT Wake** | `switch2-wake` | Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 / Pro Controller 2. | `switch2` |
+| **[Insignia Fire TV](insignia-fire-tv/)** | `insignia-fire-tv` | Local Fire TV remote with PIN pairing, navigation, playback and app shortcuts (experimental). | `insigniafiretv` |
 | **Android TV Remote** | `android-tv` | Send directional, media, and navigation commands to Android TV and Google TV devices over local network. | `androidtv` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung TVs from 2016: every key with holds, apps, text, power state, Wake-on-LAN. Allow-on-TV pairing. | `samsungtv` |
 | **LG webOS TV** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
@@ -35,6 +36,7 @@ Ready-made combined device configurations for Harmony-NG ([`devices/index.json`]
 | **Denon / Marantz AV receiver** | `denon-avr` | Network control of Denon and Marantz AV receivers over Telnet (port 23) or HTTP (port 8080). | TCP, HTTP, IR | `receiver` |
 | **Kodi Media Center** | `kodi` | Kodi media centers over JSON-RPC (HTTP, port 8080 by default) or Bluetooth. | HTTP, BT | `media` |
 | **Onkyo / Pioneer / Integra AV receiver** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later), and Integra network receivers over eISCP (TCP port 60128). | TCP, IR | `receiver` |
+| **Insignia Fire TV** | `insignia-fire-tv` | Network controls with optional learned infrared power. | Plugin, IR | `tv` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung Tizen TVs with the `samsung-tv` plugin over the network, with IR fallback for HDMI 1-4 inputs. | IR, Plugin | `tv` |
 | **Sonos Speaker** | `sonos` | Sonos speakers over local UPnP control (HTTP, port 1400). | HTTP | `speaker` |
 | **Sony Bravia TV** | `sony-bravia-ircc` | Sony Bravia TVs over IP control (IRCC remote codes and power with PSK), or with the `sony-bravia` plugin. | Plugin, HTTP, IR | `tv` |
@@ -54,6 +56,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── ps5-wake/                    # PS5 Bluetooth Wake plugin source & manifest
 ├── ps5-remote/                  # PS5 Remote Play plugin source, tests & manifest
 ├── switch2-wake/                # Switch 2 Bluetooth LE Wake plugin source, manifest & self-check
+├── insignia-fire-tv/            # Fire TV network remote and fake TV test
 ├── android-tv/                  # Android TV network controller source, manifest & tests
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests

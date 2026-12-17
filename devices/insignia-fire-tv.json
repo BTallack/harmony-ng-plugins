@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "insignia-fire-tv",
+  "name": "Insignia Fire TV",
+  "manufacturer": "Insignia",
+  "model": "Fire TV Edition",
+  "category": "tv",
+  "icon": "tv",
+  "description": "Local Wi-Fi control for Insignia TVs with the Fire TV remote service. PIN pairing, navigation, playback and app shortcuts. Learn infrared power separately.",
+  "transports": {
+    "plugin": {
+      "label": "Fire TV remote over Wi-Fi",
+      "id": "insignia-fire-tv",
+      "default": true,
+      "config": {
+        "host": "{{host}}"
+      },
+      "default_commands": true
+    },
+    "ir": {
+      "label": "Infrared (learn power and volume from a compatible remote)"
+    }
+  },
+  "setup": {
+    "message": "Turn on your TV. Enter its reserved IPv4 address, choose Pair with TV, then enter the four digits on screen. Test Home. For cold starts, enable infrared and learn the TV’s power command separately.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "TV IPv4 address",
+        "type": "string",
+        "placeholder": "192.168.1.60",
+        "required": true
+      }
+    ]
+  },
+  "commands": []
+}
