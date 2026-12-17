@@ -27,7 +27,7 @@ import json
 import os
 import sys
 
-BASE = 'https://github.com/iranl/harmony-ng-plugins'
+BASE = 'https://github.com/Harmony-NG/harmony-ng-plugins'
 RELEASE_KEYS = ('version', 'download_url', 'sha256', 'min_harmony_version')
 TIME64 = 'v4-time64'
 

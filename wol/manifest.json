@@ -4,7 +4,7 @@
   "version": "1.0.1",
   "author": "Harmony-NG Community",
   "description": "Turn on PCs, NAS, TVs and consoles with Wake-on-LAN. Add a Wake-on-LAN device, or give any device a command with keyCode PLUGIN:wol:<MAC>.",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/wol",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wol",
   "entrypoint": "bin/wol",
   "files": [
     "manifest.json",
