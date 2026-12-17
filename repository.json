@@ -1256,18 +1256,18 @@
     {
       "id": "ps5-remote",
       "name": "PlayStation 5 Remote Play",
-      "version": "1.0.4",
+      "version": "1.1.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
+      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
       "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.4/ps5-remote-plugin.tar.gz",
-      "sha256": "8ec299b78a99380281c52de99ac20c71685c1c5cc547511ef829f446fb605001",
+      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin.tar.gz",
+      "sha256": "ce76116d19af7a885191b081dfab808a64492721d0f94cab14dae9cb41b645ec",
       "next": [
         {
-          "version": "1.0.4",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.4/ps5-remote-plugin-v4-time64.tar.gz",
-          "sha256": "1b947c6f8d1320072600bf9a8000ef605c1f50ae0b276b11bf743c124af71709",
+          "version": "1.1.0",
+          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin-v4-time64.tar.gz",
+          "sha256": "ee570680f66134532bfb165d9387e70a7b2fd1ba892ee96af08a41ac27f3d9f7",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         }
@@ -1320,15 +1320,9 @@
           },
           {
             "key": "probe_port",
-            "label": "Liberation Port Check (TCP port, 0 = always run macro)",
+            "label": "Liberation Port Check (TCP port, 0 = always run sequence)",
             "type": "number",
             "default": 9021
-          },
-          {
-            "key": "liberation_macro",
-            "label": "Liberation Navigation Macro",
-            "type": "string",
-            "default": "home,up,right,cross,right,cross,wait:7000,circle,wait:2000,up,left,cross"
           }
         ],
         "default_commands": [
@@ -1343,10 +1337,6 @@
           {
             "name": "PowerToggle",
             "keyCode": "PLUGIN:ps5-remote:PowerToggle"
-          },
-          {
-            "name": "Liberate",
-            "keyCode": "PLUGIN:ps5-remote:Liberate"
           },
           {
             "name": "Connect",
@@ -1443,6 +1433,196 @@
           {
             "name": "PS",
             "keyCode": "PLUGIN:ps5-remote:PS"
+          }
+        ],
+        "optional_commands": [
+          {
+            "name": "PortCheck",
+            "keyCode": "PLUGIN:ps5-remote:PortCheck"
+          },
+          {
+            "name": "Liberate",
+            "transport": "macro",
+            "commandClass": "fire_once",
+            "macroSteps": [
+              {
+                "type": "command",
+                "command": "PortCheck",
+                "stopOnError": true
+              },
+              {
+                "type": "command",
+                "command": "Home"
+              },
+              {
+                "type": "delay",
+                "delay": 1000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 7000
+              },
+              {
+                "type": "command",
+                "command": "Circle"
+              },
+              {
+                "type": "delay",
+                "delay": 2000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionLeft"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              }
+            ]
+          },
+          {
+            "name": "LiberateMedia2",
+            "transport": "macro",
+            "commandClass": "fire_once",
+            "macroSteps": [
+              {
+                "type": "command",
+                "command": "PortCheck",
+                "stopOnError": true
+              },
+              {
+                "type": "command",
+                "command": "Home"
+              },
+              {
+                "type": "delay",
+                "delay": 1000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 7000
+              },
+              {
+                "type": "command",
+                "command": "Circle"
+              },
+              {
+                "type": "delay",
+                "delay": 2000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionLeft"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              }
+            ]
           }
         ]
       }
