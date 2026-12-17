@@ -61,7 +61,7 @@
       "manufacturer": "Sony",
       "model": "PlayStation 5 (BT Wake + Remote Play + AVA1)",
       "category": "console",
-      "description": "Jailbroken PS5 combining ps5-wake (Bluetooth cold wake), ps5-remote (Remote Play controls & Liberate macro), and ps5-ava (AVA1 app launching and lifecycle).",
+      "description": "Jailbroken PS5 combining ps5-wake (Bluetooth cold wake), ps5-remote (Remote Play controls & Liberate sequences), and ps5-ava (AVA1 app launching and lifecycle).",
       "transports": [
         "plugin"
       ],

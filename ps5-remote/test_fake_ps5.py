@@ -705,7 +705,14 @@ def main():
     os.makedirs(work, exist_ok=True)
     with open(dev_file, 'w', encoding='utf-8') as f:
         json.dump({'devices': []}, f)
-    plg = fake_ws.Plugin(binary, work, 'ps5-remote', env_extra={'HARMONY_DEVICES_FILE': dev_file})
+    hub_sock_path = os.path.join(work, 'hub.sock')
+    if os.path.exists(hub_sock_path):
+        os.unlink(hub_sock_path)
+    hub_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    hub_sock.bind(hub_sock_path)
+    hub_sock.settimeout(3.0)
+    plg = fake_ws.Plugin(binary, work, 'ps5-remote',
+                         env_extra={'HARMONY_DEVICES_FILE': dev_file, 'HARMONY_HUB_SOCKET': hub_sock_path})
     base_cfg = {
         'host': '127.0.0.1',
         'login_pin': ps5.login_pin,
@@ -791,14 +798,17 @@ def main():
 
         print('[*] 4. PortCheck reply')
         ps5.set_probe_open(True)
-        plg.send('PortCheck', **base_cfg)
-        fake_ws.check('PortCheck logs already open when probe_port open',
+        plg.send('PortCheck', id='pc-open', **base_cfg)
+        reply_open = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('PortCheck replies ok:false when probe_port open',
+                      reply_open == {'id': 'pc-open', 'ok': False, 'reason': 'already_liberated'} and
                       fake_ws.wait_for(lambda: plg.logged('already open on 127.0.0.1'), 3))
 
         ps5.set_probe_open(False)
-        plg.send('PortCheck', **base_cfg)
-        time.sleep(0.15)
-        fake_ws.check('PortCheck succeeds silently when probe_port closed', True)
+        plg.send('PortCheck', id='pc-closed', **base_cfg)
+        reply_closed = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('PortCheck replies ok:true when probe_port closed',
+                      reply_closed == {'id': 'pc-closed', 'ok': True})
 
         print('[*] 5. Idle timeout disconnect & PowerOff goto_bed')
         fake_ws.check('Idle timeout disconnects Takion cleanly',
@@ -853,6 +863,7 @@ def main():
                       st.get('config', {}).get('regist_key') == ps5.regist_key)
 
     finally:
+        hub_sock.close()
         plg.stop()
         ps5.stop()
 
