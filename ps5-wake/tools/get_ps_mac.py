@@ -210,7 +210,7 @@ def extract_linux() -> list[dict]:
     import fcntl
     import glob
 
-    HIDIOCGFEAT = lambda length: 0x80004807 | ((length & 0x1FFF) << 16)
+    HIDIOCGFEAT = lambda length: 0xC0004807 | ((length & 0x1FFF) << 16)
 
     results = []
     for dev_path in sorted(glob.glob("/dev/hidraw*")):
