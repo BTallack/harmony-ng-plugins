@@ -62,11 +62,10 @@ static int wake_inline(const char *cmd) {
     }
     unsigned char mac[6];
     if (wol_parse_mac(mac_s, mac) != 0) return -1;
-    wol_wake("", "", mac_s, bcast, 0);
-    return 0;
+    return wol_wake("", "", mac_s, bcast, 0) == 0 ? 0 : -2;
 }
 
-static void handle(const char *buf) {
+static void handle(int fd, const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
     if (plg_streq(m.action, "start_pair")) {
@@ -74,7 +73,14 @@ static void handle(const char *buf) {
         return;
     }
     if (!plg_once(&m) || !m.command[0]) return;
-    if (wake_inline(m.command) == 0) return;
+    int wi = wake_inline(m.command);
+    if (wi == 0) {
+        plg_reply(fd, &m, 1, NULL);
+        return;
+    } else if (wi == -2) {
+        plg_reply(fd, &m, 0, "Wake-on-LAN send failed");
+        return;
+    }
 
     if (plg_streq(m.command, "PowerOn") || plg_streq(m.command, "Wake") || plg_streq(m.command, "WakeOnLan") ||
         plg_streq(m.command, "PowerToggle")) {
@@ -83,12 +89,15 @@ static void handle(const char *buf) {
         plg_json_str(buf, "broadcast", bcast, sizeof(bcast));
         if (!mac[0] && !m.host[0]) {
             printf("[-] " ID ": the device has no MAC address set\n");
+            plg_reply(fd, &m, 0, "no MAC address set");
             return;
         }
-        wol_wake(plg_data_dir(ID), m.host, mac, bcast, (int)plg_json_int(buf, "port", 0));
+        int rc = wol_wake(plg_data_dir(ID), m.host, mac, bcast, (int)plg_json_int(buf, "port", 0));
+        plg_reply(fd, &m, rc == 0, rc == 0 ? NULL : "Wake-on-LAN send failed");
         return;
     }
     printf("[-] " ID ": unknown command '%s' (PowerOn, or a MAC address)\n", m.command);
+    plg_reply(fd, &m, 0, "unknown command");
 }
 
 int main(int argc, char **argv) {
@@ -99,7 +108,7 @@ int main(int argc, char **argv) {
     while (plg_running) {
         int r = plg_recv(fd, buf, sizeof(buf), s_find.ip[0] ? 100 : -1);
         if (r < 0) break;
-        if (r > 0) handle(buf);
+        if (r > 0) handle(fd, buf);
         if (s_find.ip[0]) find_step();
     }
     close(fd);

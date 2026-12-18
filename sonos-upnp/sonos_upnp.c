@@ -14,6 +14,7 @@
  *
  * One poll() loop, one non-blocking request at a time: the receive loop never waits on the
  * network. Nothing is written to flash. */
+#define _GNU_SOURCE /* strcasestr: before the first include */
 #include <ctype.h>
 #include <stdarg.h>
 #include "plugin.h"

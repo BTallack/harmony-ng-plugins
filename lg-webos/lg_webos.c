@@ -16,6 +16,18 @@
 #define IDLE_PING_MS 20000
 #endif
 
+/* An input command is kept until the TV shows that input: the TV may still be starting */
+#ifndef INPUT_TIMEOUT_MS
+#define INPUT_TIMEOUT_MS 60000
+#endif
+#ifndef INPUT_RETRY_MS
+#define INPUT_RETRY_MS 1500
+#endif
+#ifndef INPUT_SETTLE_MS /* a starting TV may go back to its last input: check once more */
+#define INPUT_SETTLE_MS 4000
+#endif
+#define REPLY_WAIT_MS 2000
+
 #ifndef LG_PORT_WSS
 #define LG_PORT_WSS 3001
 #endif
@@ -33,6 +45,13 @@ static struct {
     char pointer_url[256];
 } s_tv;
 static struct { char host[64]; uint64_t until_ms; } s_pair;
+static struct {
+    char host[64];          /* empty: no input wanted */
+    int n;                  /* HDMI number */
+    int confirmed_once;     /* the TV showed it, checked again after INPUT_SETTLE_MS */
+    uint64_t until_ms, next_ms;
+} s_input;
+static struct { char id[32]; int done, ok; char app[64]; } s_reply; /* the request waited for */
 static const char *s_data;
 static unsigned s_req_id;
 
@@ -92,6 +111,13 @@ static void on_msg(const char *msg) {
     char type[24], id[32];
     plg_json_str(msg, "type", type, sizeof(type));
     plg_json_str(msg, "id", id, sizeof(id));
+    if (s_reply.id[0] && strcmp(id, s_reply.id) == 0) {
+        char rv[8];
+        plg_json_str(msg, "returnValue", rv, sizeof(rv));
+        plg_json_str(msg, "appId", s_reply.app, sizeof(s_reply.app));
+        s_reply.ok = strcmp(type, "response") == 0 && strcmp(rv, "false") != 0;
+        s_reply.done = 1;
+    }
     if (strcmp(type, "registered") == 0) {
         char key[80], path[200];
         plg_json_str(msg, "client-key", key, sizeof(key));
@@ -209,6 +235,73 @@ static int button(const char *host, const char *name) {
     return -1;
 }
 
+/* A request and the TV's answer to it. 0 answered (s_reply.ok says how), -1 no answer. */
+static int ask(const char *host, const char *uri, const char *payload) {
+    memset(&s_reply, 0, sizeof(s_reply));
+    if (request(host, uri, payload) != 0) return -1;
+    snprintf(s_reply.id, sizeof(s_reply.id), "req_%u", s_req_id);
+    uint64_t end = plg_mono_ms() + REPLY_WAIT_MS;
+    while (!s_reply.done && s_ws.fd >= 0 && plg_mono_ms() < end) {
+        struct pollfd pfd = { .fd = s_ws.fd, .events = POLLIN };
+        if (ws_pending(&s_ws) || poll(&pfd, 1, 100) > 0) pump(&s_ws, 0, 1);
+    }
+    s_reply.id[0] = '\0';
+    return s_reply.done ? 0 : -1;
+}
+
+static void input_cancel(void) {
+    if (s_input.host[0]) printf("[*] " ID ": HDMI %d on %s no longer wanted\n", s_input.n, s_input.host);
+    s_input.host[0] = '\0';
+}
+
+static void input_want(const char *host, int n) {
+    snprintf(s_input.host, sizeof(s_input.host), "%s", host);
+    s_input.n = n;
+    s_input.confirmed_once = 0;
+    s_input.next_ms = 0;
+    s_input.until_ms = plg_mono_ms() + INPUT_TIMEOUT_MS;
+}
+
+/* One attempt at the wanted input. Called from the main loop until the TV shows it. */
+static void input_step(void) {
+    if (!s_input.host[0] || s_pair.host[0] || plg_mono_ms() < s_input.next_ms) return;
+    if (plg_mono_ms() > s_input.until_ms) {
+        printf("[-] " ID ": %s did not switch to HDMI %d, giving up\n", s_input.host, s_input.n);
+        s_input.host[0] = '\0';
+        return;
+    }
+    char want[32], payload[32];
+    snprintf(want, sizeof(want), "com.webos.app.hdmi%d", s_input.n);
+    snprintf(payload, sizeof(payload), "{\"inputId\":\"HDMI_%d\"}", s_input.n);
+    int wait_ms = INPUT_RETRY_MS;
+    if (ask(s_input.host, "com.webos.applicationManager/getForegroundAppInfo", NULL) != 0) {
+        /* off or still starting: a fresh connection and registration next time. Without a
+         * client key the connection is kept, so that the TV does not ask again. */
+        char key[80] = "", path[200];
+        key_path(s_input.host, path, sizeof(path));
+        plg_read_file(path, key, sizeof(key));
+        if (key[0]) tv_close();
+    } else if (s_reply.ok && strcmp(s_reply.app, want) == 0) {
+        if (s_input.confirmed_once) {
+            printf("[+] " ID ": %s is on HDMI %d\n", s_input.host, s_input.n);
+            s_input.host[0] = '\0';
+            return;
+        }
+        s_input.confirmed_once = 1;
+        wait_ms = INPUT_SETTLE_MS;
+    } else {
+        int readable = s_reply.ok;
+        s_input.confirmed_once = 0;
+        if (ask(s_input.host, "tv/switchInput", payload) == 0 && s_reply.ok && !readable) {
+            /* this TV does not tell its input: its acceptance is all there is */
+            printf("[+] " ID ": %s accepted HDMI %d\n", s_input.host, s_input.n);
+            s_input.host[0] = '\0';
+            return;
+        }
+    }
+    s_input.next_ms = plg_mono_ms() + (uint64_t)wait_ms;
+}
+
 typedef struct { const char *name, *value; } map_t;
 /* Remote buttons (pointer socket names) */
 static const map_t s_buttons[] = {
@@ -265,6 +358,7 @@ static void handle(const char *buf) {
             return;
         }
         long t = plg_json_int(buf, "timeout_s", 45);
+        input_cancel();
         snprintf(s_pair.host, sizeof(s_pair.host), "%s", m.host);
         s_pair.until_ms = plg_mono_ms() + (uint64_t)(t > 5 ? t - 2 : 3) * 1000;
         tv_close();
@@ -279,10 +373,15 @@ static void handle(const char *buf) {
     if (!b && is_raw_button(cmd)) b = cmd;
     if (b) {
         if (m.is_release || (m.is_repeat && !repeats(b))) return;
+        /* someone is using the TV: stop insisting on an input. Volume does not say that. */
+        if (strcmp(b, "VOLUMEUP") && strcmp(b, "VOLUMEDOWN") && strcmp(b, "MUTE")) input_cancel();
         if (button(m.host, b) != 0) printf("[-] " ID ": button %s not sent to %s\n", b, m.host);
         return;
     }
     if (!plg_once(&m)) return; /* everything below acts once per button */
+    if (plg_streq(cmd, "Disconnect") || plg_streq(cmd, "PowerOff") || plg_streq(cmd, "PowerToggle") ||
+        plg_prefix(cmd, "app:") || plg_prefix(cmd, "launch:") || plg_prefix(cmd, "channel:"))
+        input_cancel();
 
     if (plg_streq(cmd, "Disconnect")) {
         if (s_ws.fd >= 0) printf("[*] " ID ": disconnected from %s\n", s_tv.host);
@@ -307,8 +406,7 @@ static void handle(const char *buf) {
     } else if (plg_prefix(cmd, "HDMI")) {
         const char *n = cmd + 4;
         while (*n == ' ' || *n == '_') n++;
-        snprintf(payload, sizeof(payload), "{\"inputId\":\"HDMI_%c\"}", *n >= '1' && *n <= '9' ? *n : '1');
-        request(m.host, "tv/switchInput", payload);
+        input_want(m.host, *n >= '1' && *n <= '9' ? *n - '0' : 1);
     } else if (plg_prefix(cmd, "app:") || plg_prefix(cmd, "launch:")) {
         const char *app = strchr(cmd, ':') + 1;
         const char *id = lookup(s_apps, app);
@@ -350,12 +448,13 @@ int main(int argc, char **argv) {
         struct pollfd pfd[3] = { { .fd = fd, .events = POLLIN }, { .fd = s_ws.fd, .events = POLLIN },
                                  { .fd = s_pws.fd, .events = POLLIN } };
         int pending = ws_pending(&s_ws) || ws_pending(&s_pws);
-        int pr = pending ? 1 : poll(pfd, 3, s_pair.host[0] ? 100 : 1000);
+        int pr = pending ? 1 : poll(pfd, 3, s_pair.host[0] || s_input.host[0] ? 100 : 1000);
         if (pr < 0 && errno != EINTR) break;
         if (s_ws.fd >= 0 && (ws_pending(&s_ws) || (pfd[1].revents & (POLLIN | POLLHUP | POLLERR)))) pump(&s_ws, 0, 1);
         if (s_pws.fd >= 0 && (ws_pending(&s_pws) || (pfd[2].revents & (POLLIN | POLLHUP | POLLERR)))) pump(&s_pws, 0, 1);
         if (s_pair.host[0] && plg_mono_ms() > s_pair.until_ms) pair_end(0, "No answer on the TV: choose Accept when it asks, then pair again");
         if (pr > 0 && (pfd[0].revents & POLLIN) && plg_recv(fd, buf, sizeof(buf), 0) > 0) handle(buf);
+        input_step();
     }
     tv_close();
     close(fd);

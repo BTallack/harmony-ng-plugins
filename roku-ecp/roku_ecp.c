@@ -177,7 +177,7 @@ static int send_roku_key(const char *ip, int port, const char *endpoint, const c
 }
 
 /* One Lit_ keypress per character, a multi-byte UTF-8 character encoded whole */
-static void send_roku_text(const char *ip, int port, const char *text) {
+static int send_roku_text(const char *ip, int port, const char *text) {
     const unsigned char *p = (const unsigned char *)text;
     while (*p) {
         size_t len = 1;
@@ -191,9 +191,10 @@ static void send_roku_text(const char *ip, int port, const char *text) {
 
         char path[64] = "keypress/Lit_";
         url_append(path, sizeof(path), ch, NULL);
-        if (send_roku_http_post(ip, port, path) != 0) return; /* one timeout, not one per character */
+        if (send_roku_http_post(ip, port, path) != 0) return -1; /* one timeout, not one per character */
         usleep(30000);
     }
+    return 0;
 }
 
 static int hex_nibble(char c) {
@@ -265,7 +266,29 @@ static void release_held(void) {
     s_held.key[0] = '\0';
 }
 
-static void handle_message(const char *buf) {
+static void send_hub_reply(int sfd, const char *req_id, int ok, const char *reason) {
+    if (!req_id || !req_id[0]) return;
+    const char *hub_sock = getenv("HARMONY_HUB_SOCKET");
+    if (!hub_sock || !hub_sock[0]) return;
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    if (strlen(hub_sock) >= sizeof(sun.sun_path)) return;
+    snprintf(sun.sun_path, sizeof(sun.sun_path), "%s", hub_sock);
+    char msg[256];
+    if (reason && reason[0]) {
+        snprintf(msg, sizeof(msg), "{\"id\":\"%s\",\"ok\":%s,\"reason\":\"%s\"}",
+                 req_id, ok ? "true" : "false", reason);
+    } else {
+        snprintf(msg, sizeof(msg), "{\"id\":\"%s\",\"ok\":%s}", req_id, ok ? "true" : "false");
+    }
+    sendto(sfd, msg, strlen(msg), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+}
+
+static void handle_message(int sfd, const char *buf) {
+    char req_id[32];
+    extract_json_str(buf, "id", req_id, sizeof(req_id));
+
     char ip[64];
     extract_json_str(buf, "ip_address", ip, sizeof(ip));
     if (!ip[0]) extract_json_str(buf, "host", ip, sizeof(ip));
@@ -285,7 +308,10 @@ static void handle_message(const char *buf) {
     int is_press = strcmp(action, "press") == 0;
     int is_release = strcmp(action, "release") == 0;
 
-    if (!cmd[0] || !ip[0]) return;
+    if (!cmd[0] || !ip[0]) {
+        if (req_id[0] && !ip[0]) send_hub_reply(sfd, req_id, 0, "no host configured");
+        return;
+    }
 
     char ts_str[24];
     extract_json_str(buf, "ts", ts_str, sizeof(ts_str));
@@ -301,14 +327,16 @@ static void handle_message(const char *buf) {
     if (is_launch || is_text) {
         if (is_repeat || is_release) return;
         release_held();
+        int rc;
         if (is_launch) {
             char path[512] = "launch/";
             /* Kept as written: the query (contentId=...&mediaType=...) and its own escapes */
             url_append(path, sizeof(path), strchr(cmd, ':') + 1, "?&=%+");
-            send_roku_http_post(ip, port, path);
+            rc = send_roku_http_post(ip, port, path);
         } else {
-            send_roku_text(ip, port, cmd + 5);
+            rc = send_roku_text(ip, port, cmd + 5);
         }
+        send_hub_reply(sfd, req_id, rc == 0, rc == 0 ? NULL : "Roku ECP request failed");
         return;
     }
 
@@ -318,6 +346,7 @@ static void handle_message(const char *buf) {
 
     if (is_release) {
         if (same) release_held();  /* else already released by the hold deadline */
+        send_hub_reply(sfd, req_id, 1, NULL);
         return;
     }
     if (is_repeat && same) {       /* the Roku repeats a held key itself */
@@ -326,14 +355,17 @@ static void handle_message(const char *buf) {
     }
     release_held();
     if (is_press || is_repeat) {   /* a repeat with no held key: its press was lost */
-        if (send_roku_key(ip, port, "keydown", key) == 0) {
+        int rc = send_roku_key(ip, port, "keydown", key);
+        if (rc == 0) {
             snprintf(s_held.key, sizeof(s_held.key), "%s", key);
             snprintf(s_held.ip, sizeof(s_held.ip), "%s", ip);
             s_held.port = port;
             s_held.last_ms = mono_ms();
         }
+        send_hub_reply(sfd, req_id, rc == 0, rc == 0 ? NULL : "Roku ECP request failed");
     } else {
-        send_roku_key(ip, port, "keypress", key);
+        int rc = send_roku_key(ip, port, "keypress", key);
+        send_hub_reply(sfd, req_id, rc == 0, rc == 0 ? NULL : "Roku ECP request failed");
     }
 }
 
@@ -390,7 +422,7 @@ int main(int argc, char **argv) {
             break;
         }
         buf[n] = '\0';  /* an empty datagram is ignored: it used to stop the daemon */
-        handle_message(buf);
+        handle_message(sfd, buf);
     }
 
     release_held();

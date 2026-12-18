@@ -1,11 +1,11 @@
 {
   "id": "ps5-remote",
   "name": "PlayStation 5 Remote Play",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
-  "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
+  "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-remote",
   "entrypoint": "bin/ps5_remote",
   "requires_libs": [
     "libbearssl.so.0"
@@ -73,29 +73,15 @@
       },
       {
         "key": "probe_port",
-        "label": "Liberation Port Check (TCP port, 0 = always run macro)",
+        "label": "Liberation Port Check (TCP port, 0 = always run sequence)",
         "type": "number",
         "default": 9021
-      },
-      {
-        "key": "liberation_macro",
-        "label": "Liberation Navigation Macro",
-        "type": "string",
-        "default": "home,up,right*3,cross:500,up*2,cross:500,right,cross*3:2000"
-      },
-      {
-        "key": "settle_wait_s",
-        "label": "Wait After PowerOn Before Liberating (seconds)",
-        "type": "number",
-        "default": 20
       }
     ],
     "default_commands": [
       { "name": "PowerOn", "keyCode": "PLUGIN:ps5-remote:PowerOn" },
       { "name": "PowerOff", "keyCode": "PLUGIN:ps5-remote:PowerOff" },
       { "name": "PowerToggle", "keyCode": "PLUGIN:ps5-remote:PowerToggle" },
-      { "name": "Liberate", "keyCode": "PLUGIN:ps5-remote:Liberate" },
-      { "name": "PowerOnAndLiberate", "keyCode": "PLUGIN:ps5-remote:PowerOnAndLiberate" },
       { "name": "Connect", "keyCode": "PLUGIN:ps5-remote:Connect" },
       { "name": "Disconnect", "keyCode": "PLUGIN:ps5-remote:Disconnect" },
       { "name": "Home", "keyCode": "PLUGIN:ps5-remote:GoHome" },
@@ -120,6 +106,65 @@
       { "name": "Share", "keyCode": "PLUGIN:ps5-remote:Share" },
       { "name": "Touchpad", "keyCode": "PLUGIN:ps5-remote:Touchpad" },
       { "name": "PS", "keyCode": "PLUGIN:ps5-remote:PS" }
+    ],
+    "optional_commands": [
+      { "name": "PortCheck", "keyCode": "PLUGIN:ps5-remote:PortCheck" },
+      {
+        "name": "Liberate",
+        "transport": "macro",
+        "commandClass": "fire_once",
+        "macroSteps": [
+          { "type": "command", "command": "PortCheck", "stopOnError": true },
+          { "type": "command", "command": "Home" },
+          { "type": "delay", "delay": 1000 },
+          { "type": "command", "command": "DirectionUp" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "DirectionRight" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "Cross" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "DirectionRight" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "Cross" },
+          { "type": "delay", "delay": 7000 },
+          { "type": "command", "command": "Circle" },
+          { "type": "delay", "delay": 2000 },
+          { "type": "command", "command": "DirectionUp" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "DirectionLeft" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "Cross" }
+        ]
+      },
+      {
+        "name": "LiberateMedia2",
+        "transport": "macro",
+        "commandClass": "fire_once",
+        "macroSteps": [
+          { "type": "command", "command": "PortCheck", "stopOnError": true },
+          { "type": "command", "command": "Home" },
+          { "type": "delay", "delay": 1000 },
+          { "type": "command", "command": "DirectionUp" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "DirectionRight" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "Cross" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "DirectionRight" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "DirectionRight" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "Cross" },
+          { "type": "delay", "delay": 7000 },
+          { "type": "command", "command": "Circle" },
+          { "type": "delay", "delay": 2000 },
+          { "type": "command", "command": "DirectionUp" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "DirectionLeft" },
+          { "type": "delay", "delay": 350 },
+          { "type": "command", "command": "Cross" }
+        ]
+      }
     ]
   }
 }

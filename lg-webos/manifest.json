@@ -1,10 +1,10 @@
 {
   "id": "lg-webos",
   "name": "LG webOS TV",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Harmony-NG Community",
   "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/lg-webos",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lg-webos",
   "entrypoint": "bin/lg_webos",
   "requires_libs": [
     "libbearssl.so.0"

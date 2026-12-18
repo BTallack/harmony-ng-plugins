@@ -34,6 +34,7 @@
 #define TLV_CERTIFICATE    0x09
 #define TLV_SIGNATURE      0x0A
 #define TLV_PERMISSIONS    0x0B
+#define TLV_NAME           0x11
 
 #define COMP_MSG_EVENT     1
 #define COMP_MSG_REQUEST   2
@@ -100,9 +101,6 @@ static const atv_cmd_map_t ATV_CMD_MAP[] = {
     {"PowerOff", HID_SLEEP},
     {"Wake", HID_WAKE},
     {"PlayPause", HID_PLAY_PAUSE},
-    {"Play", HID_PLAY_PAUSE},
-    {"Pause", HID_PLAY_PAUSE},
-    {"Stop", HID_PLAY_PAUSE},
     {"ChannelUp", HID_CHANNEL_UP},
     {"ChannelDown", HID_CHANNEL_DOWN},
     {"Guide", HID_GUIDE},
@@ -110,14 +108,42 @@ static const atv_cmd_map_t ATV_CMD_MAP[] = {
     {"Next", HID_PAGE_UP},
     {"FastForward", HID_PAGE_UP},
     {"Fwd", HID_PAGE_UP},
-    {"SkipForward", HID_PAGE_UP},
     {"PageDown", HID_PAGE_DOWN},
     {"Prev", HID_PAGE_DOWN},
     {"Previous", HID_PAGE_DOWN},
     {"Rewind", HID_PAGE_DOWN},
     {"Rev", HID_PAGE_DOWN},
-    {"SkipBackward", HID_PAGE_DOWN},
 };
+
+/* Media Control commands (_mcc), sent as one request each: a discrete Play and Pause (not the
+ * PlayPause toggle, so an activity's Play never pauses and Stop never resumes), tracks, and SkipBy in seconds as the
+ * Siri Remote's ring skips (pyatv skip_forward / skip_backward). Looked up before ATV_CMD_MAP. */
+enum { MCC_PLAY = 1, MCC_PAUSE = 2, MCC_NEXT_TRACK = 3, MCC_PREVIOUS_TRACK = 4, MCC_SKIP_BY = 7 };
+
+typedef struct {
+    const char *name;
+    int mcc;
+    int skip_s;
+} atv_media_map_t;
+
+static const atv_media_map_t ATV_MEDIA_MAP[] = {
+    {"Play", MCC_PLAY, 0},
+    {"Pause", MCC_PAUSE, 0},
+    {"Stop", MCC_PAUSE, 0}, /* tvOS has no Stop: Pause, never the toggle that resumes */
+    {"NextTrack", MCC_NEXT_TRACK, 0},
+    {"PreviousTrack", MCC_PREVIOUS_TRACK, 0},
+    {"SkipForward", MCC_SKIP_BY, 10},
+    {"SkipBackward", MCC_SKIP_BY, -10},
+    {"SkipBack", MCC_SKIP_BY, -10},
+};
+
+static const atv_media_map_t *atv_map_media(const char *cmd) {
+    if (!cmd || !cmd[0]) return NULL;
+    for (size_t i = 0; i < sizeof(ATV_MEDIA_MAP) / sizeof(ATV_MEDIA_MAP[0]); i++) {
+        if (plg_streq(cmd, ATV_MEDIA_MAP[i].name)) return &ATV_MEDIA_MAP[i];
+    }
+    return NULL;
+}
 
 static atv_hid_cmd_t atv_map_command(const char *cmd) {
     if (!cmd || !cmd[0]) return HID_UNKNOWN;
@@ -286,6 +312,15 @@ static int opack_bytes(opack_buf_t *o, const void *data, size_t n) {
         return -1;
     }
     return opack_put_raw(o, data, n);
+}
+
+/* OPACK float64 (0x36, little endian): SkipBy's _skpS */
+static int opack_double(opack_buf_t *o, double v) {
+    uint64_t u;
+    memcpy(&u, &v, 8);
+    uint8_t b[9] = {0x36};
+    for (int i = 0; i < 8; i++) b[1 + i] = (uint8_t)(u >> (8 * i));
+    return opack_put_raw(o, b, 9);
 }
 
 static int opack_int(opack_buf_t *o, int64_t v) {
@@ -647,7 +682,7 @@ static int atv_mdns_parse_reply(const uint8_t *pkt, size_t len,
     return 0;
 }
 
-static int atv_mdns_discover_port(const char *host, int timeout_ms) {
+static int atv_mdns_discover_port(const char *host, int timeout_ms, int max_retries, int log_errors, const char* log_prefix) {
     struct in_addr addr;
     uint32_t target_ip = (plg_resolve_ipv4(host, &addr) == 0) ? addr.s_addr : 0;
     const char *mdns_ip = getenv("ATV_MDNS_ADDR");
@@ -667,28 +702,108 @@ static int atv_mdns_discover_port(const char *host, int timeout_ms) {
         return 0;
     }
 
+    uint32_t raw_mdns_ip = ntohl(dst.sin_addr.s_addr);
+    int mdns_ip_is_multicast = (raw_mdns_ip >= 0xe0000000U && raw_mdns_ip <= 0xefffffffU);
+    int require_multicast_mdns_answer = mdns_ip_is_multicast;
+    
+    if (require_multicast_mdns_answer) {
+        int multicast_setup_failed = 0;
+
+        do {
+            int reuse = 1;
+            if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) != 0
+#if SO_REUSEPORT
+                || setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &reuse, sizeof(reuse)) != 0
+#endif
+            )
+            {
+                if (log_errors)
+                    printf("[d] %s: setsockopt(SO_REUSEADDR/PORT) failed for mDNS multicast: %s\n", log_prefix, strerror(errno));
+
+                multicast_setup_failed = 1;
+                break;
+            }
+
+            struct sockaddr_in local;
+            memset(&local, 0, sizeof(local));
+            local.sin_family = AF_INET;
+            local.sin_port = htons((uint16_t)mdns_port);
+            local.sin_addr.s_addr = htonl(INADDR_ANY);
+
+            if (bind(fd, (struct sockaddr *)&local, sizeof(local)) != 0)
+            {
+                if (log_errors)
+                    printf("[d] %s: bind() failed for mDNS port %d: %s\n", log_prefix, mdns_port, strerror(errno));
+                multicast_setup_failed = 1;
+                break;
+            }
+
+            struct ip_mreq mreq;
+            memset(&mreq, 0, sizeof(mreq));
+            mreq.imr_multiaddr = dst.sin_addr;
+            mreq.imr_interface.s_addr = htonl(INADDR_ANY);
+
+            if (setsockopt(fd, IPPROTO_IP, IP_ADD_MEMBERSHIP, &mreq, sizeof(mreq)) != 0)
+            {
+                if (log_errors)
+                    printf("[d] %s: setsockopt(IP_ADD_MEMBERSHIP) failed for mDNS multicast: %s\n", log_prefix, strerror(errno));
+                multicast_setup_failed = 1;
+                break;
+            }
+
+            // Required by RFC 6762 Section 6.3: "The TTL of multicast DNS messages MUST be set to 255."
+            unsigned char ttl = 255;
+            if (setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, &ttl, sizeof(ttl)) != 0)
+            {
+                if (log_errors)
+                    printf("[d] %s: setsockopt(IP_MULTICAST_TTL) failed for mDNS multicast: %s\n", log_prefix, strerror(errno));
+                multicast_setup_failed = 1;
+                break;
+            }
+        } while (0);
+
+        if (multicast_setup_failed) {
+            // fallback to local ephemeral port for unicast mDNS queries if multicast setup fails
+            close(fd);
+            fd = socket(AF_INET, SOCK_DGRAM, 0);
+            if (fd < 0) return 0;
+
+            require_multicast_mdns_answer = 0;
+        }
+    }
+
     /* Standard DNS PTR query for _companion-link._tcp.local. */
-    static const uint8_t query[] = {
+    uint8_t query[] = {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         15, '_', 'c', 'o', 'm', 'p', 'a', 'n', 'i', 'o', 'n', '-', 'l', 'i', 'n', 'k',
         4, '_', 't', 'c', 'p',
         5, 'l', 'o', 'c', 'a', 'l', 0,
-        0x00, 0x0C, 0x80, 0x01
+        0x00, 0x0C, 0x00, 0x01
     };
-    sendto(fd, query, sizeof(query), 0, (struct sockaddr *)&dst, sizeof(dst));
+    
+    if (!require_multicast_mdns_answer) query[sizeof(query) - 2] |= 0x80; /* set the QU bit for unicast mDNS */
 
-    uint64_t deadline = plg_mono_ms() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 1200);
+    if (max_retries < 0) max_retries = 0;
+    if (timeout_ms <= 0) timeout_ms = 1200; /* default timeout */
     int found_port = 0;
-    while (plg_mono_ms() < deadline) {
-        uint64_t rem = deadline - plg_mono_ms();
-        struct pollfd pfd = {.fd = fd, .events = POLLIN};
-        int pr = poll(&pfd, 1, (int)(rem > 250 ? 250 : rem));
-        if (pr <= 0) continue;
-        uint8_t rx[1500];
-        ssize_t n = recv(fd, rx, sizeof(rx), 0);
-        if (n > 12) {
-            found_port = atv_mdns_parse_reply(rx, (size_t)n, target_ip, host);
-            if (found_port > 0) break;
+
+    for (int attempt = 0; attempt <= max_retries && found_port == 0; attempt++) {
+        sendto(fd, query, sizeof(query), 0, (struct sockaddr *)&dst, sizeof(dst));
+
+        uint64_t deadline = plg_mono_ms() + (uint64_t)(timeout_ms);
+        timeout_ms += timeout_ms/2; /* exponential backoff for retries */
+   
+        while (plg_mono_ms() < deadline) {
+            uint64_t rem = deadline - plg_mono_ms();
+            struct pollfd pfd = {.fd = fd, .events = POLLIN};
+            int pr = poll(&pfd, 1, (int)(rem > 250 ? 250 : rem));
+            if (pr <= 0) continue;
+            uint8_t rx[1500];
+            ssize_t n = recv(fd, rx, sizeof(rx), 0);
+            if (n > 12) {
+                found_port = atv_mdns_parse_reply(rx, (size_t)n, target_ip, host);
+                if (found_port > 0) break;
+            }
         }
     }
     close(fd);

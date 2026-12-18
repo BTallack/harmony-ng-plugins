@@ -18,6 +18,11 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
+
+def check_seen(name, cond, seen):
+    """check(), naming what the fake Apple TV received when it fails"""
+    check(name if cond else f'{name} (got {seen})', cond)
+
 BIN, WORK = sys.argv[1], sys.argv[2]
 
 # =========================================================================
@@ -319,6 +324,12 @@ def opack_unpack(data):
             v = int.from_bytes(data[pos:pos + n], 'little')
             objs.append(v)
             return v, pos + n
+        if t == 0x35:
+            v = struct.unpack('<f', data[pos:pos + 4])[0]
+            return v, pos + 4
+        if t == 0x36:
+            v = struct.unpack('<d', data[pos:pos + 8])[0]
+            return v, pos + 8
         if 0x40 <= t <= 0x60:
             n = t - 0x40
             s = data[pos:pos + n].decode()
@@ -398,6 +409,7 @@ class FakeAppleTV:
         self.pk = ed_pubkey(self.sk)
         self.paired_clients = {}  # client_id -> client_ltpk
         self.attention_state = 3  # 3 = Awake, 1 = Asleep
+        self.mcc_error = False  # answer _mcc with an error (_em), as with no app playing
         self.events = queue.Queue()
         self.srv = socket.socket()
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -440,6 +452,7 @@ class FakeAppleTV:
                 tlv = tlv_unpack(msg['_pd'])
                 st = tlv[6][0]
                 if st == 1:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     srp_salt = secrets.token_bytes(16)
                     up = hashlib.sha512(f'Pair-Setup:{self.pin}'.encode()).digest()
                     x = int.from_bytes(hashlib.sha512(srp_salt + up).digest(), 'big')
@@ -450,6 +463,7 @@ class FakeAppleTV:
                     resp = opack_pack({'_pd': tlv_pack([(6, b'\x02'), (2, srp_salt), (3, srp_B.to_bytes(384, 'big'))])})
                     send_frame(sock, 4, resp)
                 elif st == 3:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     A_bytes = tlv[3]
                     A = int.from_bytes(A_bytes, 'big')
                     B_bytes = srp_B.to_bytes(384, 'big')
@@ -467,6 +481,7 @@ class FakeAppleTV:
                     m2 = hashlib.sha512(A_bytes + exp_m1 + srp_K).digest()
                     send_frame(sock, 4, opack_pack({'_pd': tlv_pack([(6, b'\x04'), (4, m2)])}))
                 elif st == 5:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     enc_key = hkdf_sha512(srp_K, b'Pair-Setup-Encrypt-Salt', b'Pair-Setup-Encrypt-Info', 32)
                     sub = tlv_unpack(aead_open(enc_key, b'\x00\x00\x00\x00PS-Msg05', b'', tlv[5]))
                     cid, cpk, csig = sub[1], sub[3], sub[10]
@@ -486,6 +501,7 @@ class FakeAppleTV:
                 tlv = tlv_unpack(msg['_pd'])
                 st = tlv[6][0]
                 if st == 1:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     cli_eph = tlv[3]
                     srv_eph_sk = secrets.token_bytes(32)
                     srv_eph_pk = x25519(srv_eph_sk, bytes([9]) + b'\x00' * 31)
@@ -496,6 +512,7 @@ class FakeAppleTV:
                     enc_out = aead_seal(pv_key, b'\x00\x00\x00\x00PV-Msg02', b'', sub_out)
                     send_frame(sock, 6, opack_pack({'_pd': tlv_pack([(6, b'\x02'), (3, srv_eph_pk), (5, enc_out)])}))
                 elif st == 3:
+                    send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
                     sub = tlv_unpack(aead_open(pv_key, b'\x00\x00\x00\x00PV-Msg03', b'', tlv[5]))
                     cid, csig = sub[1], sub[10]
                     cpk = self.paired_clients.get(cid)
@@ -508,7 +525,8 @@ class FakeAppleTV:
                     send_frame(sock, 6, opack_pack({'_pd': tlv_pack([(6, b'\x04')])}))
 
             elif ftype == 8:  # E_OPACK
-                nonce = b'\x00\x00\x00\x00' + rx_ctr.to_bytes(8, 'little')
+                send_frame(sock, 1, bytes()) # keep-alive NOOP should be handled accordingly if sent inbetween messages
+                nonce = rx_ctr.to_bytes(12, 'little')
                 rx_ctr += 1
                 plain = aead_open(rx_key, nonce, hdr, payload)
                 req = opack_unpack(plain)
@@ -528,9 +546,12 @@ class FakeAppleTV:
                     elif content.get('_hidC') == 13:
                         self.attention_state = 3
 
-                rplain = opack_pack({'_t': 3, '_x': xid, '_c': resp_c})
+                resp = {'_t': 3, '_x': xid, '_c': resp_c}
+                if cmd == '_mcc' and self.mcc_error:
+                    resp['_em'] = 'No media player'
+                rplain = opack_pack(resp)
                 rhdr = bytes([8]) + (len(rplain) + 16).to_bytes(3, 'big')
-                tnonce = b'\x00\x00\x00\x00' + tx_ctr.to_bytes(8, 'little')
+                tnonce = tx_ctr.to_bytes(12, 'little')
                 tx_ctr += 1
                 sock.sendall(rhdr + aead_seal(tx_key, tnonce, rhdr, rplain))
 
@@ -552,36 +573,152 @@ def encode_dns_name(name):
 
 
 class FakeMDNS:
-    def __init__(self, target_host, target_port):
+    FAKE_MDNS_GRP = '224.0.0.151' # Fake multicast group to avoid leaking fake mDNS to the network
+    FAKE_MDNS_PORT = 35353
+
+    def __init__(self, target_host, target_port, listen_address='127.0.0.1', listen_port=0, exclusive_listen_port=False):
         self.target_host = target_host
         self.target_port = target_port
         self.queries = 0
+        self.lastQueryWasUnicast = False
+        self.local_address = listen_address
+        self.local_port = listen_port
+
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.sock.bind(('127.0.0.1', 0))
+        self.sock.settimeout(0.5)
+
+        try:
+            first_octet = socket.inet_aton(listen_address)[0]
+        except OSError:
+            first_octet = 0
+        self.multicast = 224 <= first_octet <= 239 and listen_port != 0
+        if self.multicast and not exclusive_listen_port:
+            self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if hasattr(socket, "SO_REUSEPORT"):
+                self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+
+        self.sock.bind(('0.0.0.0' if self.multicast else listen_address, listen_port))
+
+        if self.multicast:
+            membership = struct.pack(
+                '4s4s',
+                socket.inet_aton(listen_address),
+                socket.inet_aton('0.0.0.0')
+            )
+            self.sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
+
         self.port = self.sock.getsockname()[1]
-        threading.Thread(target=self._run, daemon=True).start()
+
+        self.stop_event = threading.Event()
+        self.ignore_next_query_event = threading.Event()
+
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def kill(self):
+        self.stop_event.set()
+        self.thread.join()
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+    def ignoreNextQuery(self):
+        self.ignore_next_query_event.set()
+
+    def parseQuery(self, pkt):
+        if len(pkt) < 12:
+            return None, None, None
+
+        _, _, qdcount, _, _, _ = struct.unpack_from('!HHHHHH', pkt, 0)
+        if qdcount < 1:
+            return None, None, None
+
+        offset = 12
+        labels = []
+        visited = set()
+        question_end = None
+
+        while True:
+            if offset >= len(pkt) or offset in visited:
+                return None, None, None
+            visited.add(offset)
+
+            length = pkt[offset]
+            if length == 0:
+                offset = question_end if question_end is not None else offset + 1
+                break
+            if length & 0xc0 == 0xc0:
+                if offset + 1 >= len(pkt):
+                    return None, None, None
+                if question_end is None:
+                    question_end = offset + 2
+                pointer = ((length & 0x3f) << 8) | pkt[offset + 1]
+                offset = pointer
+                continue
+            if length & 0xc0:
+                return None, None, None
+
+            offset += 1
+            if offset + length > len(pkt):
+                return None, None, None
+            labels.append(pkt[offset:offset + length].decode('ascii', errors='replace'))
+            offset += length
+
+        if offset + 4 > len(pkt):
+            return None, None, None
+
+        qtype, qclass = struct.unpack_from('!HH', pkt, offset)
+        qname = '.'.join(labels)
+        return qname, qtype, qclass
 
     def _run(self):
-        while True:
+        while not self.stop_event.is_set():
             try:
-                _, addr = self.sock.recvfrom(1024)
+                pkt, addr = self.sock.recvfrom(1024)
+            except TimeoutError:
+                continue
             except OSError:
                 return
+            
+            qname, qtype, qclass = self.parseQuery(pkt)
+            if qname is None or qtype is None or qclass is None:
+                continue
+            queryUnicast = (qclass & 0x8000) != 0
+            self.lastQueryWasUnicast = queryUnicast
+
             self.queries += 1
+
+            if (self.ignore_next_query_event.is_set()):
+                self.ignore_next_query_event.clear()
+                continue
+            
             srv_name = encode_dns_name('FakeATV._companion-link._tcp.local')
             tgt_name = encode_dns_name(self.target_host)
             srv_rd = struct.pack('!HHH', 0, 0, self.target_port) + tgt_name
             ans1 = srv_name + struct.pack('!HHIH', 33, 1, 120, len(srv_rd)) + srv_rd
             ans2 = tgt_name + struct.pack('!HHIH', 1, 1, 120, 4) + socket.inet_aton('127.0.0.1')
             pkt = struct.pack('!HHHHHH', 0, 0x8400, 0, 2, 0, 0) + ans1 + ans2
-            self.sock.sendto(pkt, addr)
+
+            if queryUnicast:
+                response_address = addr
+            else:
+                response_address = (self.local_address, self.local_port) if self.multicast else addr
+                
+            self.sock.sendto(pkt, response_address)
 
 
 tv1 = FakeAppleTV(pin='4242', atv_id='ATV-LIVING')
-tv2 = FakeAppleTV(pin='7788', atv_id='ATV-BEDROOM')
-mdns = FakeMDNS('fakeatv.local', tv1.port)
+tv2 = FakeAppleTV(pin='0788', atv_id='ATV-BEDROOM')
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address='127.0.0.1', listen_port=0)
 
-p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': '127.0.0.1', 'ATV_MDNS_PORT': str(mdns.port)})
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': '127.0.0.1', 'ATV_MDNS_PORT': str(mdns.port), 'ATV_DEBUG': '1'})
+
+for invalid in (-1, 65536):
+    p.clear_status()
+    p.send('Pair', action='start_pair', host='127.0.0.1', port=invalid)
+    st = p.status(timeout=5)
+    check('invalid port rejected', st and not st['ok'] and 'port' in st['message'])
 
 # 1. Wrong PIN rejection (using mDNS port=0 discovery)
 p.clear_status()
@@ -589,6 +726,7 @@ p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
 st = p.status(timeout=5)
 check('start_pair reports pin stage', st and st['ok'] and st['stage'] == 'pin')
 check('mDNS queried for port=0', mdns.queries >= 1)
+check('mDNS query requested unicast response', mdns.lastQueryWasUnicast)
 
 p.clear_status()
 p.send('Pair', action='finish_pair', host='127.0.0.1', pin='0000')
@@ -647,6 +785,46 @@ p.send('https://tv.apple.com/show/test', action='tap', host='127.0.0.1', port=0)
 ev = tv1.next_event()
 check('deep link uses _urlS', ev and ev[0] == '_launchApp' and ev[1].get('_urlS') == 'https://tv.apple.com/show/test')
 
+# 7b. App Switcher and Media Control: discrete Play/Pause, Stop as Pause, SkipBy seconds
+p.send('AppSwitcher', action='tap', host='127.0.0.1', port=0)
+evs = [tv1.next_event() for _ in range(4)]
+check_seen('AppSwitcher sends Home down, up, down, up',
+      all(e and e[0] == '_hidC' and e[1]['_hidC'] == 7 for e in evs) and
+      [e[1]['_hBtS'] for e in evs] == [1, 2, 1, 2], str(evs))
+p.send('AppSwitcher', action='release', host='127.0.0.1', port=0)
+check('AppSwitcher release sends nothing', tv1.next_event(timeout=0.2) is None)
+
+for name, want in (('Play', 1), ('Pause', 2), ('Stop', 2), ('NextTrack', 3), ('PreviousTrack', 4)):
+    p.send(name, action='tap', host='127.0.0.1', port=0)
+    ev = tv1.next_event()
+    check_seen(f'{name} sends _mcc {want}', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == want and '_skpS' not in ev[1], str(ev))
+check('Play/Pause send no HID toggle', tv1.next_event(timeout=0.2) is None)
+
+for name, secs in (('SkipForward', 10.0), ('SkipBackward', -10.0), ('SkipBack', -10.0)):
+    p.send(name, action='press', host='127.0.0.1', port=0)
+    ev = tv1.next_event()
+    check_seen(f'{name} sends SkipBy {secs:+.0f} s', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 7 and ev[1].get('_skpS') == secs, str(ev))
+    p.send(name, action='release', host='127.0.0.1', port=0)
+check('skip releases send nothing', tv1.next_event(timeout=0.2) is None)
+
+p.send('FastForward', action='tap', host='127.0.0.1', port=0)
+ev1, ev2 = tv1.next_event(), tv1.next_event()
+check_seen('FastForward stays the HID page key', ev1 and ev1[0] == '_hidC' and ev1[1]['_hidC'] == 18 and ev2 and ev2[1]['_hBtS'] == 2, str((ev1, ev2)))
+
+tv1.mcc_error = True
+p.send('Play', action='tap', host='127.0.0.1', port=0)
+ev_m, ev_d, ev_u = tv1.next_event(), tv1.next_event(), tv1.next_event()
+check_seen('Play declined: falls back to the PlayPause toggle',
+      ev_m and ev_m[0] == '_mcc' and ev_d and ev_d[0] == '_hidC' and ev_d[1]['_hidC'] == 14 and ev_d[1]['_hBtS'] == 1 and
+      ev_u and ev_u[1]['_hBtS'] == 2, str((ev_m, ev_d, ev_u)))
+p.send('Pause', action='tap', host='127.0.0.1', port=0)
+ev_m = tv1.next_event()
+check('Pause declined: no toggle (it would start playback)', ev_m and ev_m[0] == '_mcc' and tv1.next_event(timeout=0.2) is None)
+p.send('Select', action='tap', host='127.0.0.1', port=0)
+ev1, ev2 = tv1.next_event(), tv1.next_event()
+check_seen('the session survives a declined command', ev1 and ev1[0] == '_hidC' and ev1[1]['_hidC'] == 6 and ev2 and ev2[1]['_hBtS'] == 2, str((ev1, ev2)))
+tv1.mcc_error = False
+
 # 8. PowerToggle via FetchAttentionState + PowerOff / PowerOn
 p.send('PowerToggle', action='tap', host='127.0.0.1', port=0)
 ev_att = tv1.next_event()
@@ -667,7 +845,18 @@ p.send('Pair', action='start_pair', host='localhost', port=tv2.port)
 st = p.status(timeout=5)
 check('tv2 start_pair ok', st and st['ok'] and st['stage'] == 'pin')
 p.clear_status()
-p.send('Pair', action='finish_pair', host='localhost', pin='7788')
+# A stale desktop prompt must not finish the other TV's active session.
+for host, port, code, reason in [
+        ('127.0.0.1', tv2.port, '0788', 'different host'),
+        ('localhost', tv1.port, '0788', 'different port'),
+        ('localhost', tv2.port, '788', 'short PIN'),
+        ('localhost', tv2.port, '07ab', 'non-numeric PIN')]:
+    p.clear_status()
+    p.send('Pair', action='finish_pair', host=host, port=port, pin=code)
+    st = p.status(timeout=5)
+    check('reject ' + reason, st and not st['ok'] and st['stage'] == 'error')
+p.clear_status()
+p.send('Pair', action='finish_pair', host='localhost', port=tv2.port, pin='0788')
 st = p.status(timeout=5)
 check('tv2 finish_pair ok', st and st['ok'] and st['stage'] == 'done')
 
@@ -680,6 +869,46 @@ check('tv1 did not receive tv2 command', tv1.next_event(timeout=0.15) is None)
 
 rc = p.stop()
 check('daemon exits cleanly on SIGTERM', rc == 0)
+
+
+#
+#  Try again with FakeMDNS multicast instead of unicast
+#
+# p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+mdns.kill()
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address=FakeMDNS.FAKE_MDNS_GRP, listen_port=FakeMDNS.FAKE_MDNS_PORT)
+
+# 1. Test mDNS multicast discovery with port=0 (should get multicast response)
+mdns.ignoreNextQuery()
+
+p.clear_status()
+p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
+st = p.status(timeout=5)
+check('mDNS multicast queried for port=0', mdns.queries >= 1)
+check('mDNS multicast retried query if response got lost', mdns.queries >= 2)
+check('mDNS query requested multicast response', not mdns.lastQueryWasUnicast)
+
+rc = p.stop()
+
+# 2. Test mDNS fallback to unicast when multicast bind fails
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+mdns.kill()
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address=FakeMDNS.FAKE_MDNS_GRP, listen_port=FakeMDNS.FAKE_MDNS_PORT, exclusive_listen_port=True)
+
+mdns.ignoreNextQuery()
+
+p.clear_status()
+p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
+st = p.status(timeout=5)
+check('mDNS multicast>unicast fallback queried for port=0', mdns.queries >= 1)
+check('mDNS multicast>unicast fallback retried query if response got lost', mdns.queries >= 2)
+check('mDNS query fell back to unicast response', mdns.lastQueryWasUnicast)
+
+rc = p.stop()
 
 if failures:
     print(f'FAILED ({len(failures)}): {failures}')
