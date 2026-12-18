@@ -178,11 +178,11 @@ def hub_reader():
 threading.Thread(target=hub_reader, daemon=True).start()
 
 
-def wait_report(pred, timeout=6.0):
+def wait_report(pred, timeout=6.0, since=0):
     end = time.time() + timeout
     with cond:
         while time.time() < end:
-            for r in reports:
+            for r in reports[since:]:
                 if pred(r):
                     return r
             cond.wait(max(0.05, end - time.time()))
@@ -249,14 +249,30 @@ p = Plugin(BIN, WORK, 'onkyo-eiscp', env_extra={'HARMONY_HUB_SOCKET': hub_path, 
 cfg = {'host': '127.0.0.1', 'port': fake.port}
 
 
+report_mark = 0
+
+
 def send(device, command, action='tap', **kw):
+    global report_mark
+    with cond:
+        report_mark = len(reports)
     fields = dict(device_id=device, config=cfg)
     fields.update(kw)
     p.send(command, action, **fields)
 
 
 def report_with(pred, timeout=6.0):
-    return wait_report(pred, timeout)
+    # only reports sent after the last command: an older one with the same state (from
+    # before it) would let the next command run before the plugin has seen the change
+    return wait_report(pred, timeout, report_mark)
+
+
+def receiver_notify(code):
+    """An unsolicited change from the receiver; report_with() waits for its report."""
+    global report_mark
+    with cond:
+        report_mark = len(reports)
+    fake.notify(code)
 
 
 try:
@@ -340,16 +356,16 @@ try:
 
     # 8. unsolicited change from the receiver (front panel / its own remote)
     fake.selector = 0x02
-    fake.notify('SLI')
+    receiver_notify('SLI')
     r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('input') == 'Game')
     check('notification from the receiver updates the reported input', r is not None)
     # an input the device's list does not have is left out of the report
     fake.selector = 0x2B
-    fake.notify('SLI')
+    receiver_notify('SLI')
     r = report_with(lambda r: state_of(r, '5') and 'input' not in state_of(r, '5'))
     check('input not in the device inputs is omitted', r is not None)
     fake.selector = 0x02
-    fake.notify('SLI')
+    receiver_notify('SLI')
 
     # 9. raw eISCP message, unknown command, unreachable device
     send('5', 'eiscp:LMD0B', id='r8')
