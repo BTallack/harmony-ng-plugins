@@ -29,6 +29,7 @@ import sys
 
 BASE = 'https://github.com/Harmony-NG/harmony-ng-plugins'
 RELEASE_KEYS = ('version', 'download_url', 'sha256', 'min_harmony_version')
+CATALOG_DD_KEYS = ('device_type', 'display_name')
 TIME64 = 'v4-time64'
 
 
@@ -43,6 +44,16 @@ def version_tuple(v):
 
 def release_of(entry):
     return {k: entry[k] for k in RELEASE_KEYS if k in entry}
+
+
+def catalog_device_definition(manifest):
+    """Keep only pre-install display fields from device_definition; the Hub reads the rest from
+    the installed plugin's manifest.json."""
+    dd = (manifest or {}).get('device_definition')
+    if not isinstance(dd, dict):
+        return None
+    slim = {k: dd[k] for k in CATALOG_DD_KEYS if k in dd}
+    return slim or None
 
 
 def place_release(entry, prev):
@@ -97,8 +108,9 @@ def main():
         entry['download_url'] = f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin.tar.gz'
         with open(archive, 'rb') as f:
             entry['sha256'] = hashlib.sha256(f.read()).hexdigest()
-        if 'device_definition' in m:
-            entry['device_definition'] = m['device_definition']
+        dd = catalog_device_definition(m)
+        if dd:
+            entry['device_definition'] = dd
         placed = place_release(entry, previous.get(pid))
         t64 = os.path.join(archives, f'{pid}-plugin-{TIME64}.tar.gz')
         if os.path.isfile(t64):
