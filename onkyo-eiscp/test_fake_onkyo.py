@@ -256,6 +256,9 @@ def send(device, command, action='tap', **kw):
     global report_mark
     with cond:
         report_mark = len(reports)
+        if 'id' in kw:
+            # before sending: a reply that came before wait_reply() would otherwise be dropped
+            pending_ids.add(kw['id'])
     fields = dict(device_id=device, config=cfg)
     fields.update(kw)
     p.send(command, action, **fields)
