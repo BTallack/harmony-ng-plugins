@@ -1,10 +1,10 @@
 # Fork-only development build for the samsung-soundbar plugin.
-# Lives only on the samsung-soundbar branch of the fork (v4 Hubs: uClibc-ng 1.0.24).
+# Lives only on the samsung-soundbar branch of the fork (v4-time64 Hubs: uClibc-ng 1.0.59).
 # Never include this file in an upstream pull request.
 #
 # Unlike upstream ci.yml, there is no "committed binaries match" check, so a push with
 # changed source still produces an artifact. Toolchain and BearSSL pins are copied from
-# upstream ci.yml (checked 2026-12-13 at 74fb9fd): re-check them against the current ci.yml.
+# upstream ci.yml (checked 2026-12-18 at 488d061): re-check them against the current ci.yml.
 
 name: Dev build (samsung-soundbar)
 
@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 env:
-  TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2
-  TOOLCHAIN_SHA256: a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f
+  TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz
+  TOOLCHAIN_SHA256: bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290
   BEARSSL_GIT: https://bearssl.org/git/BearSSL
   BEARSSL_COMMIT: 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f
 
@@ -33,15 +33,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/toolchains
-          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622
 
       - name: Install Bootlin MIPS uClibc Toolchain
         if: steps.cache-toolchain.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/toolchains
-          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "$TOOLCHAIN_URL"
-          echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
-          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C ~/toolchains/
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "$TOOLCHAIN_URL"
+          echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C ~/toolchains/
 
       - name: Cache BearSSL sources
         id: cache-bearssl
@@ -58,7 +58,7 @@ jobs:
 
       - name: Set build paths
         run: |
-          echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable*/bin | head -n1)" >> "$GITHUB_ENV"
+          echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable-2026.08-1*/bin | head -n1)" >> "$GITHUB_ENV"
           echo "BEARSSL_DIR=$HOME/bearssl" >> "$GITHUB_ENV"
 
       - name: Host tests
@@ -66,18 +66,16 @@ jobs:
 
       - name: Build plugins for the Hub
         run: |
-          rm -f "$BEARSSL_DIR/libbearssl.a"
-          bash build_plugins.sh
+          PLATFORM=v4-time64 bash build_plugins.sh
           ls -l dist/
 
       - name: Check the binary is MIPS
-        run: file samsung-soundbar/bin/samsung_soundbar | tee /dev/stderr | grep -q 'MIPS'
+        run: file build/v4-time64/samsung-soundbar/bin/samsung_soundbar | tee /dev/stderr | grep -q 'MIPS'
 
       - name: Upload samsung-soundbar archive and binary
         uses: actions/upload-artifact@v7
         with:
           name: samsung-soundbar-${{ github.sha }}
           path: |
-            dist/samsung-soundbar-plugin.tar.gz
-            samsung-soundbar/bin/
+            dist/samsung-soundbar-plugin-v4-time64.tar.gz
           retention-days: 14
