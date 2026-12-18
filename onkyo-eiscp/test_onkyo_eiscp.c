@@ -155,6 +155,21 @@ static void test_devices_json(void) {
     assert(strcmp(out[2].device_id, "7") == 0 && out[2].port == 60128 && out[2].ninputs == 0);
     assert(out[0].sock == -1 && out[0].power == -1);
 
+    /* devices.json holds every Hub device: a null field anywhere must not drop the receivers */
+    const char *nulls =
+        "{\"devices\": [\n"
+        " {\"id\": \"1\", \"name\": \"TV\", \"plugin\": null, \"type\": null, \"config\": null, \"inputs\": null},\n"
+        " {\"id\": null, \"plugin\": \"samsung-tv\", \"config\": {\"host\": null, \"port\": null}},\n"
+        " {\"id\": \"5\", \"plugin\": \"onkyo-eiscp\", \"type\": null, \"config\": {\"host\": \"192.0.2.10\", \"port\": null},\n"
+        "  \"inputs\": [{\"name\": null, \"command\": \"InputGame\"}, null, {\"name\": \"TV/CD\"}]},\n"
+        " {\"id\": \"8\", \"plugin\": \"onkyo-eiscp\", \"config\": null, \"inputs\": null}\n"
+        "]}";
+    assert(parse_devices_json(nulls, out, MAX_DEVS, &n) == 0);
+    assert(n == 2);
+    assert(strcmp(out[0].device_id, "5") == 0 && strcmp(out[0].host, "192.0.2.10") == 0);
+    assert(out[0].port == DEFAULT_PORT && out[0].ninputs == 1 && strcmp(out[0].inputs[0], "TV/CD") == 0);
+    assert(strcmp(out[1].device_id, "8") == 0 && out[1].host[0] == '\0' && out[1].ninputs == 0);
+
     assert(parse_devices_json("not json", out, MAX_DEVS, &n) != 0);
     assert(parse_devices_json("{\"devices\": [{\"id\": \"1\", \"plugin\": \"onkyo-eiscp\", \"config\": {\"host\": \"a\"}}", out, MAX_DEVS, &n) != 0);
     printf("  PASS devices.json reader\n");

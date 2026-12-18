@@ -439,6 +439,15 @@ PLG_FN int j_int(jcur *j, int *out) {
     return 0;
 }
 
+/* 1 and the cursor past it when the next value is null: devices.json holds every Hub
+ * device, and a field left null (in any of them) must read as absent, not as malformed */
+PLG_FN int j_null(jcur *j) {
+    j_ws(j);
+    if (strncmp(j->p, "null", 4) != 0) return 0;
+    j->p += 4;
+    return 1;
+}
+
 PLG_FN int parse_config_obj(jcur *j, char *host, size_t host_sz, int *port) {
     j_ws(j);
     if (*j->p != '{') return -1;
@@ -455,9 +464,9 @@ PLG_FN int parse_config_obj(jcur *j, char *host, size_t host_sz, int *port) {
         if (*j->p != ':') return -1;
         j->p++;
         if (strcmp(key, "host") == 0 || strcmp(key, "ip_address") == 0 || strcmp(key, "address") == 0) {
-            if (j_str(j, host, host_sz) != 0) return -1;
+            if (!j_null(j) && j_str(j, host, host_sz) != 0) return -1;
         } else if (strcmp(key, "port") == 0) {
-            if (j_int(j, port) != 0) return -1;
+            if (!j_null(j) && j_int(j, port) != 0) return -1;
         } else if (j_skip_value(j) != 0) {
             return -1;
         }
@@ -484,35 +493,36 @@ PLG_FN int parse_inputs_arr(jcur *j, onkyo_dev_t *d) {
         return 0;
     }
     for (;;) {
-        j_ws(j);
-        if (*j->p != '{') return -1;
-        j->p++;
-        j_ws(j);
         char name[64] = "";
-        if (*j->p == '}') {
+        if (!j_null(j)) {
+            if (*j->p != '{') return -1;
             j->p++;
-        } else {
-            for (;;) {
-                char key[64];
-                if (j_str(j, key, sizeof(key)) != 0) return -1;
-                j_ws(j);
-                if (*j->p != ':') return -1;
+            j_ws(j);
+            if (*j->p == '}') {
                 j->p++;
-                if (strcmp(key, "name") == 0) {
-                    if (j_str(j, name, sizeof(name)) != 0) return -1;
-                } else if (j_skip_value(j) != 0) {
+            } else {
+                for (;;) {
+                    char key[64];
+                    if (j_str(j, key, sizeof(key)) != 0) return -1;
+                    j_ws(j);
+                    if (*j->p != ':') return -1;
+                    j->p++;
+                    if (strcmp(key, "name") == 0) {
+                        if (!j_null(j) && j_str(j, name, sizeof(name)) != 0) return -1;
+                    } else if (j_skip_value(j) != 0) {
+                        return -1;
+                    }
+                    j_ws(j);
+                    if (*j->p == ',') {
+                        j->p++;
+                        continue;
+                    }
+                    if (*j->p == '}') {
+                        j->p++;
+                        break;
+                    }
                     return -1;
                 }
-                j_ws(j);
-                if (*j->p == ',') {
-                    j->p++;
-                    continue;
-                }
-                if (*j->p == '}') {
-                    j->p++;
-                    break;
-                }
-                return -1;
             }
         }
         if (name[0] && d->ninputs < MAX_INPUTS) snprintf(d->inputs[d->ninputs++], 64, "%s", name);
@@ -548,15 +558,15 @@ PLG_FN int parse_device_obj(jcur *j, onkyo_dev_t *d) {
             if (*j->p != ':') return -1;
             j->p++;
             if (strcmp(key, "id") == 0 || strcmp(key, "deviceId") == 0) {
-                if (j_scalar_str(j, d->device_id, sizeof(d->device_id)) != 0) return -1;
+                if (!j_null(j) && j_scalar_str(j, d->device_id, sizeof(d->device_id)) != 0) return -1;
             } else if (strcmp(key, "plugin") == 0) {
-                if (j_str(j, plugin, sizeof(plugin)) != 0) return -1;
+                if (!j_null(j) && j_str(j, plugin, sizeof(plugin)) != 0) return -1;
             } else if (strcmp(key, "type") == 0) {
-                if (j_str(j, type, sizeof(type)) != 0) return -1;
+                if (!j_null(j) && j_str(j, type, sizeof(type)) != 0) return -1;
             } else if (strcmp(key, "config") == 0) {
-                if (parse_config_obj(j, d->host, sizeof(d->host), &d->port) != 0) return -1;
+                if (!j_null(j) && parse_config_obj(j, d->host, sizeof(d->host), &d->port) != 0) return -1;
             } else if (strcmp(key, "inputs") == 0) {
-                if (parse_inputs_arr(j, d) != 0) return -1;
+                if (!j_null(j) && parse_inputs_arr(j, d) != 0) return -1;
             } else if (j_skip_value(j) != 0) {
                 return -1;
             }
