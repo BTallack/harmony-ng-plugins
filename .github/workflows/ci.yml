@@ -112,3 +112,59 @@ jobs:
           name: plugin-archives
           path: dist/*-plugin*.tar.gz
           if-no-files-found: error
+
+  # The same plugins for harmony-ng on a Linux system with glibc (harmony-ng-linux, e.g. a
+  # Raspberry Pi), built natively on a runner of each architecture: no code differs. Ubuntu 24.04
+  # (glibc 2.39), so the binaries also run on newer systems (Debian 13 has 2.41). Not released
+  # yet: the archives are artifacts of this run.
+  build-linux:
+    name: Build plugins for linux-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache BearSSL sources
+        id: cache-bearssl
+        uses: actions/cache@v4
+        with:
+          path: ~/bearssl
+          key: bearssl-${{ env.BEARSSL_COMMIT }}
+
+      - name: Fetch BearSSL
+        if: steps.cache-bearssl.outputs.cache-hit != 'true'
+        run: |
+          git clone "$BEARSSL_GIT" ~/bearssl
+          git -C ~/bearssl checkout --detach "$BEARSSL_COMMIT"
+
+      - name: Build plugins
+        run: PLATFORM=linux-${{ matrix.arch }} BEARSSL_DIR="$HOME/bearssl" bash build_plugins.sh
+
+      - name: Check binaries are of this architecture and platform
+        run: |
+          case "${{ matrix.arch }}" in arm64) want="ARM aarch64" ;; x86_64) want="x86-64" ;; esac
+          for f in build/linux-${{ matrix.arch }}/*/bin/*; do
+            case "$(file -b "$f")" in
+              *"$want"*|*"shell script"*|*"text"*) ;;
+              *) echo "::error file=$f::not a ${{ matrix.arch }} binary: $(file -b "$f")"; exit 1 ;;
+            esac
+          done
+          for a in dist/*-plugin-linux-${{ matrix.arch }}.tar.gz; do
+            tar -xzOf "$a" manifest.json | python3 -c 'import json,sys; p=json.load(sys.stdin).get("platform"); sys.exit(p != sys.argv[1])' "linux-${{ matrix.arch }}" \
+              || { echo "::error file=$a::manifest platform is not linux-${{ matrix.arch }}"; exit 1; }
+          done
+          ls -l dist/
+
+      - name: Upload plugin archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-archives-linux-${{ matrix.arch }}
+          path: dist/*-plugin-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
