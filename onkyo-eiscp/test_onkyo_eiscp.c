@@ -104,6 +104,8 @@ static void test_parser_and_state(void) {
     assert(d.power == -1);
     apply_message(&d, "SLI2B");
     assert(d.selector == 0x2b);
+    apply_message(&d, "SLIN/A");
+    assert(d.selector == -1);
     printf("  PASS eISCP stream parser and state\n");
 }
 

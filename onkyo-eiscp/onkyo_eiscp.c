@@ -265,9 +265,13 @@ PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
             }
         }
     } else if (strncasecmp(msg, "SLI", 3) == 0) {
-        char *end = NULL;
-        long v = strtol(arg, &end, 16);
-        if (end && end != arg && *end == '\0' && v >= 0 && v <= 127) d->selector = (int)v;
+        if (!arg[0] || strcasecmp(arg, "N/A") == 0) {
+            d->selector = -1;
+        } else {
+            char *end = NULL;
+            long v = strtol(arg, &end, 16);
+            if (end && end != arg && *end == '\0' && v >= 0 && v <= 127) d->selector = (int)v;
+        }
     }
     if (d->power != old_power || d->muted != old_muted || d->volume != old_vol || d->selector != old_sel) {
         mark_dirty();
