@@ -214,6 +214,25 @@ tmp.bind(('127.0.0.1', 0))
 closed_port = tmp.getsockname()[1]
 tmp.close()
 
+# 0. every receiver offline at startup: still reported (unavailable), with no connection to wait for
+offfile = os.path.join(WORK, 'devices_offline.json')
+with open(offfile, 'w') as f:
+    json.dump({'devices': [
+        {'id': '19', 'name': 'Offline receiver', 'plugin': 'onkyo-eiscp',
+         'config': {'host': '127.0.0.1', 'port': closed_port}},
+    ]}, f)
+p0 = Plugin(BIN, os.path.join(WORK, 'offline'), 'onkyo-eiscp',
+            env_extra={'HARMONY_HUB_SOCKET': hub_path, 'HARMONY_DEVICES_FILE': offfile})
+try:
+    r = wait_report(lambda r: state_of(r, '19') is not None, 5.0)
+    s19 = state_of(r, '19') if r else None
+    check('all receivers offline at startup: reported unavailable/unknown',
+          s19 is not None and s19.get('available') is False and s19.get('power') == 'unknown')
+finally:
+    check('offline-only plugin stops on SIGTERM', p0.stop() == 0)
+with cond:
+    reports.clear()
+
 devfile = os.path.join(WORK, 'devices.json')
 with open(devfile, 'w') as f:
     json.dump({'devices': [

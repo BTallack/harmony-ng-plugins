@@ -710,13 +710,17 @@ PLG_FN void load_devices_file(void) {
         d->from_file = 1;
         d->seen_in_file = 1;
         if (changed) {
+            /* reported even if it never connects: a receiver offline from the start is
+             * announced as unavailable, not left out until another one connects */
             dev_close(d, 1);
             d->last_connect_try_ms = 0;
+            mark_dirty();
         }
     }
     for (int i = 0; i < s_ndevs;) {
         if (s_devs[i].from_file && !s_devs[i].seen_in_file) {
             dev_close(&s_devs[i], 1);
+            mark_dirty();
             s_devs[i] = s_devs[s_ndevs - 1];
             s_ndevs--;
         } else {
@@ -733,6 +737,7 @@ PLG_FN onkyo_dev_t *dev_upsert(const char *id, const char *host, int port) {
         if (!d) return NULL;
         snprintf(d->device_id, sizeof(d->device_id), "%s", id ? id : "");
         d->from_file = 0;
+        if (d->device_id[0]) mark_dirty();
     }
     if (host && host[0]) {
         int newport = port > 0 && port <= 65535 ? port : (d->port > 0 ? d->port : DEFAULT_PORT);
