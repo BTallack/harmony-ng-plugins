@@ -1,6 +1,7 @@
 name: Build & Test Plugins
 
-# Builds every plugin for the Hub (MIPS32 uClibc), runs the host tests, and uploads the plugin
+# Builds every plugin for the Hub (MIPS32 uClibc), for both Hub platforms (v4: Bootlin 2017.05;
+# v4-time64: Bootlin 2026.08-1, 64-bit time_t), runs the host tests, and uploads the plugin
 # archives. The release workflow calls this one and publishes its archives.
 on:
   push:
@@ -16,6 +17,9 @@ env:
   # Same toolchain as the Hub firmware build (harmony-hub-control release.yml)
   TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2
   TOOLCHAIN_SHA256: a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f
+  # The v4-time64 Hub firmware's toolchain (harmony-hub-control #367)
+  TOOLCHAIN64_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz
+  TOOLCHAIN64_SHA256: bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290
   BEARSSL_GIT: https://bearssl.org/git/BearSSL
   BEARSSL_COMMIT: 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f
 
@@ -31,7 +35,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/toolchains
-          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea
+          key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea-2026.08-1-bc4529aec622
 
       - name: Install Bootlin MIPS uClibc Toolchain
         if: steps.cache-toolchain.outputs.cache-hit != 'true'
@@ -41,6 +45,9 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "$TOOLCHAIN_URL"
           echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
           tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C ~/toolchains/
+          curl -fsSL -o "$RUNNER_TEMP/toolchain64.tar.xz" "$TOOLCHAIN64_URL"
+          echo "$TOOLCHAIN64_SHA256  $RUNNER_TEMP/toolchain64.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain64.tar.xz" -C ~/toolchains/
 
       - name: Cache BearSSL sources
         id: cache-bearssl
@@ -57,7 +64,8 @@ jobs:
 
       - name: Set build paths
         run: |
-          echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable*/bin | head -n1)" >> "$GITHUB_ENV"
+          echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable/bin | head -n1)" >> "$GITHUB_ENV"
+          echo "TOOLCHAIN64_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable-2026.08-1*/bin | head -n1)" >> "$GITHUB_ENV"
           echo "BEARSSL_DIR=$HOME/bearssl" >> "$GITHUB_ENV"
 
       - name: Check the BearSSL export list matches the firmware
@@ -73,8 +81,8 @@ jobs:
 
       - name: Build plugins for the Hub
         run: |
-          # The MIPS library from a previous cache never mixes with this build's toolchain
-          rm -f "$BEARSSL_DIR/libbearssl.a"
+          # v4-time64 first: the v4 build writes repository.json with its archives as release blocks
+          PLATFORM=v4-time64 TOOLCHAIN_BIN="$TOOLCHAIN64_BIN" bash build_plugins.sh
           bash build_plugins.sh
           ls -l dist/
 
@@ -102,5 +110,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: plugin-archives
-          path: dist/*-plugin.tar.gz
+          path: dist/*-plugin*.tar.gz
           if-no-files-found: error

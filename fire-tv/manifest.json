@@ -1,0 +1,71 @@
+{
+  "id": "fire-tv",
+  "name": "Amazon Fire TV Remote",
+  "version": "1.0.0",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Fire TV sticks, cubes and Fire TV Edition sets over the local service of the Fire TV remote app: 4-digit PIN pairing, navigation, playback, apps, text and wake. No ADB or developer mode.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/fire-tv",
+  "entrypoint": "bin/fire_tv",
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/fire_tv"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "pin_display",
+    "title": "Pair Fire TV",
+    "button_label": "Pair with Fire TV",
+    "description": "The Fire TV shows a 4-digit PIN.",
+    "host_label": "Fire TV IP Address / Host",
+    "instructions": "Turn the Fire TV on and connect it to the same local network as the Hub.",
+    "prompt": "Enter the 4-digit PIN shown on the Fire TV:",
+    "pin_length": 4
+  },
+  "device_definition": {
+    "device_type": "firetv",
+    "display_name": "Amazon Fire TV",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Hostname / IP Address",
+        "type": "string",
+        "placeholder": "192.168.1.65"
+      },
+      {
+        "key": "mac",
+        "label": "MAC Address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the Fire TV is on"
+      }
+    ],
+    "default_commands": [
+      { "name": "PowerToggle", "keyCode": "PLUGIN:fire-tv:PowerToggle" },
+      { "name": "PowerOn", "keyCode": "PLUGIN:fire-tv:PowerOn" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:fire-tv:PowerOff" },
+      { "name": "WakeOnLan", "keyCode": "PLUGIN:fire-tv:WakeOnLan" },
+      { "name": "Home", "keyCode": "PLUGIN:fire-tv:Home" },
+      { "name": "Back", "keyCode": "PLUGIN:fire-tv:Back" },
+      { "name": "Select", "keyCode": "PLUGIN:fire-tv:Select" },
+      { "name": "DirectionUp", "keyCode": "PLUGIN:fire-tv:DirectionUp" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:fire-tv:DirectionDown" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:fire-tv:DirectionLeft" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:fire-tv:DirectionRight" },
+      { "name": "Menu", "keyCode": "PLUGIN:fire-tv:Menu" },
+      { "name": "PlayPause", "keyCode": "PLUGIN:fire-tv:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:fire-tv:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:fire-tv:Pause" },
+      { "name": "Rewind", "keyCode": "PLUGIN:fire-tv:Rewind" },
+      { "name": "FastForward", "keyCode": "PLUGIN:fire-tv:FastForward" },
+      { "name": "SkipBack", "keyCode": "PLUGIN:fire-tv:SkipBack" },
+      { "name": "SkipForward", "keyCode": "PLUGIN:fire-tv:SkipForward" },
+      { "name": "Netflix", "keyCode": "PLUGIN:fire-tv:Netflix" },
+      { "name": "YouTube", "keyCode": "PLUGIN:fire-tv:YouTube" },
+      { "name": "PrimeVideo", "keyCode": "PLUGIN:fire-tv:PrimeVideo" },
+      { "name": "DisneyPlus", "keyCode": "PLUGIN:fire-tv:DisneyPlus" }
+    ]
+  }
+}

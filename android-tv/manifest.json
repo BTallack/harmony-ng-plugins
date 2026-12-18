@@ -4,7 +4,7 @@
   "version": "1.4.3",
   "author": "Harmony-NG Community",
   "description": "Control Android TV and Google TV devices over local network via Google TV Remote protocol v2 (TLS/PIN Pairing). PowerOn wakes a TV off the network with Wake-on-LAN.",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-tv",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-tv",
   "entrypoint": "bin/android_tv",
   "requires_libs": [
     "libbearssl.so.0"

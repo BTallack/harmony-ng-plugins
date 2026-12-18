@@ -4,14 +4,164 @@
   "homepage": "https://github.com/iranl/harmony-ng-plugins",
   "plugins": [
     {
+      "id": "android-adb",
+      "name": "Android ADB Remote",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB (TCP port 5555): keys, long presses, text, app launch, shell commands and Wake-on-LAN. Allow-on-device pairing.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-adb",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin.tar.gz",
+      "sha256": "0987c2dbc776646b83c92d503fa96c31b24303ecbb3c5cf948f9c38a813a342f",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-v4-time64.tar.gz",
+          "sha256": "7eb7fb1cfe8ab3e2ef9e744350fdd227dd084926ce25d5fd7f9c950d0a85bb29",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "androidadb",
+        "display_name": "Android ADB Device",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "Hostname / IP Address",
+            "type": "string",
+            "placeholder": "192.168.1.60"
+          },
+          {
+            "key": "port",
+            "label": "ADB TCP Port (default 5555)",
+            "type": "number",
+            "default": 5555
+          },
+          {
+            "key": "mac",
+            "label": "MAC Address (optional, for Wake-on-LAN)",
+            "type": "string",
+            "placeholder": "learned while the device is on"
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:android-adb:PowerToggle"
+          },
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:android-adb:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:android-adb:PowerOff"
+          },
+          {
+            "name": "WakeOnLan",
+            "keyCode": "PLUGIN:android-adb:WakeOnLan"
+          },
+          {
+            "name": "Home",
+            "keyCode": "PLUGIN:android-adb:Home"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:android-adb:Back"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:android-adb:Select"
+          },
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:android-adb:Up"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:android-adb:Down"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:android-adb:Left"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:android-adb:Right"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:android-adb:Menu"
+          },
+          {
+            "name": "Play",
+            "keyCode": "PLUGIN:android-adb:Play"
+          },
+          {
+            "name": "Pause",
+            "keyCode": "PLUGIN:android-adb:Pause"
+          },
+          {
+            "name": "PlayPause",
+            "keyCode": "PLUGIN:android-adb:PlayPause"
+          },
+          {
+            "name": "Stop",
+            "keyCode": "PLUGIN:android-adb:Stop"
+          },
+          {
+            "name": "Rewind",
+            "keyCode": "PLUGIN:android-adb:Rewind"
+          },
+          {
+            "name": "FastForward",
+            "keyCode": "PLUGIN:android-adb:FastForward"
+          },
+          {
+            "name": "Next",
+            "keyCode": "PLUGIN:android-adb:Next"
+          },
+          {
+            "name": "Previous",
+            "keyCode": "PLUGIN:android-adb:Previous"
+          },
+          {
+            "name": "VolumeUp",
+            "keyCode": "PLUGIN:android-adb:VolumeUp"
+          },
+          {
+            "name": "VolumeDown",
+            "keyCode": "PLUGIN:android-adb:VolumeDown"
+          },
+          {
+            "name": "Mute",
+            "keyCode": "PLUGIN:android-adb:Mute"
+          },
+          {
+            "name": "Reboot",
+            "keyCode": "PLUGIN:android-adb:Reboot"
+          }
+        ]
+      }
+    },
+    {
       "id": "android-tv",
       "name": "Android TV / Google TV Remote (v2)",
       "version": "1.4.3",
       "author": "Harmony-NG Community",
       "description": "Control Android TV and Google TV devices over local network via Google TV Remote protocol v2 (TLS/PIN Pairing). PowerOn wakes a TV off the network with Wake-on-LAN.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
       "sha256": "ec3d2a8abe74c5db37600e0406ad5542958a588feaf33f7a3eea35bce80dd633",
+      "next": [
+        {
+          "version": "1.4.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
+          "sha256": "e38c848f267171d9acbc63632356cb8996d224e84cd6a0ac98b98c614c41dc0a",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "androidtv",
         "display_name": "Android TV / Google TV",
@@ -284,13 +434,22 @@
     {
       "id": "apple-tv",
       "name": "Apple TV (Companion Link)",
-      "version": "1.0.0",
+      "version": "1.1.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Apple TV HD and 4K (tvOS 13+) over local network via Companion Link (4-digit PIN pairing, mDNS port discovery, remote holds, apps, power, Wake-on-LAN). Protocol based on pyatv documentation (pyatv.dev/documentation/, MIT).",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.0/apple-tv-plugin.tar.gz",
-      "sha256": "cea865ec4b9d31bdfce6ac72c462fb7b07c651ae32983678c687f9a50b5b8ebc",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin.tar.gz",
+      "sha256": "9f239eb58dcc02ca5cd0d1542e1e5d2e59564f122b6acbc25efea5aaf27da76a",
+      "next": [
+        {
+          "version": "1.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.2/apple-tv-plugin-v4-time64.tar.gz",
+          "sha256": "d4a0ce432213bd69f0c9cd93535a4b97c6a53ea3dcdc799258c29e7c85fdc973",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "appletv",
         "display_name": "Apple TV",
@@ -303,7 +462,7 @@
           },
           {
             "key": "port",
-            "label": "Companion Port (0 = auto-discover via mDNS)",
+            "label": "Companion port (leave blank or use 0 for automatic discovery)",
             "type": "number",
             "default": 0
           },
@@ -400,6 +559,26 @@
             "keyCode": "PLUGIN:apple-tv:Rewind"
           },
           {
+            "name": "AppSwitcher",
+            "keyCode": "PLUGIN:apple-tv:AppSwitcher"
+          },
+          {
+            "name": "SkipForward",
+            "keyCode": "PLUGIN:apple-tv:SkipForward"
+          },
+          {
+            "name": "SkipBackward",
+            "keyCode": "PLUGIN:apple-tv:SkipBackward"
+          },
+          {
+            "name": "NextTrack",
+            "keyCode": "PLUGIN:apple-tv:NextTrack"
+          },
+          {
+            "name": "PreviousTrack",
+            "keyCode": "PLUGIN:apple-tv:PreviousTrack"
+          },
+          {
             "name": "VolumeUp",
             "keyCode": "PLUGIN:apple-tv:VolumeUp"
           },
@@ -463,14 +642,154 @@
       }
     },
     {
+      "id": "fire-tv",
+      "name": "Amazon Fire TV Remote",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Fire TV sticks, cubes and Fire TV Edition sets over the local service of the Fire TV remote app: 4-digit PIN pairing, navigation, playback, apps, text and wake. No ADB or developer mode.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/fire-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin.tar.gz",
+      "sha256": "eef2edf610031611798d6997582d39e725399e01c1df5b22a57913b8be75a3d3",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin-v4-time64.tar.gz",
+          "sha256": "b3cba8c0862e6269f29352377deabcbcc34ea279cb3d5f7df5874e81a8f89e3b",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "firetv",
+        "display_name": "Amazon Fire TV",
+        "config_fields": [
+          {
+            "key": "host",
+            "label": "Hostname / IP Address",
+            "type": "string",
+            "placeholder": "192.168.1.65"
+          },
+          {
+            "key": "mac",
+            "label": "MAC Address (optional, for Wake-on-LAN)",
+            "type": "string",
+            "placeholder": "learned while the Fire TV is on"
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:fire-tv:PowerToggle"
+          },
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:fire-tv:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:fire-tv:PowerOff"
+          },
+          {
+            "name": "WakeOnLan",
+            "keyCode": "PLUGIN:fire-tv:WakeOnLan"
+          },
+          {
+            "name": "Home",
+            "keyCode": "PLUGIN:fire-tv:Home"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:fire-tv:Back"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:fire-tv:Select"
+          },
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:fire-tv:DirectionUp"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:fire-tv:DirectionDown"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:fire-tv:DirectionLeft"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:fire-tv:DirectionRight"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:fire-tv:Menu"
+          },
+          {
+            "name": "PlayPause",
+            "keyCode": "PLUGIN:fire-tv:PlayPause"
+          },
+          {
+            "name": "Play",
+            "keyCode": "PLUGIN:fire-tv:Play"
+          },
+          {
+            "name": "Pause",
+            "keyCode": "PLUGIN:fire-tv:Pause"
+          },
+          {
+            "name": "Rewind",
+            "keyCode": "PLUGIN:fire-tv:Rewind"
+          },
+          {
+            "name": "FastForward",
+            "keyCode": "PLUGIN:fire-tv:FastForward"
+          },
+          {
+            "name": "SkipBack",
+            "keyCode": "PLUGIN:fire-tv:SkipBack"
+          },
+          {
+            "name": "SkipForward",
+            "keyCode": "PLUGIN:fire-tv:SkipForward"
+          },
+          {
+            "name": "Netflix",
+            "keyCode": "PLUGIN:fire-tv:Netflix"
+          },
+          {
+            "name": "YouTube",
+            "keyCode": "PLUGIN:fire-tv:YouTube"
+          },
+          {
+            "name": "PrimeVideo",
+            "keyCode": "PLUGIN:fire-tv:PrimeVideo"
+          },
+          {
+            "name": "DisneyPlus",
+            "keyCode": "PLUGIN:fire-tv:DisneyPlus"
+          }
+        ]
+      }
+    },
+    {
       "id": "lg-webos",
       "name": "LG webOS TV",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Harmony-NG Community",
       "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/lg-webos",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin.tar.gz",
-      "sha256": "d0f48fb904fd0ed21bb9d3dd5a122f8dc7b5c7387b9a849fb41495b8cc50a197",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lg-webos",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin.tar.gz",
+      "sha256": "56c1c283b38ddf6f3d781f25754d49b0f4f80e4e116e0c606a39385407659f6f",
+      "next": [
+        {
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-v4-time64.tar.gz",
+          "sha256": "daa6764b5197ec8c1509ea25613afeadd18d853596f197a6f401da3a06a63d5e",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "lgwebos",
         "display_name": "LG webOS TV",
@@ -717,15 +1036,268 @@
       }
     },
     {
+      "id": "openwebif",
+      "name": "OpenWebif for Enigma2",
+      "version": "0.1.0",
+      "author": "Maximilian Schaar",
+      "description": "Local Enigma2 remote for trusted LANs. Optional HTTP Basic authentication.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/openwebif",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin.tar.gz",
+      "sha256": "7acd18169753cfd90001726c31c286031b5192b19b0515bbe4ff8887a51713ee",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-v4-time64.tar.gz",
+          "sha256": "54d72400a9f429922d1b1a25e15df3c3d6816d0518535596069131f11e655ff4",
+          "platform": "v4-time64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "enigma2",
+        "display_name": "Enigma2 (OpenWebif)",
+        "config_fields": [
+          {
+            "key": "ip_address",
+            "label": "Receiver IPv4",
+            "type": "string",
+            "placeholder": "192.0.2.10"
+          },
+          {
+            "key": "port",
+            "label": "HTTP port",
+            "type": "number",
+            "default": 80
+          },
+          {
+            "key": "username",
+            "label": "Username (optional)",
+            "type": "string"
+          },
+          {
+            "key": "password",
+            "label": "Password (HTTP Basic, unencrypted)",
+            "type": "password"
+          }
+        ],
+        "default_commands": [
+          {
+            "name": "DirectionUp",
+            "keyCode": "PLUGIN:openwebif:DirectionUp"
+          },
+          {
+            "name": "DirectionDown",
+            "keyCode": "PLUGIN:openwebif:DirectionDown"
+          },
+          {
+            "name": "DirectionLeft",
+            "keyCode": "PLUGIN:openwebif:DirectionLeft"
+          },
+          {
+            "name": "DirectionRight",
+            "keyCode": "PLUGIN:openwebif:DirectionRight"
+          },
+          {
+            "name": "Select",
+            "keyCode": "PLUGIN:openwebif:Select"
+          },
+          {
+            "name": "Exit",
+            "keyCode": "PLUGIN:openwebif:Exit"
+          },
+          {
+            "name": "Menu",
+            "keyCode": "PLUGIN:openwebif:Menu"
+          },
+          {
+            "name": "Info",
+            "keyCode": "PLUGIN:openwebif:Info"
+          },
+          {
+            "name": "Guide",
+            "keyCode": "PLUGIN:openwebif:Guide"
+          },
+          {
+            "name": "Favorites",
+            "keyCode": "PLUGIN:openwebif:Favorites"
+          },
+          {
+            "name": "ChannelUp",
+            "keyCode": "PLUGIN:openwebif:ChannelUp"
+          },
+          {
+            "name": "ChannelDown",
+            "keyCode": "PLUGIN:openwebif:ChannelDown"
+          },
+          {
+            "name": "VolumeUp",
+            "keyCode": "PLUGIN:openwebif:VolumeUp"
+          },
+          {
+            "name": "VolumeDown",
+            "keyCode": "PLUGIN:openwebif:VolumeDown"
+          },
+          {
+            "name": "Mute",
+            "keyCode": "PLUGIN:openwebif:Mute"
+          },
+          {
+            "name": "Red",
+            "keyCode": "PLUGIN:openwebif:Red"
+          },
+          {
+            "name": "Green",
+            "keyCode": "PLUGIN:openwebif:Green"
+          },
+          {
+            "name": "Yellow",
+            "keyCode": "PLUGIN:openwebif:Yellow"
+          },
+          {
+            "name": "Blue",
+            "keyCode": "PLUGIN:openwebif:Blue"
+          },
+          {
+            "name": "Play",
+            "keyCode": "PLUGIN:openwebif:Play"
+          },
+          {
+            "name": "Pause",
+            "keyCode": "PLUGIN:openwebif:Pause"
+          },
+          {
+            "name": "PlayPause",
+            "keyCode": "PLUGIN:openwebif:PlayPause"
+          },
+          {
+            "name": "Stop",
+            "keyCode": "PLUGIN:openwebif:Stop"
+          },
+          {
+            "name": "Record",
+            "keyCode": "PLUGIN:openwebif:Record"
+          },
+          {
+            "name": "Rewind",
+            "keyCode": "PLUGIN:openwebif:Rewind"
+          },
+          {
+            "name": "FastForward",
+            "keyCode": "PLUGIN:openwebif:FastForward"
+          },
+          {
+            "name": "Previous",
+            "keyCode": "PLUGIN:openwebif:Previous"
+          },
+          {
+            "name": "Next",
+            "keyCode": "PLUGIN:openwebif:Next"
+          },
+          {
+            "name": "TV",
+            "keyCode": "PLUGIN:openwebif:TV"
+          },
+          {
+            "name": "Radio",
+            "keyCode": "PLUGIN:openwebif:Radio"
+          },
+          {
+            "name": "Audio",
+            "keyCode": "PLUGIN:openwebif:Audio"
+          },
+          {
+            "name": "Subtitle",
+            "keyCode": "PLUGIN:openwebif:Subtitle"
+          },
+          {
+            "name": "Teletext",
+            "keyCode": "PLUGIN:openwebif:Teletext"
+          },
+          {
+            "name": "Video",
+            "keyCode": "PLUGIN:openwebif:Video"
+          },
+          {
+            "name": "Help",
+            "keyCode": "PLUGIN:openwebif:Help"
+          },
+          {
+            "name": "Back",
+            "keyCode": "PLUGIN:openwebif:Back"
+          },
+          {
+            "name": "Number0",
+            "keyCode": "PLUGIN:openwebif:Number0"
+          },
+          {
+            "name": "Number1",
+            "keyCode": "PLUGIN:openwebif:Number1"
+          },
+          {
+            "name": "Number2",
+            "keyCode": "PLUGIN:openwebif:Number2"
+          },
+          {
+            "name": "Number3",
+            "keyCode": "PLUGIN:openwebif:Number3"
+          },
+          {
+            "name": "Number4",
+            "keyCode": "PLUGIN:openwebif:Number4"
+          },
+          {
+            "name": "Number5",
+            "keyCode": "PLUGIN:openwebif:Number5"
+          },
+          {
+            "name": "Number6",
+            "keyCode": "PLUGIN:openwebif:Number6"
+          },
+          {
+            "name": "Number7",
+            "keyCode": "PLUGIN:openwebif:Number7"
+          },
+          {
+            "name": "Number8",
+            "keyCode": "PLUGIN:openwebif:Number8"
+          },
+          {
+            "name": "Number9",
+            "keyCode": "PLUGIN:openwebif:Number9"
+          },
+          {
+            "name": "PowerOn",
+            "keyCode": "PLUGIN:openwebif:PowerOn"
+          },
+          {
+            "name": "PowerOff",
+            "keyCode": "PLUGIN:openwebif:PowerOff"
+          },
+          {
+            "name": "PowerToggle",
+            "keyCode": "PLUGIN:openwebif:PowerToggle"
+          }
+        ]
+      }
+    },
+    {
       "id": "ps5-ava",
       "name": "PlayStation 5 (AVA1 / ps5upload)",
       "version": "1.0.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-ava",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
       "sha256": "762ce83aef2c96a870534b85fa86a531bf7c96ef37981213af806429c7a5af35",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-v4-time64.tar.gz",
+          "sha256": "9a7d65d1b3629d7e0653b25482a0a2eb281d8ba424f51d74f164e45348ce57b8",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "ps5",
         "display_name": "PlayStation 5 (AVA1)",
@@ -978,13 +1550,22 @@
     {
       "id": "ps5-remote",
       "name": "PlayStation 5 Remote Play",
-      "version": "1.0.4",
+      "version": "1.1.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.4/ps5-remote-plugin.tar.gz",
-      "sha256": "8ec299b78a99380281c52de99ac20c71685c1c5cc547511ef829f446fb605001",
+      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-remote",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin.tar.gz",
+      "sha256": "ce76116d19af7a885191b081dfab808a64492721d0f94cab14dae9cb41b645ec",
+      "next": [
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.0/ps5-remote-plugin-v4-time64.tar.gz",
+          "sha256": "ee570680f66134532bfb165d9387e70a7b2fd1ba892ee96af08a41ac27f3d9f7",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "ps5",
         "display_name": "PlayStation 5 (Remote Play)",
@@ -1033,21 +1614,9 @@
           },
           {
             "key": "probe_port",
-            "label": "Liberation Port Check (TCP port, 0 = always run macro)",
+            "label": "Liberation Port Check (TCP port, 0 = always run sequence)",
             "type": "number",
             "default": 9021
-          },
-          {
-            "key": "liberation_macro",
-            "label": "Liberation Navigation Macro",
-            "type": "string",
-            "default": "home,up,right*3,cross:500,up*2,cross:500,right,cross*3:2000"
-          },
-          {
-            "key": "settle_wait_s",
-            "label": "Wait After PowerOn Before Liberating (seconds)",
-            "type": "number",
-            "default": 20
           }
         ],
         "default_commands": [
@@ -1062,14 +1631,6 @@
           {
             "name": "PowerToggle",
             "keyCode": "PLUGIN:ps5-remote:PowerToggle"
-          },
-          {
-            "name": "Liberate",
-            "keyCode": "PLUGIN:ps5-remote:Liberate"
-          },
-          {
-            "name": "PowerOnAndLiberate",
-            "keyCode": "PLUGIN:ps5-remote:PowerOnAndLiberate"
           },
           {
             "name": "Connect",
@@ -1167,6 +1728,196 @@
             "name": "PS",
             "keyCode": "PLUGIN:ps5-remote:PS"
           }
+        ],
+        "optional_commands": [
+          {
+            "name": "PortCheck",
+            "keyCode": "PLUGIN:ps5-remote:PortCheck"
+          },
+          {
+            "name": "Liberate",
+            "transport": "macro",
+            "commandClass": "fire_once",
+            "macroSteps": [
+              {
+                "type": "command",
+                "command": "PortCheck",
+                "stopOnError": true
+              },
+              {
+                "type": "command",
+                "command": "Home"
+              },
+              {
+                "type": "delay",
+                "delay": 1000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 7000
+              },
+              {
+                "type": "command",
+                "command": "Circle"
+              },
+              {
+                "type": "delay",
+                "delay": 2000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionLeft"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              }
+            ]
+          },
+          {
+            "name": "LiberateMedia2",
+            "transport": "macro",
+            "commandClass": "fire_once",
+            "macroSteps": [
+              {
+                "type": "command",
+                "command": "PortCheck",
+                "stopOnError": true
+              },
+              {
+                "type": "command",
+                "command": "Home"
+              },
+              {
+                "type": "delay",
+                "delay": 1000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionRight"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              },
+              {
+                "type": "delay",
+                "delay": 7000
+              },
+              {
+                "type": "command",
+                "command": "Circle"
+              },
+              {
+                "type": "delay",
+                "delay": 2000
+              },
+              {
+                "type": "command",
+                "command": "DirectionUp"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "DirectionLeft"
+              },
+              {
+                "type": "delay",
+                "delay": 350
+              },
+              {
+                "type": "command",
+                "command": "Cross"
+              }
+            ]
+          }
         ]
       }
     },
@@ -1176,15 +1927,22 @@
       "version": "1.2.0",
       "author": "Harmony-NG Community",
       "description": "Wake PlayStation 4 and PlayStation 5 consoles over Bluetooth via DualSense/DualShock controller emulation",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-wake",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-wake",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.2.0/ps5-wake-plugin.tar.gz",
       "sha256": "eb4ed07078a77f0cd6bc782811cad05980d1122b49c3c4c7f3a6ee33d764a3c1",
       "next": [
         {
           "version": "1.3.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
           "sha256": "27c9b306337e6b17662b416534e75bb69f145b02a3eec14f16f2302ee517ce88",
           "min_harmony_version": "4.0.0"
+        },
+        {
+          "version": "1.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
+          "sha256": "21fcb29362633c064d1d689f118c11d372491553fa83faee19d63401e2ea0ce7",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
         }
       ],
       "device_definition": {
@@ -1222,9 +1980,17 @@
       "version": "1.2.2",
       "author": "Harmony-NG Community",
       "description": "Control Roku streaming boxes and Roku TVs over local Wi-Fi via External Control Protocol (ECP)",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/roku-ecp",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/roku-ecp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
       "sha256": "fd3f0a53de24fcdb25b7154081d477339441c016c69713d33c3413c7ab95667e",
+      "next": [
+        {
+          "version": "1.2.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-v4-time64.tar.gz",
+          "sha256": "e6effd252788463c88fcedb9db50954537ec11f03245c7c37c896b97037d0332",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "roku",
         "display_name": "Roku Player / TV",
@@ -1316,9 +2082,17 @@
       "version": "1.2.0",
       "author": "Harmony-NG Community",
       "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, power state, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
       "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
+      "next": [
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "sha256": "9aa79a4d0ac2ed94725d80f72c0dafb311ce12e6d1ddb23745aa1d44f8af969e",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "samsungtv",
         "display_name": "Samsung Smart TV",
@@ -1576,9 +2350,17 @@
       "version": "1.0.1",
       "author": "Harmony-NG Community",
       "description": "Control Sony Bravia TVs (2013 and later) with their IP control API and a pre-shared key: every remote key, power on and off, HDMI inputs, text, and Wake-on-LAN.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/sony-bravia",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-bravia",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
       "sha256": "56bc952a3922806c5bd5a9f9bffc419ab50c04fd55dcebdc590039884661d38c",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
+          "sha256": "1c85237ab310f2e598356f042bbebc0a1fe7978be9db917a28b2b0b60d38ec04",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "sonybravia",
         "display_name": "Sony Bravia TV",
@@ -1812,15 +2594,22 @@
       "version": "1.1.0",
       "author": "Harmony-NG Community",
       "description": "Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 or Pro Controller 2",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/switch2-wake",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/switch2-wake",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.1.0/switch2-wake-plugin.tar.gz",
       "sha256": "286fc1e20942149dd201f60acce35eb5a8214896daeca8f522ac57b3ce5a88c0",
       "next": [
         {
           "version": "1.2.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
           "sha256": "4d9ab87f068f31d7d6ad794e4a16098b11ff6f7b4ef8c56c709f672d9f3a7b3f",
           "min_harmony_version": "4.0.0"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
+          "sha256": "b65eaa671a82b3d03339c8c9981283dc229fe49130ec8c98a8d34ca973e1bdac",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
         }
       ],
       "device_definition": {
@@ -1864,9 +2653,17 @@
       "version": "1.0.1",
       "author": "Harmony-NG Community",
       "description": "Turn on PCs, NAS, TVs and consoles with Wake-on-LAN. Add a Wake-on-LAN device, or give any device a command with keyCode PLUGIN:wol:<MAC>.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/wol",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wol",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
       "sha256": "d6f9cff38c531a6749fa7df40d4b55a30fb122d92c15e4a15422f030c4b95e49",
+      "next": [
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
+          "sha256": "2c40a4f72074ba76dc9becf79ef6f6dd5beba88accc618af693467ad415e9a34",
+          "platform": "v4-time64"
+        }
+      ],
       "device_definition": {
         "device_type": "wol",
         "display_name": "Wake-on-LAN Device",

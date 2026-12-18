@@ -2,6 +2,19 @@
   "schema": 1,
   "templates": [
     {
+      "id": "android-tv",
+      "name": "Android TV / Google TV",
+      "manufacturer": "Google",
+      "model": "Android TV / Google TV / Nvidia Shield",
+      "category": "media",
+      "description": "Control Android TV and Google TV devices over LAN with the android-tv Remote v2 plugin (PIN pairing, holds, apps, text, WOL) and optional android-adb fallback commands.",
+      "transports": [
+        "plugin"
+      ],
+      "file": "devices/android-tv.json",
+      "plugin": "android-tv"
+    },
+    {
       "id": "apple-tv",
       "name": "Apple TV",
       "manufacturer": "Apple",
@@ -30,6 +43,34 @@
       "file": "devices/denon-avr.json"
     },
     {
+      "id": "fire-tv",
+      "name": "Amazon Fire TV",
+      "manufacturer": "Amazon",
+      "model": "Fire TV Stick / Cube / Omni (Fire OS)",
+      "category": "media",
+      "description": "Fire TV sticks, cubes and TVs over the local network with the fire-tv plugin: PIN pairing, navigation, playback, apps and text. Optional android-adb commands, and infrared for volume.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/fire-tv.json",
+      "plugin": "fire-tv"
+    },
+    {
+      "id": "insignia-fire-tv",
+      "name": "Insignia Fire TV",
+      "manufacturer": "Insignia",
+      "model": "Fire TV Edition",
+      "category": "tv",
+      "description": "Insignia Fire TV Edition sets over the local network with the fire-tv plugin: PIN pairing, navigation, playback and app shortcuts. Learned infrared for cold-start power, volume and inputs.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/insignia-fire-tv.json",
+      "plugin": "fire-tv"
+    },
+    {
       "id": "kodi",
       "name": "Kodi",
       "manufacturer": "Kodi",
@@ -54,6 +95,19 @@
         "ir"
       ],
       "file": "devices/onkyo-eiscp.json"
+    },
+    {
+      "id": "ps5-jailbroken",
+      "name": "Sony PlayStation 5 (Jailbroken)",
+      "manufacturer": "Sony",
+      "model": "PlayStation 5 (BT Wake + Remote Play + AVA1)",
+      "category": "console",
+      "description": "Jailbroken PS5 combining ps5-wake (Bluetooth cold wake), ps5-remote (Remote Play controls & Liberate sequences), and ps5-ava (AVA1 app launching and lifecycle).",
+      "transports": [
+        "plugin"
+      ],
+      "file": "devices/ps5-jailbroken.json",
+      "plugin": "ps5-remote"
     },
     {
       "id": "ps5",

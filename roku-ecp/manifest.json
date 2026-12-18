@@ -4,7 +4,7 @@
   "version": "1.2.2",
   "author": "Harmony-NG Community",
   "description": "Control Roku streaming boxes and Roku TVs over local Wi-Fi via External Control Protocol (ECP)",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/roku-ecp",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/roku-ecp",
   "entrypoint": "bin/roku_ecp",
   "files": [
     "manifest.json",
