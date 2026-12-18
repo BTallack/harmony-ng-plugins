@@ -107,6 +107,56 @@ static void test_parser_and_state(void) {
     printf("  PASS eISCP stream parser and state\n");
 }
 
+/* the eISCP message the plugin sent on sv, "" if none */
+static void sent_msg(int fd, char *out, size_t out_sz) {
+    char pkt[128];
+    ssize_t n = recv(fd, pkt, sizeof(pkt), MSG_DONTWAIT);
+    out[0] = '\0';
+    if (n > 18) {
+        size_t len = (size_t)n - 19; /* header, "!1" and "\r" */
+        if (len >= out_sz) len = out_sz - 1;
+        memcpy(out, pkt + 18, len);
+        out[len] = '\0';
+    }
+}
+
+static void test_power_toggle(void) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    onkyo_dev_t d;
+    memset(&d, 0, sizeof(d));
+    d.sock = sv[0];
+    dev_reset_state(&d);
+    char got[64];
+
+    /* the answer to the question asked for a PowerToggle turns the receiver the other way */
+    toggle_arm(&d);
+    apply_message(&d, "PWR01");
+    sent_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "PWR00") == 0 && !d.toggle_until_ms);
+
+    /* N/A ends the wait: a later notification does not toggle */
+    dev_reset_state(&d);
+    toggle_arm(&d);
+    apply_message(&d, "PWRN/A");
+    assert(d.power == -1 && !d.toggle_until_ms);
+    apply_message(&d, "PWR00");
+    sent_msg(sv[1], got, sizeof(got));
+    assert(got[0] == '\0' && d.power == 0);
+
+    /* no answer in time: a much later poll answer or notification does not toggle */
+    dev_reset_state(&d);
+    toggle_arm(&d);
+    d.toggle_until_ms = plg_mono_ms() - 1;
+    apply_message(&d, "PWR01");
+    sent_msg(sv[1], got, sizeof(got));
+    assert(got[0] == '\0' && d.power == 1 && !d.toggle_until_ms);
+
+    close(sv[0]);
+    close(sv[1]);
+    printf("  PASS PowerToggle with an unknown power state\n");
+}
+
 static void test_inputs(void) {
     onkyo_dev_t d;
     memset(&d, 0, sizeof(d));
@@ -192,6 +242,7 @@ int main(void) {
     test_upsert();
     test_packets();
     test_parser_and_state();
+    test_power_toggle();
     test_inputs();
     test_devices_json();
     printf("[+] onkyo_eiscp unit tests passed\n");

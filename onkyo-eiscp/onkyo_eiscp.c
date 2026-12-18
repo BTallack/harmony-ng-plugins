@@ -24,6 +24,7 @@
 #define REPORT_SETTLE_MS 400
 #define REPORT_COALESCE_MS 2000
 #define RELOAD_MS 60000
+#define TOGGLE_WAIT_MS 3000
 
 typedef struct {
     char device_id[64];
@@ -38,7 +39,7 @@ typedef struct {
     int muted;                /* -1 unknown, 0, 1 */
     int volume;               /* -1 unknown, 0..100 (MVL hex scale) */
     int selector;             /* -1 unknown, 0..127 (SLI code) */
-    int toggle_pending;       /* PowerToggle waiting for the PWRQSTN answer */
+    uint64_t toggle_until_ms; /* PowerToggle waiting for the PWRQSTN answer until then, 0 none */
     char rx[RX_BUF];
     size_t rx_len;
     uint64_t last_rx_ms;
@@ -68,7 +69,7 @@ PLG_FN void dev_reset_state(onkyo_dev_t *d) {
     d->muted = -1;
     d->volume = -1;
     d->selector = -1;
-    d->toggle_pending = 0;
+    d->toggle_until_ms = 0;
     d->rx_len = 0;
 }
 
@@ -231,15 +232,23 @@ PLG_FN const char *power_toggle_msg(int power) {
     return power == 1 ? "PWR00" : power == 0 ? "PWR01" : NULL;
 }
 
+/* A PowerToggle with the power state unknown: the next PWR answer, if it comes in time,
+ * says which way to turn it. 0 is never a deadline. */
+PLG_FN void toggle_arm(onkyo_dev_t *d) {
+    d->toggle_until_ms = plg_mono_ms() + TOGGLE_WAIT_MS;
+}
+
 PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
     if (strlen(msg) < 3) return;
     const char *arg = msg + 3;
     int old_power = d->power, old_muted = d->muted, old_vol = d->volume, old_sel = d->selector;
     if (strncasecmp(msg, "PWR", 3) == 0) {
         d->power = strncmp(arg, "01", 2) == 0 ? 1 : strncmp(arg, "00", 2) == 0 ? 0 : -1;
-        if (d->toggle_pending && d->power >= 0) {
-            d->toggle_pending = 0;
-            dev_send(d, power_toggle_msg(d->power));
+        if (d->toggle_until_ms) {
+            /* any PWR answer ends the wait (N/A included); a late one toggles nothing */
+            int in_time = plg_mono_ms() < d->toggle_until_ms;
+            d->toggle_until_ms = 0;
+            if (in_time && d->power >= 0) dev_send(d, power_toggle_msg(d->power));
         }
     } else if (strncasecmp(msg, "AMT", 3) == 0) {
         d->muted = strncmp(arg, "01", 2) == 0 ? 1 : strncmp(arg, "00", 2) == 0 ? 0 : -1;
@@ -957,7 +966,7 @@ PLG_FN void handle_datagram(int hub_fd, const char *buf) {
                 plg_reply(hub_fd, &m, 0, "receiver did not answer");
                 return;
             }
-            d->toggle_pending = 1;
+            toggle_arm(d);
             plg_reply(hub_fd, &m, 1, NULL);
             return;
         }
