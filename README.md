@@ -97,6 +97,11 @@ manifest. A Hub refuses a plugin of the other platform. Build `v4-time64` first:
 writes `repository.json`, where each `v4-time64` archive becomes a release block at the end of
 the entry's `next`.
 
+For [harmony-ng-linux](https://github.com/dwglazer/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
+`linux-x86_64`) builds the plugins with the host's own gcc, which must target that architecture, into
+`build/<platform>/` and `dist/<id>-plugin-<platform>.tar.gz`. No MIPS toolchain is needed, only BearSSL
+built for the host (`BEARSSL_DIR`). These archives are not published in `repository.json` yet.
+
 **CI** (`ci.yml`) runs the same on every push and pull request. It fetches the Bootlin MIPS
 uClibc toolchains of both platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads the archives as
 the `plugin-archives` artifact. It fails when the committed `*/bin/` files differ from its
