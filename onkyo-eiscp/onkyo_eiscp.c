@@ -983,7 +983,8 @@ PLG_FN void handle_datagram(int hub_fd, const char *buf) {
     if (plg_streq(cmd, "PowerOn") || plg_streq(cmd, "PowerOff") || toggle) dev_send(d, "PWRQSTN");
     else if (plg_streq(cmd, "Volume") || plg_streq(cmd, "SetVolume")) dev_send(d, "MVLQSTN");
     else if (plg_streq(cmd, "MuteOn") || plg_streq(cmd, "MuteOff") || plg_streq(cmd, "MuteToggle") ||
-             plg_streq(cmd, "Mute") || plg_streq(cmd, "VolumeMute")) dev_send(d, "AMTQSTN");
+             plg_streq(cmd, "Mute") || plg_streq(cmd, "VolumeMute") || plg_streq(cmd, "AudioMutingOn") ||
+             plg_streq(cmd, "AudioMutingOff") || plg_streq(cmd, "AudioMutingToggle")) dev_send(d, "AMTQSTN");
     else if (plg_prefix(cmd, "Input")) dev_send(d, "SLIQSTN");
 }
 

@@ -32,8 +32,8 @@ including changes made from the receiver's own remote or front panel).
 | `PowerToggle` | `PWR00` / `PWR01` | Uses the known power state; if not known yet, asks with `PWRQSTN` and sends the opposite when the answer arrives (within 3 s; no answer or `N/A` sends nothing) |
 | `VolumeUp` / `VolumeDown` | `MVLUP` / `MVLDOWN` | Repeat while a key is held |
 | `Volume` | `MVLxx` | Range 0–100; on the receiver's eISCP scale (hex `00`–`64`) |
-| `Mute`, `MuteToggle`, `VolumeMute` | `AMTTG` | Toggle |
-| `MuteOn` / `MuteOff` | `AMT01` / `AMT00` | Discrete |
+| `Mute`, `MuteToggle`, `VolumeMute`, `AudioMutingToggle` | `AMTTG` | Toggle |
+| `MuteOn` / `MuteOff`, `AudioMutingOn` / `AudioMutingOff` | `AMT01` / `AMT00` | Discrete |
 | `InputBd/Dvd` | `SLI10` | |
 | `InputVcr/Dvr` | `SLI00` | |
 | `InputCbl/Sat`, `InputCable` | `SLI01` | |

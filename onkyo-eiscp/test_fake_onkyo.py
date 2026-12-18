@@ -342,6 +342,21 @@ try:
     check('MuteOff -> AMT00', fake.cmd() == 'AMT00')
     send('5', 'MuteToggle')
     check('MuteToggle -> AMTTG', fake.cmd() == 'AMTTG')
+    # the AudioMuting* names (stock Onkyo commands) also ask for the mute state afterwards;
+    # a poll asks for PWR as well, so only more AMT than PWR questions count
+    for c, m in (('AudioMutingOn', 'AMT01'), ('AudioMutingOff', 'AMT00'), ('AudioMutingToggle', 'AMTTG')):
+        with fake.lock:
+            nq = len(fake.queries)
+        send('5', c)
+        sent = fake.cmd()
+        asked = False
+        end = time.time() + 2.0
+        while not asked and time.time() < end:
+            with fake.lock:
+                new = fake.queries[nq:]
+            asked = new.count('AMT') > new.count('PWR')
+            time.sleep(0.05)
+        check('%s -> %s, then AMTQSTN' % (c, m), sent == m and asked)
 
     # 7. inputs: the stock names and the configured input spelling in state
     send('5', 'InputTv/Cd', id='r7')
