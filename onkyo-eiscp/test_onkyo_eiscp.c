@@ -175,8 +175,21 @@ static void test_devices_json(void) {
     printf("  PASS devices.json reader\n");
 }
 
+static void test_upsert(void) {
+    s_ndevs = 0;
+    /* a command with neither a device id nor a host takes no slot */
+    assert(dev_upsert("", "", 0) == NULL && s_ndevs == 0);
+    assert(dev_upsert(NULL, NULL, 60129) == NULL && s_ndevs == 0);
+    onkyo_dev_t *d = dev_upsert("5", "192.0.2.10", 0);
+    assert(d && s_ndevs == 1 && d->port == DEFAULT_PORT);
+    assert(dev_upsert("5", "", 0) == d && dev_upsert("", "192.0.2.10", 0) == d && s_ndevs == 1);
+    s_ndevs = 0;
+    printf("  PASS device lookup from commands\n");
+}
+
 int main(void) {
     printf("[*] onkyo_eiscp unit tests\n");
+    test_upsert();
     test_packets();
     test_parser_and_state();
     test_inputs();

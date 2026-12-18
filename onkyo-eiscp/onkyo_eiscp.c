@@ -729,7 +729,10 @@ PLG_FN void load_devices_file(void) {
     }
 }
 
+/* The device a command is for, by id then by address, added when new. NULL when the
+ * command names neither (nothing to add) or every slot is taken. */
 PLG_FN onkyo_dev_t *dev_upsert(const char *id, const char *host, int port) {
+    if ((!id || !id[0]) && (!host || !host[0])) return NULL;
     onkyo_dev_t *d = id && id[0] ? dev_find_by_id(id) : NULL;
     if (!d && host && host[0]) d = dev_find_by_host(host, port);
     if (!d) {
