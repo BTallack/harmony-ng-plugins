@@ -96,6 +96,9 @@ build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
 build_tv sonos-upnp sonos_upnp.c test_fake_sonos.py -DSONOS_TIMEOUT_MS=1000
 build_tv sonos-upnp sonos_upnp.c test_household.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
     -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600
+build_tv sonos-upnp sonos_upnp.c test_state.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
+    -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -DHUB_API_PORT=18089 -DSTATE_POLL_MS=800 -DSTATE_HEARTBEAT_MS=3000 \
+    -DINVENTORY_MS=1500
 echo "[*] ps5-remote self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/ps5-remote/test_ps5_remote.c" "$LIB" -o "$WORK/ps5_remote_selfcheck"

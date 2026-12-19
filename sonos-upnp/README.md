@@ -86,9 +86,29 @@ speaker does not have (night mode on a Connect) is logged and skipped.
   elsewhere is set back to it on the next volume up.
 - Nothing is stored on the Hub. Log: `/tmp/plugins/sonos-upnp.log`, one line per command.
 
+## Device state
+
+Set the device's **State source** to the plugin (`"stateSource": "plugin"`) and the plugin reports
+it to the Hub, which shows it in `GET /api/device-state`, its events and MQTT. It is off by default:
+a device without it is never polled. Needs firmware with the `plugin_state` capability.
+
+| Field | From |
+| :--- | :--- |
+| `available` | The speaker answers. Two reads in a row without an answer make it false |
+| `power` | `on` while it answers (a Sonos has no off), else `unknown` |
+| `playing` | `playing`, `paused` or `idle`, of the speaker's group |
+| `volume`, `muted` | The speaker, or the whole group with `group_volume` |
+| `app` | `Line-In`, `TV`, `AirPlay`, `Music Library`, `Radio` or the music service; null when not known |
+| `input` | Always null |
+
+Each device is read every 10 s, and again 0.7 s after a key. A key never waits for a read: it
+interrupts it. Changes are reported at most every 2 s. The plugin reads the Hub's device list once
+a minute, so a changed State source takes up to a minute to count.
+
 ## Test
 
 `scripts/run_host_tests.sh` runs `test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks,
 timeouts) and `test_household.py` (a fake household of four speakers in two groups with a stereo
 pair: discovery, room names, coordinator routing, favourites, grouping, play modes, sound, a
-coordinator that changed, a speaker that moved, and Find speakers).
+coordinator that changed, a speaker that moved, and Find speakers), and `test_state.py` (a fake Hub
+and two speakers: the state reports, and keys during a slow read).
