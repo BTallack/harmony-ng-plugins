@@ -27,6 +27,12 @@
 #ifndef SONOS_TIMEOUT_MS
 #define SONOS_TIMEOUT_MS 2000 /* connect plus answer */
 #endif
+#ifndef SONOS_ADD_TIMEOUT_MS
+#define SONOS_ADD_TIMEOUT_MS 15000 /* a playlist of 200 tracks takes 2 to 3 s to add to the queue */
+#endif
+#ifndef STEP_TTL_MS
+#define STEP_TTL_MS 3000 /* summed volume or seek steps that waited longer are dropped: no late jump */
+#endif
 #ifndef SSDP_ADDR
 #define SSDP_ADDR "239.255.255.250"
 #endif
@@ -90,6 +96,7 @@ typedef struct {
     int maxvol;     /* config max_volume (100: no cap) */
     int step, idx, retried;
     char refused[40]; /* the coordinator that refused it, when retried */
+    uint64_t since;   /* summed steps: when the first of them came */
 } job_t;
 
 static job_t s_queue[QUEUE_LEN]; /* commands waiting for the one in flight */
@@ -433,8 +440,8 @@ static member_t *by_uuid(const char *uuid) {
     return NULL;
 }
 
-/* Room names equal ignoring case, with ' and the Sonos app's ’ the same */
-static int room_eq(const char *a, const char *b) {
+/* Names (rooms, favourites) equal ignoring case, with ' and the Sonos app's ’ the same */
+static int name_eq(const char *a, const char *b) {
     static const char rq[] = "\xE2\x80\x99";
     while (*a && *b) {
         int qa = *a == '\'' || strncmp(a, rq, 3) == 0, qb = *b == '\'' || strncmp(b, rq, 3) == 0;
@@ -451,7 +458,7 @@ static int room_eq(const char *a, const char *b) {
 
 /* A room by name (its visible member: the other speaker of a stereo pair is invisible) */
 static member_t *by_room(const char *name) {
-    for (int i = 0; i < s_nm; i++) if (!s_m[i].invisible && room_eq(s_m[i].name, name)) return &s_m[i];
+    for (int i = 0; i < s_nm; i++) if (!s_m[i].invisible && name_eq(s_m[i].name, name)) return &s_m[i];
     return NULL;
 }
 
@@ -592,7 +599,7 @@ static int request(const char *ip, int port, int svc, const char *action, const 
     s_req.fd = fd;
     s_req.out_len = (size_t)n;
     s_req.out_off = s_req.in_len = 0;
-    s_req.deadline = plg_mono_ms() + SONOS_TIMEOUT_MS;
+    s_req.deadline = plg_mono_ms() + (strcmp(action, "AddURIToQueue") == 0 ? SONOS_ADD_TIMEOUT_MS : SONOS_TIMEOUT_MS);
     snprintf(s_req.host, sizeof(s_req.host), "%s", ip);
     s_req.port = port;
     s_req.action = action;
@@ -644,6 +651,8 @@ static void ssdp_start(void) {
         s_ssdp = socket(AF_INET, SOCK_DGRAM, 0);
         if (s_ssdp >= 0) fcntl(s_ssdp, F_SETFL, fcntl(s_ssdp, F_GETFL, 0) | O_NONBLOCK);
     }
+    char old[1]; /* late answers to an earlier search may name addresses that are gone */
+    while (s_ssdp >= 0 && recv(s_ssdp, old, sizeof(old), 0) >= 0) {}
     struct sockaddr_in to;
     memset(&to, 0, sizeof(to));
     to.sin_family = AF_INET;
@@ -713,6 +722,7 @@ static void begin(const job_t *j) {
         ssdp_start();
         return;
     }
+    if (s_job.cmd == C_GROUPALL) s_topo_at = 0; /* it asks other rooms: never by an old layout */
     int a = alias_find(s_job.host);
     if (a >= 0 && s_alias[a].direct_until > plg_mono_ms()) {
         begin_direct();
@@ -823,7 +833,7 @@ static const char *s_modes[2][3] = {{"NORMAL", "REPEAT_ALL", "REPEAT_ONE"},
                                     {"SHUFFLE_NOREPEAT", "SHUFFLE", "SHUFFLE_REPEAT_ONE"}};
 
 /* Plays what is in s_fav_*: a stream or input at once, anything else through the queue */
-static void play_fav(int st) {
+static void play_fav(int st, const char *resp) {
     static const char *const direct[] = {"x-sonosapi-stream:", "x-sonosapi-radio:", "x-rincon-mp3radio:",
                                          "x-sonosapi-hls:", "x-sonosapi-hls-static:", "aac:", "hls-radio:",
                                          "x-rincon-stream:", "x-sonos-htastream:", "x-rincon:", NULL};
@@ -847,12 +857,20 @@ static void play_fav(int st) {
         return;
     }
     switch (st) {
-    case 0: soap(1, AVT, "RemoveAllTracksFromQueue", "<InstanceID>0</InstanceID>"); break;
-    case 1:
+    case 0: /* at the end of the queue: when the speaker refuses it, the old queue is still there */
         soap(1, AVT, "AddURIToQueue", "<InstanceID>0</InstanceID><EnqueuedURI>%s</EnqueuedURI>"
              "<EnqueuedURIMetaData>%s</EnqueuedURIMetaData><DesiredFirstTrackNumberEnqueued>0"
              "</DesiredFirstTrackNumberEnqueued><EnqueueAsNext>0</EnqueueAsNext>", s_fav_uri, s_fav_md);
         break;
+    case 1: {
+        long first = tag_long(resp, "FirstTrackNumberEnqueued", 1);
+        if (first > 1) { /* then what was there before it goes */
+            soap(1, AVT, "RemoveTrackRangeFromQueue", "<InstanceID>0</InstanceID><UpdateID>0</UpdateID>"
+                 "<StartingIndex>1</StartingIndex><NumberOfTracks>%ld</NumberOfTracks>", first - 1);
+            break;
+        }
+        s_job.step++;
+    } /* fall through */
     case 2:
         soap(1, AVT, "SetAVTransportURI", "<InstanceID>0</InstanceID><CurrentURI>x-rincon-queue:%s#0</CurrentURI>"
              "<CurrentURIMetaData></CurrentURIMetaData>", s_cur.cuuid);
@@ -881,7 +899,7 @@ static int fav_item(const char *title) {
         char t[sizeof(s_fav_title) - 16]; /* room for "favourite ''" */
         xml_tag(it, "dc:title", t, sizeof(t));
         xml_unescape(t);
-        if (!title || strcasecmp(t, title) == 0) {
+        if (!title || name_eq(t, title)) {
             snprintf(s_fav_title, sizeof(s_fav_title), "favourite '%s'", t);
             if (xml_tag(it, "res", s_fav_uri, sizeof(s_fav_uri)) != 0 ||
                 xml_tag(it, "r:resMD", s_fav_md, sizeof(s_fav_md)) != 0) return -2;
@@ -971,6 +989,10 @@ static void step(int code, const char *resp, const char *err) {
         if (code == -1) job_end(); /* s_read_ok is not set: away */
         else state_step(st, code, resp);
         return;
+    }
+    if (j->cmd == C_GROUPALL && st > 0 && code != 200) { /* one room that cannot join: on to the next */
+        printf("[-] " ID ": %s did not join (%s)\n", s_m[j->idx].name, code > 0 ? "refused" : err ? err : "failed");
+        code = 200;
     }
     if (code == -1) { /* no answer: the speaker is away */
         printf("[-] " ID ": %s to %s:%d %s\n", s_req.action, s_req.host, s_req.port, err ? err : "failed");
@@ -1174,7 +1196,7 @@ static void step(int code, const char *resp, const char *err) {
             long total = tag_long(resp, "TotalMatches", 0);
             int found = fav_item(j->cmd == C_FAV ? NULL : j->text);
             if (found == 0) {
-                play_fav(0);
+                play_fav(0, NULL);
                 return;
             }
             if (found == -2) {
@@ -1193,7 +1215,7 @@ static void step(int code, const char *resp, const char *err) {
             job_end();
             return;
         }
-        play_fav(st - 1);
+        play_fav(st - 1, resp);
         return;
     case C_LINEIN:
     case C_TV:
@@ -1208,7 +1230,7 @@ static void step(int code, const char *resp, const char *err) {
             snprintf(s_fav_title, sizeof(s_fav_title), "%s", j->cmd == C_TV ? "TV" : "line-in");
             s_fav_md[0] = '\0';
         }
-        play_fav(st);
+        play_fav(st, resp);
         return;
     case C_JOIN:
         if (st == 0) {
@@ -1462,7 +1484,9 @@ static void add(job_t *acc, const job_t *j, int cmd, long d) {
         acc->arg = 0;
     }
     long sum = acc->arg + d;
+    uint64_t since = acc->arg ? acc->since : plg_mono_ms();
     *acc = *j;
+    acc->since = since;
     acc->cmd = cmd;
     acc->arg = sum;
 }
@@ -1540,7 +1564,7 @@ static void handle(const char *buf) {
         j.cmd = s_names[i].cmd;
         j.arg = s_names[i].arg == VAL ? m.value : s_names[i].arg;
         if (j.cmd == C_SETVOL) j.arg = j.arg < 0 ? 0 : j.arg > 100 ? 100 : j.arg;
-        if (j.cmd == C_SLEEP) j.arg = j.arg < 0 ? 0 : j.arg > 1440 ? 1440 : j.arg;
+        if (j.cmd == C_SLEEP) j.arg = j.arg < 0 ? 0 : j.arg > 1439 ? 1439 : j.arg; /* Sonos refuses 24:00:00 */
         if (j.cmd == C_FAV && j.arg < 1) {
             printf("[-] " ID ": Favorite needs a number from 1\n");
             return;
@@ -1605,6 +1629,10 @@ static void next(void) {
             job_t *acc = s_vol.arg ? &s_vol : &s_seek;
             j = *acc;
             acc->arg = 0;
+            if (plg_mono_ms() - j.since > STEP_TTL_MS) {
+                printf("[-] " ID ": %s steps dropped: they waited too long\n", acc == &s_vol ? "volume" : "seek");
+                continue;
+            }
         }
         begin(&j);
     }

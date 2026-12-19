@@ -2,7 +2,7 @@
 """sonos-upnp in a fake Sonos household: four speakers on 127.0.0.1 (each its own port), their
 group layout, discovery (SSDP answered on 127.0.0.1:19900) and My Sonos favourites. The plugin
 is built with -DSONOS_TIMEOUT_MS=1000 -DSSDP_ADDR='"127.0.0.1"' -DSSDP_PORT=19900
--DSSDP_WAIT_MS=600. Usage: test_household.py <bin> <work>"""
+-DSSDP_WAIT_MS=600 -DSONOS_ADD_TIMEOUT_MS=5000 -DSTEP_TTL_MS=1200. Usage: test_household.py <bin> <work>"""
 import html, http.server, os, re, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
@@ -18,6 +18,7 @@ FAVS = [('Radio One', 'x-sonosapi-stream:s123?sid=254&flags=8224&sn=0', 'object.
          'object.container.playlistContainer')]
 FAVS += [('Filler %d' % i, 'x-sonosapi-radio:f%d?sid=254' % i, 'object.item') for i in range(9)]
 FAVS += [('Deep Cuts', 'x-sonosapi-radio:deep?sid=254&flags=1', 'object.item'),
+         ('Sam’s Mix', 'x-sonosapi-radio:sam?sid=254', 'object.item'),
          ('Long One', 'x-sonosapi-radio:' + 'l' * 2000, 'object.item')]
 
 
@@ -28,6 +29,7 @@ class Speaker:
         self.volume, self.mute, self.state, self.mode = 24, 0, 'PLAYING', 'NORMAL'
         self.bass, self.sleep, self.fault = -1, '', {}  # fault: action -> UPnP error code
         self.coordinator = True                         # refuses transport commands when False
+        self.queue, self.add_s = ['old 1', 'old 2'], 0   # add_s: how long adding to the queue takes
         self.srv = None
         self.start()
 
@@ -79,6 +81,8 @@ class Speaker:
         self.srv.server_close()
 
     def answer(self, action, a, body):
+        if action == 'AddURIToQueue':
+            time.sleep(self.add_s)
         with lock:
             if action == 'GetZoneGroupState':
                 return 200, '<ZoneGroupState>%s</ZoneGroupState>' % html.escape(topology())
@@ -102,6 +106,15 @@ class Speaker:
                 self.mute = int(a['DesiredMute'])
             if action == 'GetTransportInfo':
                 return 200, '<CurrentTransportState>%s</CurrentTransportState>' % self.state
+            if action == 'AddURIToQueue':
+                self.queue += ['new 1', 'new 2', 'new 3']
+                return 200, ('<FirstTrackNumberEnqueued>%d</FirstTrackNumberEnqueued><NumTracksAdded>3</NumTracksAdded>'
+                             '<NewQueueLength>%d</NewQueueLength>' % (len(self.queue) - 2, len(self.queue)))
+            if action == 'RemoveTrackRangeFromQueue':
+                i = int(a['StartingIndex']) - 1
+                del self.queue[i:i + int(a['NumberOfTracks'])]
+            if action == 'ConfigureSleepTimer' and a.get('NewSleepTimerDuration', '') >= '24':
+                return 500, 402
             if action == 'GetPositionInfo':
                 return 200, '<TrackDuration>0:05:00</TrackDuration><RelTime>0:01:00</RelTime>'
             if action == 'GetTransportSettings':
@@ -282,7 +295,27 @@ try:
     p.send('Favorite:chill mix', config=room)
     c = settle()
     check('Favorite:<name> (a playlist) -> played through the queue', c == {
-        'Kitchen': ['Browse'], 'Living Room': ['RemoveAllTracksFromQueue', 'AddURIToQueue', 'SetAVTransportURI', 'Seek', 'Play']})
+        'Kitchen': ['Browse'], 'Living Room': ['AddURIToQueue', 'RemoveTrackRangeFromQueue', 'SetAVTransportURI', 'Seek', 'Play']}
+        and LR.queue == ['new 1', 'new 2', 'new 3'])
+    LR.fault['AddURIToQueue'] = 804
+    p.send('Favorite:chill mix', config=room)
+    check('a playlist the speaker refuses -> the old queue stays', 'Play' not in settle().get('Living Room')
+          and len(LR.queue) == 3)
+    del LR.fault['AddURIToQueue']
+    LR.queue, LR.add_s = [], 1.6
+    p.send('Favorite:chill mix', config=room)
+    time.sleep(0.2)
+    for _ in range(3):
+        p.send('VolumeUp', config=room)
+    c = settle(2.4)
+    check('a playlist that takes longer than another request -> played; an empty queue needs no clearing',
+          c.get('Living Room') == ['AddURIToQueue', 'SetAVTransportURI', 'Seek', 'Play'])
+    check('volume steps from long before -> dropped, no jump', 'SetRelativeVolume' not in c.get('Kitchen', []))
+    LR.add_s = 0
+    p.send('VolumeUp', config=room)
+    check('and the next one counts', settle() == {'Kitchen': ['SetRelativeVolume']})
+    p.send('Favorite:chill mix', config=room)
+    settle()
     with lock:
         add = [b for b in LR.raw if 'AddURIToQueue' in b][-1:]
     check('queue metadata sent exactly as in My Sonos (chunked Browse answer joined)', add and
@@ -299,6 +332,8 @@ try:
     check('favourite 40 of 12 -> logged', not settle().get('Living Room') and p.logged('no favourite 40'))
     p.send('Favorite:Nope', config=room)
     check('unknown favourite name -> logged', not settle().get('Living Room') and p.logged("no favourite named 'Nope'"))
+    p.send("Favorite:sam's mix", config=room)
+    check('favourite typed with a plain apostrophe -> found', settle().get('Living Room') == ['SetAVTransportURI', 'Play'])
     p.send('Favorite:Long One', config=room)
     check('a favourite too long to keep -> logged, not sent cut off', not settle().get('Living Room') and p.logged('too long'))
 
@@ -331,6 +366,23 @@ try:
           c == {'Living Room': ['SetAVTransportURI'], 'Kitchen': ['SetAVTransportURI']}
           and last_args(LR, 'SetAVTransportURI').get('CurrentURI') == 'x-rincon:RINCON_OF01400')
 
+    was, groups[:] = groups[:], [(KL, [KL, KR]), (LR, [LR]), (OF, [OF])]  # changed in the app a moment ago
+    LR.fault['SetAVTransportURI'] = 800
+    p.send('GroupAll', config=room)
+    check('GroupAll, one room refuses -> the next one still joins', settle(0.8) ==
+          {'Living Room': ['SetAVTransportURI'], 'Sam’s Office': ['SetAVTransportURI']})
+    del LR.fault['SetAVTransportURI']
+    LR.stop()
+    p.send('GroupAll', config=room)
+    p.send('VolumeUp', config=room)
+    c = settle(0.8)
+    check('GroupAll, one room is off -> the next one still joins, waiting keys go on', c ==
+          {'Sam’s Office': ['SetAVTransportURI'], 'Kitchen': ['SetRelativeVolume']} and p.logged('Living Room did not join'))
+    LR.start()
+    groups[:] = was
+    p.send('Leave', config=room)  # reads the layout again
+    settle()
+
     # Play modes, sleep timer, sound
     LR.mode = 'NORMAL'
     p.send('ShuffleToggle', config=room)
@@ -351,6 +403,9 @@ try:
     p.send('SleepTimer', value=45, config=room)
     settle(0.3)
     check('SleepTimer 45 -> 0:45:00', LR.sleep == '0:45:00')
+    p.send('SleepTimer', value=1440, config=room)
+    settle(0.3)
+    check('SleepTimer 1440 -> 23:59:00, the most Sonos takes', LR.sleep == '23:59:00')
     KL.bass = -1
     p.send('BassUp', config=room)
     settle(0.3)
