@@ -90,9 +90,11 @@ WKAL00001=20
 
 ## Liberation Sequences (`Liberate` / `LiberateMedia2`) & `PortCheck`
 
-`Liberate` (1st item on the Media tab) and `LiberateMedia2` (2nd item on the Media tab) are native Harmony-NG device sequences (`optional_commands` in `manifest.json`) that start with `PortCheck` (`stopOnError: true`).
+`Liberate` (1st item on the Media tab) and `LiberateMedia2` (2nd item on the Media tab) are native Harmony-NG device sequences (`optional_commands` in `manifest.json`) that start with `PortCheck` (`stopOnError: true`) followed by `Connect` (`stopOnError: true`) and a short settle delay before `Home`.
 
 When `probe_port` is non-zero (default `9021`), `PortCheck` tests TCP connect first and replies with an error if the port already accepts connections, stopping the sequence early. Set `probe_port` to `0` to always run the sequence.
+
+`Connect` replies once the Remote Play session is established (or immediately if already connected), and any commands received while the handshake is still running are queued in FIFO order with their inter-command timing preserved.
 
 > **Upgrading from `<= 1.0.4`:** `liberation_macro` has been removed from plugin config. `PortCheck` is now a default command; add `Liberate` (or `LiberateMedia2`) from **Optional Commands** in the device editor (and `PortCheck` too if updating an existing device), and update any remote button mapped to the old `Liberate` plugin command to use the new sequence command.
 

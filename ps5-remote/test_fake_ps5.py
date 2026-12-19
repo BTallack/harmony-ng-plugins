@@ -810,6 +810,35 @@ def main():
         fake_ws.check('PortCheck replies ok:true when probe_port closed',
                       reply_closed == {'id': 'pc-closed', 'ok': True})
 
+        print('[*] 4b. Connect reply and FIFO queue during handshake')
+        plg.send('Connect', id='conn-already', **base_cfg)
+        reply_conn_already = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('Connect replies ok:true immediately when already connected',
+                      reply_conn_already == {'id': 'conn-already', 'ok': True})
+
+        disc_before_q = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
+        plg.send('Disconnect', **base_cfg)
+        fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before_q, 3)
+
+        ps5.buttons_history.clear()
+        ps5.button_seq_seen = None
+        gohome_q_before = sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14)
+        plg.send('Connect', id='conn-fresh', **base_cfg)
+        plg.send('GoHome', **base_cfg)
+        plg.send('Up', **base_cfg)
+        time.sleep(0.08)
+        plg.send('Right', **base_cfg)
+        time.sleep(0.08)
+        plg.send('Cross', **base_cfg)
+        reply_conn_fresh = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('Connect replies ok:true after async handshake completes',
+                      reply_conn_fresh == {'id': 'conn-fresh', 'ok': True})
+        fake_ws.check('FIFO queue delivers GoHome and all queued taps in order',
+                      fake_ws.wait_for(
+                          lambda: sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14) == gohome_q_before + 1
+                          and [b for b, down in ps5.buttons_history if down] == ['Up', 'Right', 'Cross'],
+                          timeout=5))
+
         print('[*] 5. Idle timeout disconnect & PowerOff goto_bed')
         fake_ws.check('Idle timeout disconnects Takion cleanly',
                       fake_ws.wait_for(lambda: ('TAK_DISCONNECT',) in ps5.events, 4))
