@@ -68,7 +68,7 @@
       { "name": "ShuffleToggle", "keyCode": "PLUGIN:sonos-upnp:ShuffleToggle" },
       { "name": "RepeatToggle", "keyCode": "PLUGIN:sonos-upnp:RepeatToggle" },
       { "name": "CrossfadeToggle", "keyCode": "PLUGIN:sonos-upnp:CrossfadeToggle" },
-      { "name": "SleepTimer", "keyCode": "PLUGIN:sonos-upnp:SleepTimer", "range": [0, 1440] },
+      { "name": "SleepTimer", "keyCode": "PLUGIN:sonos-upnp:SleepTimer", "range": [0, 1439] },
       { "name": "SleepTimerCycle", "keyCode": "PLUGIN:sonos-upnp:SleepTimerCycle" },
       { "name": "BassUp", "keyCode": "PLUGIN:sonos-upnp:BassUp" },
       { "name": "BassDown", "keyCode": "PLUGIN:sonos-upnp:BassDown" },

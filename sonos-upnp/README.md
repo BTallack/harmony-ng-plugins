@@ -16,6 +16,9 @@ plugin ticked. Set **IP Address or Room** to either:
   speakers are on another network or VLAN than the Hub: discovery (SSDP multicast) does not
   cross networks, but everything else works as long as the Hub can reach port 1400.
 
+With both a Sonos S1 and an S2 system at home, use IP addresses: each system lists only its own
+rooms, so a room name may be looked for in the wrong one.
+
 A host name the Hub can resolve also works; it is used as it is, without the group layout.
 
 | Field | Default | What |
@@ -47,11 +50,11 @@ A host name the Hub can resolve also works; it is used as it is, without the gro
 | `TV` | Plays this speaker's TV input (Arc, Beam, Ray, Playbar, Playbase, Amp) |
 | `Join:<room>` | This room joins the group playing in `<room>` (a command named for example `Join:Kitchen`) |
 | `Leave` | This room leaves its group and plays on its own |
-| `GroupAll` | Every room joins this room's group |
+| `GroupAll` | Every room joins this room's group. A room that does not answer is skipped |
 | `ShuffleToggle` | Shuffle on or off, repeat as it was |
 | `RepeatToggle` | Repeat off, all, one, off |
 | `CrossfadeToggle` | Crossfade on or off |
-| `SleepTimer` | Sleep timer of the command's value in minutes (0 turns it off) |
+| `SleepTimer` | Sleep timer of the command's value in minutes, up to 1439 (0 turns it off) |
 | `SleepTimerCycle` | Sleep timer off, 15, 30, 60, 90 minutes, off, from the time left |
 | `BassUp` `BassDown` `TrebleUp` `TrebleDown` | One step, -10 to 10 |
 | `SetBass` `SetTreble` | To the command's value, -10 to 10 |
@@ -79,6 +82,8 @@ speaker does not have (night mode on a Connect) is logged and skipped.
   summed and sent as one request, so a slow speaker lags but never overshoots. Seeks are summed
   the same way, and stop 1 s before the end of the track. A radio stream has no position:
   seeks are logged and skipped.
+- A playlist can take a few seconds to add to the queue. Keys wait for it; volume and seek steps that
+  waited more than 3 s are dropped.
 - A repeat that waited more than 1 s in the Hub's queue is dropped.
 - A request with no answer within 2 s is logged, and the commands and volume steps waiting for
   that speaker are dropped (no burst when it comes back). Other speakers' commands go on.
