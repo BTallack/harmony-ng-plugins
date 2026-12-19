@@ -49,7 +49,7 @@ typedef struct {
     size_t idlen, psklen;
     int timeout_ms;          /* per request; the handshake gets one more second */
     int vol;                 /* volume cache, -1 unknown */
-    uint64_t vol_at, last;   /* when vol was read or written; the last answer */
+    uint64_t vol_at;         /* when vol was read or written */
 } sb_t;
 
 PLG_FN void sb_init(sb_t *s) {
@@ -129,12 +129,13 @@ PLG_FN int sb_open(sb_t *s) {
 }
 
 /* One request on the kept session. When it gets no answer the session is reopened and the
- * request sent once more: every write here is absolute, so a repeat does no harm. Returns the
+ * request sent once more, which does no harm: the writes are absolute. Not the relative volume
+ * step, whose answer alone may have been lost: sent twice it could step twice. Returns the
  * response code, or -1 with s->c.err set. */
 PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t blen,
                   unsigned char *out, size_t cap, size_t *olen) {
-    int tries, code = -1, was_up = s->c.up;
-    for (tries = 0; tries < 2 && code < 0; tries++) {
+    int tries, code = -1, was_up = s->c.up, max = strcmp(path, SB_VOLSTEP) ? 2 : 1;
+    for (tries = 0; tries < max && code < 0; tries++) {
         if (tries) {
             if (!was_up) break;   /* a fresh session that failed: retrying adds nothing */
             const char *why = s->c.err;
@@ -144,7 +145,11 @@ PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t b
         if (sb_open(s)) return -1;
         code = ocf_request(&s->c, path, body, blen, out, cap, olen, s->timeout_ms);
     }
-    if (code >= 0) s->last = ocf_ms();
+    if (code < 0 && max == 1) {   /* the next request opens a new session */
+        const char *why = s->c.err;
+        sb_close(s);
+        s->c.err = why;
+    }
     return code;
 }
 
@@ -166,6 +171,23 @@ PLG_FN int sb_get_bool(sb_t *s, const char *path, const char *key) {
     v = ocf_cbor_bool(ocf_cbor_get(b, n, key));
     if (v < 0) s->c.err = "resource has no such field";
     return v;
+}
+
+/* A short text field of a resource into out; 0, or -1 */
+PLG_FN int sb_get_text(sb_t *s, const char *path, const char *key, char *out, size_t cap) {
+    unsigned char b[512];
+    const unsigned char *p;
+    uint64_t v;
+    size_t n;
+    if (sb_req(s, path, NULL, 0, b, sizeof b, &n) != 0x45) return -1;
+    p = ocf_cbor_get(b, n, key);
+    if (!p || ocf_cbor_head(&p, b + n, &v) != 3 || v >= cap || v > (uint64_t)(b + n - p)) {
+        s->c.err = "resource has no such field";
+        return -1;
+    }
+    memcpy(out, p, (size_t)v);
+    out[v] = 0;
+    return 0;
 }
 
 /* Reads volume and mute (and refreshes the volume cache); 0, or -1 */

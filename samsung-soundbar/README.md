@@ -7,8 +7,7 @@ bars expose the same resources.
 The bar speaks OCF: CoAP over DTLS 1.2 with a pre-shared key (ECDHE-PSK, AES-128-CBC,
 SHA-256). `ocf_dtls.h` is a client for that one cipher suite, ported from
 [smartthings-local](https://pypi.org/project/smartthings-local/) 0.1.27, on the Hub's shared
-`libbearssl.so.0`. The plugin keeps one session open, checks it with a read after 30 s without
-traffic, and reopens it when the bar has dropped it.
+`libbearssl.so.0`. The plugin keeps one session open and reopens it when the bar has dropped it.
 
 ## Setup
 
@@ -38,6 +37,21 @@ a single press is one relative step (`/sec/networkaudio/volumeUpDown`, body `vol
 `volumeDown`), and while a key is held, the repeats that arrived during the last request are
 sent as one absolute write. Every repeat still counts as one step. Like the bar's own remote,
 a volume change unmutes.
+
+Right after power on the bar answers an input command without switching. The plugin checks the
+input after 1 s, sends it again until the bar shows it, for at most 15 s, and checks once more 2 s
+later. `PowerOff` or another input command replaces it.
+
+## State
+
+The plugin reads power, input, volume and mute 1.5 s after the last command and every 25 s, and
+reports them to the Hub. The Hub uses the reports once the device's `stateSource` is `plugin`
+(`POST /api/device-save`). It reads only between keys, one request at a time.
+
+- Inputs are reported as `HDMI1`, `HDMI2`, `Optical`, `Bluetooth` and `WiFi`. If you give the
+  device an input list, use these names: the Hub drops others.
+- The plugin knows the bar from its commands, so after a restart the state is unknown until the
+  first one. It reports one bar.
 
 ## Development
 

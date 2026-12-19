@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """samsung-soundbar against fake_soundbar (DTLS-PSK CoAP on 127.0.0.1:25879). The plugin is built
-with -DSB_IDLE_MS=3000 -DSB_RETRY_MS=1000 -DSB_RPC_MS=800; fake_soundbar.c is built next to it.
+with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DSB_RPC_MS=800; fake_soundbar.c is built next to it.
 Usage: test_fake_soundbar.py <plugin bin> <work>"""
-import os, queue, shutil, signal, subprocess, sys, tempfile, threading, time
+import json, os, queue, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
@@ -13,6 +13,8 @@ SB_VOL_CACHE_S = 2.1   # soundbar.h SB_VOL_CACHE_MS, and a little
 IDENTITY = '01234567-89ab-cdef-0123-456789abcdef'
 PSK = '00112233445566778899aabbccddeeff'
 AUDIO, SWITCH = '/sec/networkaudio/audio', '/sec/networkaudio/switch/binary'
+MODE = '/sec/networkaudio/mode'
+STATE = ['GET %s' % x for x in (SWITCH, MODE, AUDIO)]   # one read of the bar's state
 STEP = '/sec/networkaudio/volumeUpDown'
 
 fake = subprocess.Popen([FAKE, str(PORT), PSK], stdout=subprocess.PIPE, text=True)
@@ -42,7 +44,25 @@ def requests(ev):
 os.makedirs(WORK, exist_ok=True)
 short = tempfile.mkdtemp(prefix='sb')
 os.symlink(os.path.abspath(WORK), short + '/w')
-p = Plugin(BIN, short + '/w', 'samsung-soundbar')
+hub = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)   # the Hub's side of the state reports
+if os.path.exists(short + '/w/hub.sock'):
+    os.unlink(short + '/w/hub.sock')
+hub.bind(short + '/w/hub.sock')
+
+
+def reports(secs):
+    """The state reports the plugin sent, read for `secs` seconds (they never stop)"""
+    out, end = [], time.time() + secs
+    while time.time() < end:
+        hub.settimeout(max(0.01, end - time.time()))
+        try:
+            out.append(json.loads(hub.recv(4096)))
+        except socket.timeout:
+            break
+    return out
+
+
+p = Plugin(BIN, short + '/w', 'samsung-soundbar', {'HARMONY_HUB_SOCKET': short + '/w/hub.sock'})
 cfg = {'host': '127.0.0.1', 'port': PORT, 'identity': IDENTITY, 'psk': PSK}
 
 try:
@@ -88,7 +108,8 @@ try:
     p.send('Volume', value=150, config=cfg)
     check('Volume 150 -> clamped to 100', requests(events()) == ['POST %s volume=100' % AUDIO])
 
-    time.sleep(SB_VOL_CACHE_S)
+    ev = events(2)                     # the state read after a command also refreshes the cache
+    check('the state is read once, soon after the last command', requests(ev) == STATE)
     p.send('VolumeDown', config=cfg)
     check('one VolumeDown with no cached volume: one relative step, no read',
           requests(events()) == ['POST %s volumeDown' % STEP])
@@ -97,18 +118,48 @@ try:
           requests(events()) == ['GET %s' % AUDIO, 'POST %s mute=true' % AUDIO])
     p.send('MuteOff', config=cfg)
     check('MuteOff -> mute=false', requests(events()) == ['POST %s mute=false' % AUDIO])
-    for cmd, want in (('InputHDMI2', 'mode=hdmi2'), ('InputBluetooth', 'mode=bt'),
-                      ('SoundGame', 'soundmode=game'), ('SoundAdaptive', 'soundmode=adaptive sound')):
+    for cmd, want in (('SoundGame', 'soundmode=game'), ('SoundAdaptive', 'soundmode=adaptive sound'),
+                      ('InputHDMI2', 'mode=hdmi2'), ('InputBluetooth', 'mode=bt')):
         p.send(cmd, config=cfg)
         got = requests(events())
         check('%s -> %s' % (cmd, want), len(got) == 1 and got[0].endswith(want))
     p.send('Reboot', config=cfg)
-    check('unknown command: nothing sent, logged',
-          requests(events()) == [] and wait_for(lambda: p.logged("unknown command 'Reboot'")))
+    check('unknown command: nothing written, logged',   # the Bluetooth check may read the input
+          not any(e.startswith('POST') for e in events()) and wait_for(lambda: p.logged("unknown command 'Reboot'")))
 
-    ev = events(0.1, most=5)
-    check('a quiet session is checked with a read', 'GET %s' % AUDIO in ev and
-          set(requests(ev)) == {'GET %s' % AUDIO} and not any(e.startswith('handshake') for e in ev))
+    reports(0.1)
+    fake.send_signal(signal.SIGHUP)    # the bar answers this input write, and stays on Bluetooth
+    p.send('InputHDMI1', device_id='4', config=cfg)
+    ev = requests(events(2.5))
+    check('an input the bar did not take is sent again until it shows, then checked once more',
+          ev[:5] == ['POST %s mode=hdmi1' % MODE, 'GET %s' % MODE] * 2 + ['GET %s' % MODE]
+          and ev.count('POST %s mode=hdmi1' % MODE) == 2)
+    check('the resend is logged', p.logged('input is bt, sending hdmi1 again'))
+    rep = reports(0.5)
+    check('then the state goes to the Hub', len(rep) >= 1 and rep[-1]['reporter'] == 'samsung-soundbar' and rep[-1]['states'] ==
+          [{'device': '4', 'available': True, 'power': 'on', 'input': 'HDMI1', 'volume': 0.99, 'muted': False}])
+    p.send('PowerOff', device_id='4', config=cfg)
+    rep2 = reports(9)
+    check('a change is reported, then again while nothing changes; seq rises in one session',
+          len(rep2) >= 2 and all(x['states'][0]['power'] == 'off' for x in rep2)
+          and [x['seq'] for x in rep2] == list(range(rep[-1]['seq'] + 1, rep[-1]['seq'] + 1 + len(rep2)))
+          and {x['session'] for x in rep2} == {rep[-1]['session']})
+    events(0.1, most=0.5)
+    p.send('InputHDMI2', device_id='4', config=cfg)
+    p.send('PowerOff', device_id='4', config=cfg)
+    check('PowerOff drops the wanted input: only the state read follows',
+          requests(events(2)) == ['POST %s mode=hdmi2' % MODE, 'POST %s value=false' % SWITCH] + STATE)
+
+    fake.send_signal(signal.SIGALRM)   # the bar takes the step, its answer is lost
+    time.sleep(SB_VOL_CACHE_S)
+    events(0.1, most=0.2)
+    p.send('VolumeDown', device_id='4', config=cfg)
+    ev = requests(events(0.9))
+    check('a relative step whose answer is lost is not sent twice', ev == ['POST %s volumeDown' % STEP])
+    p.send('VolumeDown', device_id='4', config=cfg)
+    ev = events(0.9)
+    check('the next press opens a new session and steps',
+          'established' in ev and requests(ev) == ['POST %s volumeDown' % STEP])
 
     fake.send_signal(signal.SIGUSR1)   # the bar forgets the session (a reboot)
     p.send('PowerOff', config=cfg)
@@ -117,9 +168,16 @@ try:
           'established' in ev and requests(ev) == ['POST %s value=false' % SWITCH])
 
     fake.send_signal(signal.SIGUSR1)
-    ev = events(0.1, most=6)
+    ev = events(0.1, most=8)
     check('a session lost while idle is reopened without a key press',
           'established' in ev and 'GET %s' % AUDIO in ev)
+    reports(0.1)
+    fake.send_signal(signal.SIGSTOP)   # the bar is unplugged
+    rep = reports(9)
+    fake.send_signal(signal.SIGCONT)
+    check('a bar that does not answer is reported unavailable, its power unknown', rep and
+          rep[-1]['states'] == [{'device': '4', 'available': False, 'power': 'unknown'}])
+    events(3)
 
     p.send('PowerOn', config=dict(cfg, psk='ffeeddccbbaa99887766554433221100'))
     ev = events(1.5)

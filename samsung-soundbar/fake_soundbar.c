@@ -5,7 +5,9 @@
  * One client at a time; a new ClientHello replaces the session, as on the device.
  *
  *   fake_soundbar <udp port> <psk hex>
- * Logs one line per event on stdout. SIGUSR1 forgets the session without a word (a reboot). */
+ * Logs one line per event on stdout. SIGUSR1 forgets the session without a word (a reboot),
+ * SIGHUP answers the next input write without switching (just powered on), SIGALRM loses the
+ * answer to the next write. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -30,6 +32,9 @@ static char s_mode[64] = "hdmi1", s_smode[64] = "adaptive sound";   /* as big as
 static void on_usr1(int sig) { (void)sig; s_forget = 1; }
 static volatile sig_atomic_t s_slow;   /* SIGUSR2 toggles: answer after 300 ms, as the real bar */
 static void on_usr2(int sig) { (void)sig; s_slow = !s_slow; }
+static volatile sig_atomic_t s_deaf, s_lose;
+static void on_hup(int sig) { (void)sig; s_deaf = 1; }
+static void on_alrm(int sig) { (void)sig; s_lose = 1; }
 
 static void say(const unsigned char *d, size_t n) {
     sendto(s_fd, d, n, 0, (struct sockaddr *)&s_peer, sizeof s_peer);
@@ -213,7 +218,8 @@ static void on_coap(const unsigned char *d, size_t n) {
             }
             ok = printf("POST %s %s\n", path, t);
         } else if (!strcmp(path, SB_MODE) && (v = ocf_cbor_get(pl, (size_t)(end - pl), "mode")) && !text(v, end, t, sizeof t)) {
-            snprintf(s_mode, sizeof s_mode, "%s", t);
+            if (!s_deaf) snprintf(s_mode, sizeof s_mode, "%s", t);
+            s_deaf = 0;
             ok = printf("POST %s mode=%s\n", path, t);
         } else if (!strcmp(path, SB_SOUNDMODE) && (v = ocf_cbor_get(pl, (size_t)(end - pl), SB_SOUNDMODE_KEY))
                    && !text(v, end, t, sizeof t)) {
@@ -223,6 +229,7 @@ static void on_coap(const unsigned char *d, size_t n) {
             printf("POST %s refused\n", path);
         }
         code = ok ? 0x44 : 0x80;
+        if (s_lose) { s_lose = 0; return; }
     }
     if (s_slow) usleep(300000);
     r[k++] = (unsigned char)(0x60 | tkl);             /* ACK, same message ID and token */
@@ -248,6 +255,8 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     signal(SIGUSR1, on_usr1);
     signal(SIGUSR2, on_usr2);
+    signal(SIGHUP, on_hup);
+    signal(SIGALRM, on_alrm);
     s_fd = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
