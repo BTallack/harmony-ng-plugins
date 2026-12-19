@@ -13,7 +13,8 @@ Tested against Music Assistant 2.11.
    with access to only the players the Hub controls is the safest choice.
 2. Device Studio > Add Device > **Music Assistant Player**. Set the server's address, the token
    and the player, then save.
-3. Press **Check connection**: the Hub signs in and looks for the player.
+3. Press **Check connection**: the Hub signs in and looks for the player of every Music Assistant
+   device you saved.
 
 | Field | Default | What |
 |---|---|---|

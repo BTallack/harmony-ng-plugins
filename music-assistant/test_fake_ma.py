@@ -166,7 +166,18 @@ check('reports the player from its own keys, not deeper ones',
 check('a player by ID, with its group volume', wait_for(lambda: state('9', available=True, volume=0.50, muted=None), 5))
 check('a device without State source is not reported', not state('10'))
 s = pair()
-check('Check connection finds the player', s.get('ok') and 'found' in s['message'])
+check('Check connection finds the players', s.get('ok') and '2 players found' in s['message'])
+was = devices[:]
+devices[:] = [dev('8'), dev('9', 'Kitchn')]
+s = pair()
+check('Check connection names a player that is missing, though another was found',
+      s.get('ok') is False and "no player 'Kitchn'" in s['message'])
+devices[:] = [dev('8'), dev('9', 'up_b', token='other')]
+s = pair()
+check('Check connection says when a device has another server or token', s.get('ok') is False and 'same server' in s['message'])
+devices[:] = was
+s = pair()
+check('a corrected name counts, the wrong one is forgotten', s.get('ok') and '2 players found' in s['message'])
 
 print('[*] commands')
 for k, c in (('Play', 'play'), ('Pause', 'pause'), ('PlayPause', 'play_pause'), ('Stop', 'stop'), ('Next', 'next'),
@@ -191,6 +202,16 @@ check('PowerOff leaves an idle player alone', len(ma.got('pause')) == n + 1)
 n = len(ma.got('play'))
 key('Play')
 check('Play resumes an idle player', wait_for(lambda: len(ma.got('play')) == n + 1))
+wait_for(lambda: state('8', playing='playing'), 4)
+event, ma.event = ma.event, lambda *a: None  # a speaker that needs seconds to start
+ma.players['RINCON_A']['playback_state'] = 'idle'
+event('RINCON_A')
+time.sleep(0.2)
+n = len(ma.got('pause'))
+key('Play')
+key('PowerOff')
+check('PowerOff just after Play pauses, though the server has not said it plays', wait_for(lambda: len(ma.got('pause')) == n + 1))
+ma.event = event
 key('MuteToggle')
 check('mute', wait_for(lambda: ma.got('volume_mute')[-1:] == [{'player_id': 'RINCON_A', 'muted': True}]))
 check('the Hub sees the mute', wait_for(lambda: state('8', muted=True), 4))
@@ -281,6 +302,12 @@ n = len(ma.cmds)
 key('Play', cfg={'player': 'Nowhere'})
 check('an unknown player is looked up by name and by ID, then logged', wait_for(lambda: p.logged("no player 'Nowhere'")))
 check('and gets no command', not [1 for _, c, _ in ma.cmds[n:] if c == 'players/cmd/play'])
+for i in range(20):
+    key('Play', cfg={'player': 'Old name %d' % i})
+    time.sleep(0.05)
+n = len(ma.got('play'))
+key('Play')
+check('20 names later the player still works', wait_for(lambda: len(ma.got('play')) == n + 1) and not p.logged('more than'))
 ma.token = 'another'
 ma.srv.open_conns()[0].close()
 check('a refused token is logged', wait_for(lambda: p.logged('refused the token'), 5))

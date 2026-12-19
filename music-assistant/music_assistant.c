@@ -33,6 +33,7 @@
 #define STATE_HEARTBEAT_MS 25000  /* a report at least this often: the Hub wants one every 30 s */
 #endif
 #define STATE_COALESCE_MS 1100    /* the Hub takes one report per second */
+#define PLAY_SEEN_MS 10000         /* the server may need this long to say that a Play plays */
 #define TARGET_MS 3000            /* volume steps build on the last target for this long */
 #define SCAN_DEADLINE_MS PLG_HOLD_DEADLINE_MS
 #define MAX_DEVS 16
@@ -57,7 +58,8 @@ typedef struct {
     /* volume steps and seek seconds, see the top */
     int target, dirty, group;
     long seek;
-    int vol_msg, seek_msg; /* message id on its way, 0 none */
+    int look_msg, vol_msg, seek_msg; /* message id on its way, 0 none */
+    uint64_t play_at;      /* the last Play or PlayPause, 0 after a Pause or Stop */
     uint64_t step_at, vol_at, skip_at, seek_at; /* *_at of the last key, of the last message */
 } player_t;
 
@@ -227,16 +229,32 @@ static void use_server(const server_t *srv) {
 
 /* ---- Players ---- */
 
+/* A device of the Hub has this player */
+static int wanted(const player_t *p) {
+    for (int i = 0; i < s_ndev; i++)
+        if (same_server(&s_dev[i].srv, &s_srv) && strcmp(s_dev[i].want, p->want) == 0) return 1;
+    return 0;
+}
+
+/* Nothing refers to this player: no command waits for it, none is on its way */
+static int unused(int i) {
+    const player_t *p = &s_p[i];
+    for (int k = 0; k < s_qlen; k++) if (s_q[k].player == i) return 0;
+    return !wanted(p) && !p->dirty && !p->seek && !p->vol_msg && !p->seek_msg && !(s_scan.active && s_scan.player == i);
+}
+
+/* The slot of a player, a new one when needed (a name no device has any more makes room). -1
+ * when all are in use. */
 static int player_get(const char *want) {
     for (int i = 0; i < MAX_PLAYERS; i++) if (strcmp(s_p[i].want, want) == 0) return i;
-    for (int i = 0; i < MAX_PLAYERS; i++) {
-        if (s_p[i].want[0]) continue;
-        memset(&s_p[i], 0, sizeof(s_p[i]));
-        snprintf(s_p[i].want, sizeof(s_p[i].want), "%s", want);
-        s_p[i].vol[0] = s_p[i].vol[1] = s_p[i].muted[0] = s_p[i].muted[1] = -1;
-        return i;
-    }
-    return -1;
+    int i = 0;
+    while (i < MAX_PLAYERS && s_p[i].want[0]) i++;
+    if (i == MAX_PLAYERS) for (i = 0; i < MAX_PLAYERS && !unused(i); i++) {}
+    if (i == MAX_PLAYERS) return -1;
+    memset(&s_p[i], 0, sizeof(s_p[i]));
+    snprintf(s_p[i].want, sizeof(s_p[i].want), "%s", want);
+    s_p[i].vol[0] = s_p[i].vol[1] = s_p[i].muted[0] = s_p[i].muted[1] = -1;
+    return i;
 }
 
 static int tri(const char *v) {
@@ -278,6 +296,33 @@ static void drop_player_jobs(int i) {
     s_p[i].seek = 0;
 }
 
+/* Answers the Check connection button once the player of every device was looked up */
+static void pair_players(void) {
+    if (!s_pair_until || s_pair_check) return; /* not asked, or the connection is yet to be made again */
+    char m[200];
+    const char *name = "";
+    int n = 0;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (!s_p[i].want[0] || !wanted(&s_p[i])) continue;
+        if (s_p[i].asked != 3) return;
+        if (!s_p[i].pid[0]) {
+            snprintf(m, sizeof(m), "Signed in, but there is no player '%s'", s_p[i].want);
+            pair_end(0, m);
+            return;
+        }
+        name = s_p[i].want;
+        n++;
+    }
+    for (int i = 0; i < s_ndev; i++) {
+        if (same_server(&s_dev[i].srv, &s_srv)) continue;
+        pair_end(0, "Signed in, but not every device has the same server address, port and token");
+        return;
+    }
+    if (n == 1) snprintf(m, sizeof(m), "Music Assistant %s: signed in, player '%s' found", s_version, name);
+    else snprintf(m, sizeof(m), "Music Assistant %s: signed in, %d players found", s_version, n);
+    pair_end(1, m);
+}
+
 /* The answer to a player's lookup, first by name, then as an id */
 static void player_found(int i, const char *obj) {
     player_t *p = &s_p[i];
@@ -285,35 +330,29 @@ static void player_found(int i, const char *obj) {
     if (obj) top_str(obj, "player_id", pid, sizeof(pid));
     if (!pid[0] && p->asked == 1) {
         p->asked = 2;
-        command("players/get", "player_id", p->want, "");
+        p->look_msg = command("players/get", "player_id", p->want, "");
         return;
     }
     p->asked = 3;
-    char m[200];
     if (!pid[0]) {
         p->pid[0] = '\0';
         printf("[-] " ID ": Music Assistant has no player '%s' (or this user may not use it)\n", p->want);
         drop_player_jobs(i);
-        snprintf(m, sizeof(m), "Signed in, but there is no player '%s'", p->want);
-        pair_end(0, m);
+        pair_players();
         return;
     }
     snprintf(p->pid, sizeof(p->pid), "%s", pid);
     player_update(p, obj);
     s_dirty = 1;
     printf("[+] " ID ": player '%s' is %s\n", p->want, pid);
-    snprintf(m, sizeof(m), "Music Assistant %s: signed in, player '%s' found", s_version, p->want);
-    pair_end(1, m);
+    pair_players();
 }
 
 /* ---- Messages ---- */
 
-static int s_look_msg[MAX_PLAYERS]; /* message id of each player's lookup */
-
 static void look_up(int i) {
     s_p[i].asked = 1;
-    int id = command("players/get_by_name", "name", s_p[i].want, "");
-    s_look_msg[i] = id;
+    s_p[i].look_msg = command("players/get_by_name", "name", s_p[i].want, "");
 }
 
 static void on_result(const char *msg, int id) {
@@ -345,10 +384,8 @@ static void on_result(const char *msg, int id) {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         player_t *p = &s_p[i];
         if (!p->want[0]) continue;
-        if (id == s_look_msg[i] && p->asked && p->asked < 3) {
-            int was = p->asked;
+        if (id == p->look_msg && p->asked && p->asked < 3) {
             player_found(i, code[0] ? NULL : top_obj(msg, "result"));
-            if (was == 1 && p->asked == 2) s_look_msg[i] = s_msg;
             return;
         }
         if (id == p->vol_msg) p->vol_msg = 0;
@@ -610,7 +647,9 @@ static void handle(const char *buf) {
         return;
     }
     if (plg_streq(m.command, "PowerOff")) { /* for activities that end */
-        if (s_st == ST_READY && p->playing[0] && strcmp(p->playing, "playing") != 0) return;
+        int played = p->play_at && plg_mono_ms() - p->play_at < PLAY_SEEN_MS;
+        if (s_st == ST_READY && p->playing[0] && strcmp(p->playing, "playing") != 0 && !played) return;
+        p->play_at = 0;
         push(i, "pause", "");
         return;
     }
@@ -618,6 +657,8 @@ static void handle(const char *buf) {
                                            {"Stop", "stop"}, {"Next", "next"}, {"Previous", "previous"}};
     for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
         if (!plg_streq(m.command, names[k][0])) continue;
+        if (k < 2) p->play_at = plg_mono_ms(); /* PlayPause, Play */
+        else if (k < 4) p->play_at = 0;        /* Pause, Stop */
         push(i, names[k][1], "");
         return;
     }
