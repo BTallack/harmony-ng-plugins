@@ -12,6 +12,9 @@
  * Rewind/FastForward skip track when tapped and scan when held. Everything else acts once per
  * button. Toggles (mute, play/pause, shuffle, night mode...) read the state, then set the inverse.
  *
+ * Device state: a device whose stateSource is "plugin" is read every 10 s (playing, volume, mute,
+ * source) and reported to the Hub (docs/API.md 13.4). Any key press interrupts such a read.
+ *
  * One poll() loop, one non-blocking request at a time: the receive loop never waits on the
  * network. Nothing is written to flash. */
 #define _GNU_SOURCE /* strcasestr: before the first include */
@@ -32,6 +35,21 @@
 #ifndef SSDP_WAIT_MS
 #define SSDP_WAIT_MS 2000 /* how long discovery listens for speakers */
 #endif
+#ifndef STATE_POLL_MS
+#define STATE_POLL_MS 10000 /* each reported device is read this often */
+#endif
+#ifndef STATE_HEARTBEAT_MS
+#define STATE_HEARTBEAT_MS 25000 /* a report at least this often: the Hub wants one every 30 s */
+#endif
+#ifndef INVENTORY_MS
+#define INVENTORY_MS 60000 /* the Hub's device list is read again this often */
+#endif
+#ifndef HUB_API_PORT
+#define HUB_API_PORT 8089
+#endif
+#define STATE_AFTER_KEY_MS 700 /* read again this long after a command */
+#define STATE_COALESCE_MS 2000 /* at most one report in this time */
+#define MAX_STATES 16
 #define TOPO_MAX_AGE_MS 30000 /* group layout cache */
 #define QUEUE_LEN 16
 #define RESTART_AFTER_S 3 /* Previous restarts the track after this much of it, as the Sonos app */
@@ -46,7 +64,7 @@ enum {
     C_VOLREL, C_SETVOL, C_MUTE_TOGGLE, C_MUTE_ON, C_MUTE_OFF, C_PLAYPAUSE, C_PLAY, C_PAUSE, C_STOP, C_NEXT,
     C_PREV, C_SEEKREL, C_FAV, C_FAV_NAME, C_LINEIN, C_TV, C_JOIN, C_LEAVE, C_GROUPALL, C_SHUFFLE, C_REPEAT,
     C_XFADE, C_SLEEP, C_SLEEP_CYCLE, C_BASS_REL, C_TREBLE_REL, C_SETBASS, C_SETTREBLE, C_LOUDNESS, C_NIGHT,
-    C_SPEECH, C_SUB_REL, C_DISCOVER
+    C_SPEECH, C_SUB_REL, C_DISCOVER, C_STATE
 };
 
 /* Remote command name: what it runs, and its fixed argument (VAL: the datagram's value) */
@@ -255,6 +273,228 @@ static int parse_location(const char *loc, char *ip, size_t ip_sz, int *port) {
     return is_ip(ip) && *port > 0 && *port < 65536 ? 0 : -1;
 }
 
+/* ---- Device state: what is known of each device the Hub wants reported ---- */
+
+typedef struct {
+    char id[64];
+    job_t job;          /* C_STATE with the device's host, port and group_volume */
+    uint64_t due;       /* next read */
+    int known, fails;   /* known: read at least once, or found away */
+    int available;
+    int volume, muted;  /* -1: not known */
+    const char *playing, *app; /* NULL: not known */
+} state_t;
+
+static state_t s_st[MAX_STATES];
+static int s_nst;
+static state_t s_read;       /* the read in progress, taken over when it is complete */
+static int s_read_ok;
+static int s_state_on;       /* this Hub takes state reports */
+static int s_dirty;          /* something changed since the last report */
+static uint64_t s_reported;  /* when the last report went out */
+
+static int is_state(void) {
+    return s_job.cmd == C_STATE;
+}
+
+static state_t *state_find(const char *id) {
+    for (int i = 0; i < s_nst; i++) if (strcmp(s_st[i].id, id) == 0) return &s_st[i];
+    return NULL;
+}
+
+/* The read of s_read ended, complete or not */
+static void state_done(void) {
+    state_t *d = state_find(s_read.id);
+    if (!d) return; /* no longer a reported device */
+    uint64_t now = plg_mono_ms();
+    if (!s_read_ok) {
+        /* one lost answer is no absence: asked once more before the device counts as away */
+        d->due = now + (++d->fails < 2 ? 2000 : 3 * STATE_POLL_MS);
+        if (d->fails < 2 || (d->known && !d->available)) return;
+        printf("[*] " ID ": state: %s does not answer\n", d->job.host);
+        d->known = s_dirty = 1;
+        d->available = 0;
+        return;
+    }
+    if (d->known && !d->available) printf("[*] " ID ": state: %s answers again\n", d->job.host);
+    if (!d->known || !d->available || d->volume != s_read.volume || d->muted != s_read.muted ||
+        d->playing != s_read.playing || d->app != s_read.app) s_dirty = 1;
+    d->known = d->available = 1;
+    d->fails = 0;
+    d->volume = s_read.volume;
+    d->muted = s_read.muted;
+    d->playing = s_read.playing;
+    d->app = s_read.app;
+    d->due = now + STATE_POLL_MS;
+}
+
+/* Every known device in one report: the Hub takes one left out as unknown */
+static void state_report(int fd) {
+    static uint64_t session, seq;
+    static char states[3900];
+    if (!session) {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        session = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+    }
+    size_t len = 1;
+    states[0] = '[';
+    for (int i = 0; i < s_nst; i++) {
+        const state_t *d = &s_st[i];
+        char id[140], one[420], vol[16] = "null", playing[16] = "null", app[40] = "null";
+        if (!d->known) continue;
+        plg_json_escape(d->id, id, sizeof(id));
+        if (d->available) {
+            if (d->volume >= 0) snprintf(vol, sizeof(vol), "%d.%02d", d->volume / 100, d->volume % 100);
+            if (d->playing) snprintf(playing, sizeof(playing), "\"%s\"", d->playing);
+            if (d->app) snprintf(app, sizeof(app), "\"%s\"", d->app);
+        }
+        /* a Sonos has no off: on while it answers */
+        int n = snprintf(one, sizeof(one), "%s{\"device\":\"%s\",\"available\":%s,\"power\":\"%s\",\"input\":null,"
+                         "\"volume\":%s,\"muted\":%s,\"playing\":%s,\"app\":%s}", len > 1 ? "," : "", id,
+                         d->available ? "true" : "false", d->available ? "on" : "unknown", vol,
+                         !d->available || d->muted < 0 ? "null" : d->muted ? "true" : "false", playing, app);
+        if (n < 0 || (size_t)n >= sizeof(one) || len + (size_t)n + 2 > sizeof(states)) break;
+        memcpy(states + len, one, (size_t)n);
+        len += (size_t)n;
+    }
+    memcpy(states + len, "]", 2);
+    s_reported = plg_mono_ms(); /* also when it failed: tried again at the next heartbeat */
+    s_dirty = 0;
+    plg_state_send(fd, ID, session, ++seq, states);
+}
+
+/* ---- The Hub's device list: which devices to report ---- */
+
+/* GET /api/inventory from the Hub itself (no token needed on loopback), read as it comes: it can
+ * be far larger than any buffer here. Of each device only its own fields and its config are
+ * kept, not its commands.
+ * shortcut: read every minute, so a new State source setting takes up to that long; the Hub's
+ * config_changed event needs a WebSocket client */
+static struct {
+    int fd, sent, depth, skip, in_str, esc, ok, n;
+    size_t hdr, len;
+    uint64_t deadline, next;
+    char head[13], dev[3072];
+    state_t found[MAX_STATES];
+} s_inv = {.fd = -1};
+
+static int json_true(const char *buf, const char *key) {
+    char v[8];
+    plg_json_str(buf, key, v, sizeof(v));
+    return strcmp(v, "true") == 0 || strcmp(v, "1") == 0;
+}
+
+static void inv_device(void) {
+    char v[64];
+    if (s_inv.len >= sizeof(s_inv.dev) - 1 || s_inv.n == MAX_STATES) return;
+    s_inv.dev[s_inv.len] = '\0';
+    plg_json_str(s_inv.dev, "stateSource", v, sizeof(v));
+    if (strcmp(v, "plugin") != 0) return;
+    plg_json_str(s_inv.dev, "plugin", v, sizeof(v));
+    if (strcmp(v, ID) != 0) return;
+    state_t *d = &s_inv.found[s_inv.n];
+    memset(d, 0, sizeof(*d));
+    plg_json_str(s_inv.dev, "id", d->id, sizeof(d->id));
+    plg_json_str(s_inv.dev, "host", d->job.host, sizeof(d->job.host));
+    if (!d->id[0] || !d->job.host[0]) return;
+    long port = plg_json_int(s_inv.dev, "port", 1400);
+    d->job.port = port > 0 && port < 65536 ? (int)port : 1400;
+    d->job.group = json_true(s_inv.dev, "group_volume");
+    d->job.cmd = C_STATE;
+    s_inv.n++;
+}
+
+/* {"devices": [{device}, ...]}: a device is an object at depth 3 */
+static void inv_char(char c) {
+    if (s_inv.hdr < sizeof(s_inv.head) - 1) s_inv.head[s_inv.hdr++] = c;
+    int keep = s_inv.depth >= 3 && !s_inv.skip;
+    if (s_inv.in_str) {
+        if (s_inv.esc) s_inv.esc = 0;
+        else if (c == '\\') s_inv.esc = 1;
+        else if (c == '"') s_inv.in_str = 0;
+    } else if (c == '"') {
+        s_inv.in_str = s_inv.depth > 0; /* not in the HTTP headers */
+    } else if (c == '{' || c == '[') {
+        s_inv.depth++;
+        if (s_inv.depth == 3) s_inv.len = 0;
+        if (s_inv.depth == 4) {
+            size_t n = s_inv.len;
+            while (n && s_inv.len < sizeof(s_inv.dev) && s_inv.dev[n - 1] == ' ') n--;
+            s_inv.skip = !(c == '{' && n >= 9 && memcmp(s_inv.dev + n - 9, "\"config\":", 9) == 0);
+            keep = 1; /* the bracket itself, so that the next key follows a closed value */
+        }
+    } else if ((c == '}' || c == ']') && s_inv.depth > 0) {
+        s_inv.depth--;
+        if (s_inv.depth == 3) s_inv.skip = 0, keep = 1;
+        if (s_inv.depth == 2) inv_device();
+        if (s_inv.depth == 0) s_inv.ok = 1;
+    }
+    if (keep && s_inv.len < sizeof(s_inv.dev) - 1) s_inv.dev[s_inv.len++] = c;
+}
+
+static void inv_start(void) {
+    struct sockaddr_in sin;
+    s_inv.next = plg_mono_ms() + INVENTORY_MS;
+    s_inv.deadline = plg_mono_ms() + 5000;
+    s_inv.sent = s_inv.depth = s_inv.skip = s_inv.in_str = s_inv.esc = s_inv.ok = s_inv.n = 0;
+    s_inv.hdr = s_inv.len = 0;
+    memset(s_inv.head, 0, sizeof(s_inv.head));
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons(HUB_API_PORT);
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    s_inv.fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (s_inv.fd < 0) return;
+    fcntl(s_inv.fd, F_SETFL, fcntl(s_inv.fd, F_GETFL, 0) | O_NONBLOCK);
+    if (connect(s_inv.fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
+        close(s_inv.fd);
+        s_inv.fd = -1;
+        s_inv.next = plg_mono_ms() + 5000;
+    }
+}
+
+/* The list was read: what is known of a device whose settings did not change is kept */
+static void inv_done(void) {
+    close(s_inv.fd);
+    s_inv.fd = -1;
+    if (!s_inv.ok || strncmp(s_inv.head + 8, " 200", 4) != 0) { /* the Hub is starting or busy: soon again */
+        s_inv.next = plg_mono_ms() + 5000;
+        return;
+    }
+    int changed = s_inv.n != s_nst;
+    for (int i = 0; i < s_inv.n; i++) {
+        state_t *f = &s_inv.found[i], *old = state_find(f->id);
+        if (old && strcmp(old->job.host, f->job.host) == 0 && old->job.port == f->job.port &&
+            old->job.group == f->job.group) *f = *old;
+        else changed = 1;
+    }
+    if (!changed) return;
+    memcpy(s_st, s_inv.found, sizeof(s_st));
+    s_nst = s_inv.n;
+    s_dirty = 1;
+    printf("[*] " ID ": reporting the state of %d device(s)\n", s_nst);
+}
+
+static void inv_step(short revents) {
+    static const char get[] = "GET /api/inventory HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    if (plg_mono_ms() >= s_inv.deadline) {
+        inv_done();
+        return;
+    }
+    if (!revents) return;
+    if (!s_inv.sent) { /* the request fits the empty send buffer */
+        if (send(s_inv.fd, get, sizeof(get) - 1, MSG_NOSIGNAL) != (ssize_t)sizeof(get) - 1) inv_done();
+        s_inv.sent = 1;
+        return;
+    }
+    char buf[4096];
+    ssize_t n = recv(s_inv.fd, buf, sizeof(buf), 0);
+    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
+    for (ssize_t i = 0; i < n && !s_inv.ok; i++) inv_char(buf[i]);
+    if (n <= 0 || s_inv.ok) inv_done();
+}
+
 /* ---- Queue ---- */
 
 static int push(const job_t *j) {
@@ -273,6 +513,7 @@ static int same_dev(const job_t *a, const job_t *b) {
 /* The speaker of j does not answer: drop what waits for it (no late burst when it is back),
  * keep the commands of other speakers */
 static void drop_for(const job_t *j) {
+    if (j->cmd == C_STATE) return; /* only a state read: the next command finds out itself */
     job_t keep[QUEUE_LEN];
     int n = 0, kept = 0;
     for (int i = 0; i < s_qlen; i++) {
@@ -463,7 +704,7 @@ static int request(const char *ip, int port, int svc, const char *action, const 
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
     if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
-        printf("[-] " ID ": %s to %s:%d: %s\n", action, ip, port, strerror(errno));
+        if (!is_state()) printf("[-] " ID ": %s to %s:%d: %s\n", action, ip, port, strerror(errno));
         close(fd);
         return -1;
     }
@@ -483,6 +724,12 @@ static void step(int code, const char *resp, const char *err);
 
 static void job_end(void) {
     s_phase = PH_IDLE;
+    if (is_state()) {
+        state_done();
+        return;
+    }
+    for (int i = 0; i < s_nst; i++) /* a command may have changed it */
+        if (same_dev(&s_st[i].job, &s_job)) s_st[i].due = plg_mono_ms() + STATE_AFTER_KEY_MS;
 }
 
 /* A SOAP request of the current job, to its speaker or its group's coordinator. The job ends
@@ -568,7 +815,7 @@ static void run(void) {
 /* The job goes to its configured host as it is (no layout, or the host is in none) */
 static void begin_direct(void) {
     if (resolve_direct(&s_job) != 0) {
-        printf("[-] " ID ": '%s' is not a speaker's address, or a room the Hub can find\n", s_job.host);
+        if (!is_state()) printf("[-] " ID ": '%s' is not a speaker's address, or a room the Hub can find\n", s_job.host);
         job_end();
         return;
     }
@@ -663,7 +910,7 @@ static void topo_done(int ok, int no_answer) {
         return;
     }
     if (!is_ip(s_job.host) && !plg_host_name_ok(s_job.host)) { /* "Living Room": not a host name either */
-        printf("[-] " ID ": no room named '%s'%s\n", s_job.host, ok ? "" : " (no group layout)");
+        if (!is_state()) printf("[-] " ID ": no room named '%s'%s\n", s_job.host, ok ? "" : " (no group layout)");
         job_end();
         return;
     }
@@ -683,7 +930,7 @@ static void ssdp_done(void) {
             return;
         }
     }
-    if (s_job.cmd != C_DISCOVER) printf("[-] " ID ": no Sonos speaker answered discovery\n");
+    if (s_job.cmd != C_DISCOVER && !is_state()) printf("[-] " ID ": no Sonos speaker answered discovery\n");
     topo_done(0, 0);
 }
 
@@ -768,10 +1015,80 @@ static void browse_favs(int start, int count) {
          "<RequestedCount>%d</RequestedCount><SortCriteria></SortCriteria>", start, count);
 }
 
+/* What is playing, by its address: an input, a radio, or the service a track comes from. NULL
+ * when it is none of these. The sid numbers are Sonos's own (MusicServices ListAvailableServices). */
+static const char *source_of(const char *uri) {
+    static const struct { const char *start, *name; } by_start[] = {
+        {"x-rincon-stream:", "Line-In"},      {"x-sonos-htastream:", "TV"},  {"x-sonos-spotify:", "Spotify"},
+        {"x-file-cifs:", "Music Library"},    {"x-rincon-mp3radio:", "Radio"}};
+    static const struct { int sid; const char *name; } by_sid[] = {
+        {2, "Deezer"},         {12, "Spotify"},        {31, "Qobuz"},   {160, "SoundCloud"},
+        {174, "TIDAL"},        {201, "Amazon Music"},  {204, "Apple Music"}, {212, "Plex"},
+        {239, "Audible"},      {254, "TuneIn"},        {284, "YouTube Music"}, {303, "Sonos Radio"},
+        {333, "TuneIn"}};
+    for (size_t i = 0; i < sizeof(by_start) / sizeof(by_start[0]); i++)
+        if (strncmp(uri, by_start[i].start, strlen(by_start[i].start)) == 0) return by_start[i].name;
+    if (strncmp(uri, "x-sonos-vli:", 12) == 0) /* sent from another app */
+        return strstr(uri, "airplay") ? "AirPlay" : strstr(uri, "spotify") ? "Spotify" : NULL;
+    const char *p = strstr(uri, "sid=");
+    int sid = p ? atoi(p + 4) : 0;
+    for (size_t i = 0; sid && i < sizeof(by_sid) / sizeof(by_sid[0]); i++)
+        if (by_sid[i].sid == sid) return by_sid[i].name;
+    return NULL;
+}
+
+/* One state read: what an answer lacks stays not known (-1, NULL) */
+static void state_step(int st, int code, const char *resp) {
+    const job_t *j = &s_job;
+    static const char inst[] = "<InstanceID>0</InstanceID>", master[] = "<Channel>Master</Channel>";
+    char v[1024] = "";
+    int ok = code == 200;
+    switch (st) {
+    case 0:
+        soap(1, AVT, "GetTransportInfo", "%s", inst);
+        return;
+    case 1:
+        if (ok) xml_tag(resp, "CurrentTransportState", v, sizeof(v));
+        s_read.playing = strcmp(v, "PLAYING") == 0 || strcmp(v, "TRANSITIONING") == 0 ? "playing"
+                         : strcmp(v, "PAUSED_PLAYBACK") == 0 ? "paused" : v[0] ? "idle" : NULL;
+        if (j->group) soap(1, GRC, "GetGroupVolume", "%s", inst);
+        else soap(0, RC, "GetVolume", "%s%s", inst, master);
+        return;
+    case 2:
+        s_read.volume = ok ? (int)tag_long(resp, "CurrentVolume", -1) : -1;
+        if (s_read.volume > 100) s_read.volume = -1;
+        if (j->group) soap(1, GRC, "GetGroupMute", "%s", inst);
+        else soap(0, RC, "GetMute", "%s%s", inst, master);
+        return;
+    case 3:
+        s_read.muted = ok ? (int)tag_long(resp, "CurrentMute", -1) : -1;
+        soap(1, AVT, "GetMediaInfo", "%s", inst);
+        return;
+    case 4:
+        if (ok) xml_tag(resp, "CurrentURI", v, sizeof(v));
+        s_read.app = source_of(v);
+        if (strncmp(v, "x-rincon-queue:", 15) == 0) { /* the queue: the track names its service */
+            soap(1, AVT, "GetPositionInfo", "%s", inst);
+            return;
+        }
+        break;
+    default:
+        if (ok) xml_tag(resp, "TrackURI", v, sizeof(v));
+        s_read.app = source_of(v);
+    }
+    s_read_ok = 1;
+    job_end();
+}
+
 /* An answer (or none) to the current job's request: code is the HTTP status, -1 none came */
 static void step(int code, const char *resp, const char *err) {
     job_t *j = &s_job;
     int st = j->step++;
+    if (is_state()) {
+        if (code == -1) job_end(); /* s_read_ok is not set: away */
+        else state_step(st, code, resp);
+        return;
+    }
     if (code == -1) { /* no answer: the speaker is away */
         printf("[-] " ID ": %s to %s:%d %s\n", s_req.action, s_req.host, s_req.port, err ? err : "failed");
         s_topo_at = 0; /* the next command reads the layout again (finds a speaker that moved) */
@@ -1169,7 +1486,7 @@ static void step(int code, const char *resp, const char *err) {
 static void req_done(int code, const char *err) {
     if (s_phase == PH_TOPO) {
         int ok = code == 200 && parse_topology() == 0;
-        if (code == -1) printf("[-] " ID ": group layout from %s:%d: %s\n", s_req.host, s_req.port, err);
+        if (code == -1 && !is_state()) printf("[-] " ID ": group layout from %s:%d: %s\n", s_req.host, s_req.port, err);
         topo_done(ok, code == -1);
         return;
     }
@@ -1288,9 +1605,7 @@ static void handle(const char *buf) {
     memset(&j, 0, sizeof(j));
     snprintf(j.host, sizeof(j.host), "%s", m.host);
     j.port = (int)cfg_num(buf, "port", 1400, 1, 65535);
-    char gv[8];
-    plg_json_str(buf, "group_volume", gv, sizeof(gv));
-    j.group = strcmp(gv, "true") == 0 || strcmp(gv, "1") == 0;
+    j.group = json_true(buf, "group_volume");
     j.maxvol = (int)cfg_num(buf, "max_volume", 100, 1, 100);
     long seek = cfg_num(buf, "seek_step", 10, 1, 3600);
 
@@ -1351,8 +1666,47 @@ static void handle(const char *buf) {
     printf("[-] " ID ": unknown command '%s'\n", m.command);
 }
 
+/* Nothing in flight and no key held: the state read that is due first */
+static state_t *state_due(void) {
+    state_t *d = NULL;
+    for (int i = 0; i < s_nst; i++) if (!d || s_st[i].due < d->due) d = &s_st[i];
+    return s_phase == PH_IDLE && !s_scan.active ? d : NULL;
+}
+
+/* State work that is due: the device list, a report, a read. The time to the next one in ms, -1
+ * when there is none. */
+static int state_work(int fd) {
+    if (!s_state_on) return -1;
+    uint64_t now = plg_mono_ms(), at;
+    if (s_inv.fd < 0 && now >= s_inv.next) inv_start();
+    at = s_inv.fd >= 0 ? s_inv.deadline : s_inv.next;
+    if (s_nst || s_dirty) {
+        uint64_t r = s_reported + (s_dirty ? STATE_COALESCE_MS : STATE_HEARTBEAT_MS);
+        if (!s_reported || now >= r) {
+            state_report(fd);
+            r = now + STATE_HEARTBEAT_MS;
+        }
+        if (r < at) at = r;
+    }
+    state_t *d = state_due();
+    if (d && now >= d->due) {
+        s_read = *d;
+        s_read_ok = 0;
+        s_read.volume = s_read.muted = -1;
+        s_read.playing = s_read.app = NULL;
+        begin(&d->job);
+        d = state_due(); /* begin can end at once */
+    }
+    if (d && d->due < at) at = d->due;
+    return at > now ? (int)(at - now) : 0;
+}
+
 /* Nothing in flight: start the next command, else the summed volume steps, else the seek */
 static void next(void) {
+    if (s_phase != PH_IDLE && is_state() && (s_qlen || s_vol.arg || s_seek.arg)) {
+        req_close(); /* a key never waits for a state read: it is only a question, asked again */
+        s_phase = PH_IDLE;
+    }
     while (s_phase == PH_IDLE && (s_qlen || s_vol.arg || s_seek.arg)) {
         job_t j;
         if (s_qlen) {
@@ -1373,11 +1727,15 @@ int main(int argc, char **argv) {
     int fd = plg_open(argc, argv, ID, path, sizeof(path));
     if (fd < 0) return 1;
     char buf[4096];
+    const char *hub = getenv("HARMONY_HUB_SOCKET"); /* older firmware takes no reports */
+    s_state_on = hub && hub[0];
     while (plg_running) {
         if (s_scan.active && plg_mono_ms() - s_scan.last > SCAN_DEADLINE_MS) scan_end();
         next();
-        struct pollfd p[3] = {{.fd = fd, .events = POLLIN}, {.fd = -1}, {.fd = -1}};
-        int timeout = s_scan.active ? SCAN_DEADLINE_MS / 4 : -1; /* room for the scan deadline */
+        struct pollfd p[4] = {{.fd = fd, .events = POLLIN}, {.fd = -1}, {.fd = -1}, {.fd = -1}};
+        int timeout = state_work(fd);
+        if (s_scan.active && (timeout < 0 || timeout > SCAN_DEADLINE_MS / 4))
+            timeout = SCAN_DEADLINE_MS / 4; /* room for the scan deadline */
         uint64_t now = plg_mono_ms();
         if (s_req.fd >= 0) {
             p[1].fd = s_req.fd;
@@ -1391,7 +1749,11 @@ int main(int argc, char **argv) {
             int left = s_ssdp_deadline > now ? (int)(s_ssdp_deadline - now) : 0;
             if (timeout < 0 || left < timeout) timeout = left;
         }
-        int r = poll(p, 3, timeout);
+        if (s_inv.fd >= 0) {
+            p[3].fd = s_inv.fd;
+            p[3].events = s_inv.sent ? POLLIN : POLLOUT;
+        }
+        int r = poll(p, 4, timeout);
         if (r < 0) {
             if (errno == EINTR) continue;
             perror("poll");
@@ -1404,6 +1766,7 @@ int main(int argc, char **argv) {
                 handle(buf);
             }
         }
+        if (p[3].fd >= 0) inv_step(p[3].revents);
         if (s_phase == PH_SSDP) {
             if (p[2].revents & POLLIN) ssdp_read();
             /* a command needs one speaker; the pairing button lists every one, so it listens on */
@@ -1413,6 +1776,7 @@ int main(int argc, char **argv) {
         }
     }
     req_close();
+    if (s_inv.fd >= 0) close(s_inv.fd);
     if (s_ssdp >= 0) close(s_ssdp);
     close(fd);
     unlink(path);
