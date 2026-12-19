@@ -576,11 +576,14 @@ class FakeMDNS:
     FAKE_MDNS_GRP = '224.0.0.151' # Fake multicast group to avoid leaking fake mDNS to the network
     FAKE_MDNS_PORT = 35353
 
-    def __init__(self, target_host, target_port, listen_address='127.0.0.1', listen_port=0, exclusive_listen_port=False):
+    def __init__(self, target_host, target_port, listen_address='127.0.0.1', listen_port=0, exclusive_listen_port=False, unicast_only=False):
         self.target_host = target_host
         self.target_port = target_port
         self.queries = 0
         self.lastQueryWasUnicast = False
+        self.lastMulticastQueryWasUnicast = None
+        self.unicast_only = unicast_only
+        self.unicast_queries = 0
         self.local_address = listen_address
         self.local_port = listen_port
 
@@ -592,7 +595,7 @@ class FakeMDNS:
         except OSError:
             first_octet = 0
         self.multicast = 224 <= first_octet <= 239 and listen_port != 0
-        if self.multicast and not exclusive_listen_port:
+        if not exclusive_listen_port and listen_port != 0:
             self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             if hasattr(socket, "SO_REUSEPORT"):
                 self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
@@ -686,8 +689,15 @@ class FakeMDNS:
                 continue
             queryUnicast = (qclass & 0x8000) != 0
             self.lastQueryWasUnicast = queryUnicast
+            if addr[1] == self.local_port:
+                self.lastMulticastQueryWasUnicast = queryUnicast
 
             self.queries += 1
+            if queryUnicast:
+                self.unicast_queries += 1
+
+            if self.unicast_only and not queryUnicast:
+                continue
 
             if (self.ignore_next_query_event.is_set()):
                 self.ignore_next_query_event.clear()
@@ -889,7 +899,7 @@ p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
 st = p.status(timeout=5)
 check('mDNS multicast queried for port=0', mdns.queries >= 1)
 check('mDNS multicast retried query if response got lost', mdns.queries >= 2)
-check('mDNS query requested multicast response', not mdns.lastQueryWasUnicast)
+check('mDNS query requested multicast response', mdns.lastMulticastQueryWasUnicast is False)
 
 rc = p.stop()
 
@@ -907,6 +917,20 @@ st = p.status(timeout=5)
 check('mDNS multicast>unicast fallback queried for port=0', mdns.queries >= 1)
 check('mDNS multicast>unicast fallback retried query if response got lost', mdns.queries >= 2)
 check('mDNS query fell back to unicast response', mdns.lastQueryWasUnicast)
+
+rc = p.stop()
+
+# 3. Test mDNS direct unicast fallback when Apple TV ignores IPv4 multicast queries (issue #52)
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+mdns.kill()
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address='127.0.0.1', listen_port=FakeMDNS.FAKE_MDNS_PORT, unicast_only=True)
+
+p.clear_status()
+p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
+st = p.status(timeout=5)
+check('mDNS direct unicast fallback discovered port', st and st['ok'] and st['stage'] == 'pin')
+check('mDNS direct unicast fallback sent unicast query', mdns.unicast_queries >= 1)
 
 rc = p.stop()
 
