@@ -129,12 +129,13 @@ PLG_FN int sb_open(sb_t *s) {
 }
 
 /* One request on the kept session. When it gets no answer the session is reopened and the
- * request sent once more, which does no harm: the writes are absolute. Not the relative volume
- * step, whose answer alone may have been lost: sent twice it could step twice. Returns the
- * response code, or -1 with s->c.err set. */
+ * request sent once more, which does no harm: the writes are absolute. The relative volume step
+ * goes out once: its answer alone may have been lost, and the HW-Q900T steps again even for a
+ * retransmit with the same message ID. Returns the response code, or -1 with s->c.err set. */
 PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t blen,
                   unsigned char *out, size_t cap, size_t *olen) {
     int tries, code = -1, was_up = s->c.up, max = strcmp(path, SB_VOLSTEP) ? 2 : 1;
+    int wait = max == 1 && s->timeout_ms > 1000 ? 1000 : s->timeout_ms;   /* ocf_request retransmits after 1 s */
     for (tries = 0; tries < max && code < 0; tries++) {
         if (tries) {
             if (!was_up) break;   /* a fresh session that failed: retrying adds nothing */
@@ -143,7 +144,7 @@ PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t b
             s->c.err = why;
         }
         if (sb_open(s)) return -1;
-        code = ocf_request(&s->c, path, body, blen, out, cap, olen, s->timeout_ms);
+        code = ocf_request(&s->c, path, body, blen, out, cap, olen, wait);
     }
     if (code < 0 && max == 1) {   /* the next request opens a new session */
         const char *why = s->c.err;

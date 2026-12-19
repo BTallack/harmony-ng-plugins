@@ -32,21 +32,22 @@ a new port per connection would fill it.
 `InputOptical`, `InputBluetooth`, `InputWiFi`, `SoundStandard`, `SoundSurround`, `SoundGame`,
 `SoundAdaptive`.
 
-The bar takes 150-400 ms to answer any request, so `VolumeUp` and `VolumeDown` save requests:
-a single press is one relative step (`/sec/networkaudio/volumeUpDown`, body `volumeUp` or
-`volumeDown`), and while a key is held, the repeats that arrived during the last request are
-sent as one absolute write. Every repeat still counts as one step. Like the bar's own remote,
-a volume change unmutes.
+The bar takes 150-400 ms to answer any request, so `VolumeUp` and `VolumeDown` save requests: a
+single press is one relative step (`/sec/networkaudio/volumeUpDown`, body `volumeUp` or
+`volumeDown`, never sent twice: the bar would step again), and while a key is held, the repeats
+that arrived during the last request are sent as one absolute write. Every repeat still counts
+as one step. Like the bar's own remote, a volume change unmutes.
 
-Right after power on the bar answers an input command without switching. The plugin checks the
-input after 1 s, sends it again until the bar shows it, for at most 15 s, and checks once more 2 s
-later. `PowerOff` or another input command replaces it.
+An input command turns the bar on. Right after power on the bar answers an input command without
+switching. The plugin checks the input after 1 s, sends it again until the bar shows it, for at
+most 15 s, and checks once more 2 s later. `PowerOff` or another input command replaces it.
 
 ## State
 
-The plugin reads power, input, volume and mute 1.5 s after the last command and every 25 s, and
-reports them to the Hub. The Hub uses the reports once the device's `stateSource` is `plugin`
-(`POST /api/device-save`). It reads only between keys, one request at a time.
+The plugin reads power, input, volume and mute 1.5 s after the last command (5 s after a volume
+key) and every 25 s, and reports them to the Hub. The Hub uses the reports once the device's
+`stateSource` is `plugin` (`POST /api/device-save`). It reads only between keys, one request at
+a time.
 
 - Inputs are reported as `HDMI1`, `HDMI2`, `Optical`, `Bluetooth` and `WiFi`. If you give the
   device an input list, use these names: the Hub drops others.

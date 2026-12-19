@@ -20,6 +20,7 @@
 #ifndef SB_SOON_MS
 #define SB_SOON_MS 1500    /* a command's effect is read this long after the last one */
 #endif
+#define SB_SOON_VOL_MS 5000   /* later after a volume key: the next tap would wait for the read */
 #ifndef SB_INPUT_MS
 #define SB_INPUT_MS 1000   /* between checks of a wanted input */
 #endif
@@ -158,7 +159,7 @@ static void handle(int fd, const char *buf) {
         return;
     }
     s_step = 0;
-    s_due = plg_mono_ms() + SB_SOON_MS;
+    s_due = plg_mono_ms() + (repeating ? SB_SOON_VOL_MS : SB_SOON_MS);
     if (!rc) note_input(m.command);
     if (rc && !s_sb.c.up) s_retry_at = plg_mono_ms() + SB_RETRY_MS;   /* no session: idle() waits */
     if (rc) printf("[-] " ID ": %s %s:%d: %s\n", m.command, s_host, s_sb.port, ERR);

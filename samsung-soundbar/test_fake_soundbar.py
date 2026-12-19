@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """samsung-soundbar against fake_soundbar (DTLS-PSK CoAP on 127.0.0.1:25879). The plugin is built
-with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DSB_RPC_MS=800; fake_soundbar.c is built next to it.
+with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DSB_RPC_MS=1500; fake_soundbar.c is built next to it.
 Usage: test_fake_soundbar.py <plugin bin> <work>"""
 import json, os, queue, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -151,7 +151,7 @@ try:
 
     fake.send_signal(signal.SIGALRM)   # the bar takes the step, its answer is lost
     p.send('VolumeDown', device_id='4', config=cfg)
-    ev = requests(events(0.9))
+    ev = requests(events(1.4))         # past the 1 s retransmit of other requests
     check('a relative step whose answer is lost is not sent twice', ev == ['POST %s volumeDown' % STEP])
     p.send('VolumeDown', device_id='4', config=cfg)
     ev = events(0.9)
@@ -160,7 +160,7 @@ try:
 
     fake.send_signal(signal.SIGUSR1)   # the bar forgets the session (a reboot)
     p.send('PowerOff', config=cfg)
-    ev = events(1.5)
+    ev = events(1.9)
     check('a lost session is reopened and the command still done',
           'established' in ev and requests(ev) == ['POST %s value=false' % SWITCH])
 
@@ -170,7 +170,7 @@ try:
           'established' in ev and 'GET %s' % AUDIO in ev)
     reports(0.1)
     fake.send_signal(signal.SIGSTOP)   # the bar is unplugged
-    rep = reports(9)
+    rep = reports(13)
     fake.send_signal(signal.SIGCONT)
     check('a bar that does not answer is reported unavailable, its power unknown', rep and
           rep[-1]['states'] == [{'device': '4', 'available': False, 'power': 'unknown'}])
