@@ -7,10 +7,11 @@ import http.server, json, os, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import FakeWsServer, Plugin, check, failures, wait_for  # noqa: E402
 
-BIN, WORK = sys.argv[1], sys.argv[2]
+BIN, WORK = os.path.abspath(sys.argv[1]), '.'
+os.makedirs(sys.argv[2], exist_ok=True)
+os.chdir(sys.argv[2])  # a socket path has room for 107 bytes: relative ones always fit
 TOKEN = 'tok"en-SECRET\\1'
 HUB_PORT, MA_PORT = 18090, 18095
-os.makedirs(WORK, exist_ok=True)
 
 
 class Player(dict):
