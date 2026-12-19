@@ -94,11 +94,11 @@ WKAL00001=20
 
 When `probe_port` is non-zero (default `9021`), `PortCheck` tests TCP connect first and replies with an error if the port already accepts connections, stopping the sequence early. Set `probe_port` to `0` to always run the sequence.
 
-> **Upgrading from `<= 1.0.4`:** `liberation_macro` has been removed from plugin config. Add `PortCheck` and `Liberate` (or `LiberateMedia2`) from **Optional Commands** in the device editor, and update any remote button mapped to the old `Liberate` plugin command to use the new sequence command.
+> **Upgrading from `<= 1.0.4`:** `liberation_macro` has been removed from plugin config. `PortCheck` is now a default command; add `Liberate` (or `LiberateMedia2`) from **Optional Commands** in the device editor (and `PortCheck` too if updating an existing device), and update any remote button mapped to the old `Liberate` plugin command to use the new sequence command.
 
 ## Supported Commands
 
 - **Power & Session:** `PowerOn`, `PowerOff` (`goto_bed` Rest Mode), `PowerToggle`, `Connect`, `Disconnect`
-- **Liberation (optional sequences):** `PortCheck`, `Liberate` (Media slot 1), `LiberateMedia2` (Media slot 2)
+- **Liberation:** `PortCheck` (default command), `Liberate` (optional sequence, Media slot 1), `LiberateMedia2` (optional sequence, Media slot 2)
 - **Navigation & DualSense (supports `press` / `repeat` / `release` holds):** `GoHome` (`Home`), `Cross` (`Select`), `Circle` (`Back`), `Square`, `Triangle`, `Up`, `Down`, `Left`, `Right`, `L1`, `R1`, `L2`, `R2`, `L3`, `R3`, `Options` (`Menu`), `Share` (`Create`), `Touchpad`, `PS`
 - **On-Screen Keyboard:** `text:<string>` (replaces OSK text and accepts)
