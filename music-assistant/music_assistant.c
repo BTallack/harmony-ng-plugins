@@ -493,33 +493,33 @@ static int cfg_server(const char *buf, server_t *srv) {
  * it at once); the Hub's config_changed event needs a WebSocket client to the Hub */
 static struct {
     int fd, sent, depth, skip, in_str, esc, ok, n;
-    size_t hdr, len;
+    size_t hdr, len, clen;
     uint64_t deadline, next;
-    char head[13], dev[4096];
+    char head[13], dev[4096], cfg[4096]; /* the device's own fields, and its config */
     dev_t_ found[MAX_DEVS];
 } s_inv = {.fd = -1};
 
 static void inv_device(void) {
     char v[64];
-    if (s_inv.len >= sizeof(s_inv.dev) - 1 || s_inv.n == MAX_DEVS) return;
-    s_inv.dev[s_inv.len] = '\0';
+    if (s_inv.len >= sizeof(s_inv.dev) - 1 || s_inv.clen >= sizeof(s_inv.cfg) - 1 || s_inv.n == MAX_DEVS) return;
+    s_inv.dev[s_inv.len] = s_inv.cfg[s_inv.clen] = '\0';
     plg_json_str(s_inv.dev, "plugin", v, sizeof(v));
     if (strcmp(v, ID) != 0) return;
     dev_t_ *d = &s_inv.found[s_inv.n];
     memset(d, 0, sizeof(*d));
     plg_json_str(s_inv.dev, "id", d->id, sizeof(d->id));
-    plg_json_str(s_inv.dev, "player", d->want, sizeof(d->want));
-    if (cfg_server(s_inv.dev, &d->srv) != 0 || !d->id[0] || !d->want[0]) return;
+    plg_json_str(s_inv.cfg, "player", d->want, sizeof(d->want));
+    if (cfg_server(s_inv.cfg, &d->srv) != 0 || !d->id[0] || !d->want[0]) return;
     plg_json_str(s_inv.dev, "stateSource", v, sizeof(v));
     d->report = strcmp(v, "plugin") == 0;
-    d->group = json_true(s_inv.dev, "group_volume");
+    d->group = json_true(s_inv.cfg, "group_volume");
     s_inv.n++;
 }
 
 /* {"devices": [{device}, ...]}: a device is an object at depth 3 */
 static void inv_char(char c) {
     if (s_inv.hdr < sizeof(s_inv.head) - 1) s_inv.head[s_inv.hdr++] = c;
-    int keep = s_inv.depth >= 3 && !s_inv.skip;
+    int cfg = s_inv.depth >= 4 && !s_inv.skip, keep = s_inv.depth == 3;
     if (s_inv.in_str) {
         if (s_inv.esc) s_inv.esc = 0;
         else if (c == '\\') s_inv.esc = 1;
@@ -528,7 +528,7 @@ static void inv_char(char c) {
         s_inv.in_str = s_inv.depth > 0; /* not in the HTTP headers */
     } else if (c == '{' || c == '[') {
         s_inv.depth++;
-        if (s_inv.depth == 3) s_inv.len = 0;
+        if (s_inv.depth == 3) s_inv.len = s_inv.clen = 0;
         if (s_inv.depth == 4) {
             size_t n = s_inv.len;
             while (n && s_inv.len < sizeof(s_inv.dev) && s_inv.dev[n - 1] == ' ') n--;
@@ -537,11 +537,12 @@ static void inv_char(char c) {
         }
     } else if ((c == '}' || c == ']') && s_inv.depth > 0) {
         s_inv.depth--;
-        if (s_inv.depth == 3) s_inv.skip = 0, keep = 1;
+        if (s_inv.depth == 3) s_inv.skip = cfg = 0, keep = 1;
         if (s_inv.depth == 2) inv_device();
         if (s_inv.depth == 0) s_inv.ok = 1;
     }
     if (keep && s_inv.len < sizeof(s_inv.dev) - 1) s_inv.dev[s_inv.len++] = c;
+    if (cfg && s_inv.clen < sizeof(s_inv.cfg) - 1) s_inv.cfg[s_inv.clen++] = c;
 }
 
 static void inv_start(void) {
@@ -549,7 +550,7 @@ static void inv_start(void) {
     s_inv.next = plg_mono_ms() + INVENTORY_MS;
     s_inv.deadline = plg_mono_ms() + 5000;
     s_inv.sent = s_inv.depth = s_inv.skip = s_inv.in_str = s_inv.esc = s_inv.ok = s_inv.n = 0;
-    s_inv.hdr = s_inv.len = 0;
+    s_inv.hdr = s_inv.len = s_inv.clen = 0;
     memset(s_inv.head, 0, sizeof(s_inv.head));
     memset(&sin, 0, sizeof(sin));
     sin.sin_family = AF_INET;
@@ -592,7 +593,8 @@ static void inv_done(void) {
 }
 
 static void inv_step(short revents) {
-    static const char get[] = "GET /api/inventory HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    /* HTTP/1.0: the answer is then never chunked */
+    static const char get[] = "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
     if (plg_mono_ms() >= s_inv.deadline) {
         inv_done();
         return;
@@ -600,7 +602,7 @@ static void inv_step(short revents) {
     if (!revents) return;
     if (!s_inv.sent) { /* the request fits the empty send buffer */
         if (send(s_inv.fd, get, sizeof(get) - 1, MSG_NOSIGNAL) != (ssize_t)sizeof(get) - 1) inv_done();
-        s_inv.sent = 1;
+        else s_inv.sent = 1;
         return;
     }
     char buf[4096];

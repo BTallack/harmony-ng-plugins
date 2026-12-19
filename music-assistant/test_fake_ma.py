@@ -92,6 +92,8 @@ def dev(i, player='living room', source='plugin', **cfg):
          'commands': [{'name': 'C%d' % n, 'keyCode': 'PLUGIN:music-assistant:}]"'} for n in range(50)]}
     if source:
         d['stateSource'] = source
+    if i == '9':  # its config before its own fields, with keys of the same names
+        d = dict({'config': dict({'id': 'wrong', 'plugin': 'wrong', 'stateSource': 'wrong'}, **d.pop('config'))}, **d)
     return d
 
 
@@ -102,7 +104,11 @@ class Hub(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = json.dumps({'devices': devices}).encode()
         self.send_response(200)
-        self.send_header('Content-Length', str(len(body)))
+        if self.request_version == 'HTTP/1.1':  # a Hub that chunks for who can read it
+            self.send_header('Transfer-Encoding', 'chunked')
+            body = b''.join(b'%x\r\n%s\r\n' % (len(body[i:i + 7]), body[i:i + 7]) for i in range(0, len(body), 7)) + b'0\r\n\r\n'
+        else:
+            self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
