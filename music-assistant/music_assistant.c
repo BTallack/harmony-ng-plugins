@@ -12,6 +12,7 @@
  * The token is never printed. */
 #include "../common/plugin.h"
 #include "../common/ws.h"
+#include "../common/hub_devices.h"
 
 #define ID "music-assistant"
 #define NET_TIMEOUT_MS 2000       /* connect, and any read or write of the connection */
@@ -32,12 +33,6 @@
 #define STATE_HEARTBEAT_MS 25000  /* a report at least this often: the Hub wants one every 30 s */
 #endif
 #define STATE_COALESCE_MS 1100    /* the Hub takes one report per second */
-#ifndef INVENTORY_MS
-#define INVENTORY_MS 60000        /* the Hub's device list is read again this often */
-#endif
-#ifndef HUB_API_PORT
-#define HUB_API_PORT 8089
-#endif
 #define TARGET_MS 3000            /* volume steps build on the last target for this long */
 #define SCAN_DEADLINE_MS PLG_HOLD_DEADLINE_MS
 #define MAX_DEVS 16
@@ -464,118 +459,41 @@ static void volume_step(player_t *p, int group, long step, int max) {
 
 /* ---- Settings ---- */
 
-static int json_true(const char *buf, const char *key) {
-    char v[8];
-    plg_json_str(buf, key, v, sizeof(v));
-    return strcmp(v, "true") == 0 || strcmp(v, "1") == 0;
-}
-
-static long cfg_num(const char *buf, const char *key, long dflt, long lo, long hi) {
-    long v = plg_json_int(buf, key, dflt);
-    return v < lo || v > hi ? dflt : v;
-}
-
 /* The server of a device's settings. 0 when they are complete. */
 static int cfg_server(const char *buf, server_t *srv) {
     memset(srv, 0, sizeof(*srv));
     plg_json_str(buf, "host", srv->host, sizeof(srv->host));
     plg_json_str(buf, "token", srv->token, sizeof(srv->token));
-    srv->port = (int)cfg_num(buf, "port", 8095, 1, 65535);
+    srv->port = (int)plg_json_num(buf, "port", 8095, 1, 65535);
     return srv->host[0] && srv->token[0] ? 0 : -1;
 }
 
 /* ---- The Hub's device list: the server to keep a connection to, the devices to report ---- */
 
-/* GET /api/inventory from the Hub itself (no token needed on loopback), read as it comes: it can
- * be far larger than any buffer here. Of each device only its own fields and its config are
- * kept, not its commands.
- * shortcut: read every minute, so a changed setting takes up to that long (a key press brings
- * it at once); the Hub's config_changed event needs a WebSocket client to the Hub */
-static struct {
-    int fd, sent, depth, skip, in_str, esc, ok, n;
-    size_t hdr, len, clen;
-    uint64_t deadline, next;
-    char head[13], dev[4096], cfg[4096]; /* the device's own fields, and its config */
-    dev_t_ found[MAX_DEVS];
-} s_inv = {.fd = -1};
+static inv_t s_inv = {.fd = -1};
+static dev_t_ s_found[MAX_DEVS]; /* the devices of the list being read */
+static int s_nfound;
 
-static void inv_device(void) {
+static void inv_device(const char *dev, const char *cfg) {
     char v[64];
-    if (s_inv.len >= sizeof(s_inv.dev) - 1 || s_inv.clen >= sizeof(s_inv.cfg) - 1 || s_inv.n == MAX_DEVS) return;
-    s_inv.dev[s_inv.len] = s_inv.cfg[s_inv.clen] = '\0';
-    plg_json_str(s_inv.dev, "plugin", v, sizeof(v));
+    if (s_nfound == MAX_DEVS) return;
+    plg_json_str(dev, "plugin", v, sizeof(v));
     if (strcmp(v, ID) != 0) return;
-    dev_t_ *d = &s_inv.found[s_inv.n];
+    dev_t_ *d = &s_found[s_nfound];
     memset(d, 0, sizeof(*d));
-    plg_json_str(s_inv.dev, "id", d->id, sizeof(d->id));
-    plg_json_str(s_inv.cfg, "player", d->want, sizeof(d->want));
-    if (cfg_server(s_inv.cfg, &d->srv) != 0 || !d->id[0] || !d->want[0]) return;
-    plg_json_str(s_inv.dev, "stateSource", v, sizeof(v));
+    plg_json_str(dev, "id", d->id, sizeof(d->id));
+    plg_json_str(cfg, "player", d->want, sizeof(d->want));
+    if (cfg_server(cfg, &d->srv) != 0 || !d->id[0] || !d->want[0]) return;
+    plg_json_str(dev, "stateSource", v, sizeof(v));
     d->report = strcmp(v, "plugin") == 0;
-    d->group = json_true(s_inv.cfg, "group_volume");
-    s_inv.n++;
-}
-
-/* {"devices": [{device}, ...]}: a device is an object at depth 3 */
-static void inv_char(char c) {
-    if (s_inv.hdr < sizeof(s_inv.head) - 1) s_inv.head[s_inv.hdr++] = c;
-    int cfg = s_inv.depth >= 4 && !s_inv.skip, keep = s_inv.depth == 3;
-    if (s_inv.in_str) {
-        if (s_inv.esc) s_inv.esc = 0;
-        else if (c == '\\') s_inv.esc = 1;
-        else if (c == '"') s_inv.in_str = 0;
-    } else if (c == '"') {
-        s_inv.in_str = s_inv.depth > 0; /* not in the HTTP headers */
-    } else if (c == '{' || c == '[') {
-        s_inv.depth++;
-        if (s_inv.depth == 3) s_inv.len = s_inv.clen = 0;
-        if (s_inv.depth == 4) {
-            size_t n = s_inv.len;
-            while (n && s_inv.len < sizeof(s_inv.dev) && s_inv.dev[n - 1] == ' ') n--;
-            s_inv.skip = !(c == '{' && n >= 9 && memcmp(s_inv.dev + n - 9, "\"config\":", 9) == 0);
-            keep = 1; /* the bracket itself, so that the next key follows a closed value */
-        }
-    } else if ((c == '}' || c == ']') && s_inv.depth > 0) {
-        s_inv.depth--;
-        if (s_inv.depth == 3) s_inv.skip = cfg = 0, keep = 1;
-        if (s_inv.depth == 2) inv_device();
-        if (s_inv.depth == 0) s_inv.ok = 1;
-    }
-    if (keep && s_inv.len < sizeof(s_inv.dev) - 1) s_inv.dev[s_inv.len++] = c;
-    if (cfg && s_inv.clen < sizeof(s_inv.cfg) - 1) s_inv.cfg[s_inv.clen++] = c;
-}
-
-static void inv_start(void) {
-    struct sockaddr_in sin;
-    s_inv.next = plg_mono_ms() + INVENTORY_MS;
-    s_inv.deadline = plg_mono_ms() + 5000;
-    s_inv.sent = s_inv.depth = s_inv.skip = s_inv.in_str = s_inv.esc = s_inv.ok = s_inv.n = 0;
-    s_inv.hdr = s_inv.len = s_inv.clen = 0;
-    memset(s_inv.head, 0, sizeof(s_inv.head));
-    memset(&sin, 0, sizeof(sin));
-    sin.sin_family = AF_INET;
-    sin.sin_port = htons(HUB_API_PORT);
-    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    s_inv.fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (s_inv.fd < 0) return;
-    fcntl(s_inv.fd, F_SETFL, fcntl(s_inv.fd, F_GETFL, 0) | O_NONBLOCK);
-    if (connect(s_inv.fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
-        close(s_inv.fd);
-        s_inv.fd = -1;
-        s_inv.next = plg_mono_ms() + 5000;
-    }
+    d->group = plg_json_true(cfg, "group_volume");
+    s_nfound++;
 }
 
 static void inv_done(void) {
-    close(s_inv.fd);
-    s_inv.fd = -1;
-    if (!s_inv.ok || strncmp(s_inv.head + 8, " 200", 4) != 0) { /* the Hub is starting or busy: soon again */
-        s_inv.next = plg_mono_ms() + 5000;
-        return;
-    }
-    if (s_inv.n != s_ndev || memcmp(s_dev, s_inv.found, sizeof(dev_t_) * (size_t)s_ndev) != 0) s_dirty = 1;
-    memcpy(s_dev, s_inv.found, sizeof(s_dev));
-    s_ndev = s_inv.n;
+    if (s_nfound != s_ndev || memcmp(s_dev, s_found, sizeof(dev_t_) * (size_t)s_ndev) != 0) s_dirty = 1;
+    memcpy(s_dev, s_found, sizeof(s_dev));
+    s_ndev = s_nfound;
     /* the server in use stays while a device has it */
     int keep = 0;
     for (int i = 0; i < s_ndev; i++) if (same_server(&s_dev[i].srv, &s_srv)) keep = 1;
@@ -590,26 +508,6 @@ static void inv_done(void) {
         s_retry_ms = RETRY_MS;
         s_retry_at = 0;
     }
-}
-
-static void inv_step(short revents) {
-    /* HTTP/1.0: the answer is then never chunked */
-    static const char get[] = "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-    if (plg_mono_ms() >= s_inv.deadline) {
-        inv_done();
-        return;
-    }
-    if (!revents) return;
-    if (!s_inv.sent) { /* the request fits the empty send buffer */
-        if (send(s_inv.fd, get, sizeof(get) - 1, MSG_NOSIGNAL) != (ssize_t)sizeof(get) - 1) inv_done();
-        else s_inv.sent = 1;
-        return;
-    }
-    char buf[4096];
-    ssize_t n = recv(s_inv.fd, buf, sizeof(buf), 0);
-    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
-    for (ssize_t i = 0; i < n && !s_inv.ok; i++) inv_char(buf[i]);
-    if (n <= 0 || s_inv.ok) inv_done();
 }
 
 /* ---- Datagrams ---- */
@@ -649,9 +547,9 @@ static void handle(const char *buf) {
         return;
     }
     player_t *p = &s_p[i];
-    int group = json_true(buf, "group_volume");
-    int max = (int)cfg_num(buf, "max_volume", 100, 1, 100);
-    long seek = cfg_num(buf, "seek_step", 10, 1, 3600);
+    int group = plg_json_true(buf, "group_volume");
+    int max = (int)plg_json_num(buf, "max_volume", 100, 1, 100);
+    long seek = plg_json_num(buf, "seek_step", 10, 1, 3600);
     if (s_refused) {
         if (plg_once(&m)) printf("[-] " ID ": not signed in: Music Assistant refused the token\n");
         return;
@@ -665,7 +563,7 @@ static void handle(const char *buf) {
     int up = plg_streq(m.command, "VolumeUp");
     if (up || plg_streq(m.command, "VolumeDown")) {
         if (m.is_release) return;
-        long st = cfg_num(buf, m.is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
+        long st = plg_json_num(buf, m.is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
         volume_step(p, group, up ? st : -st, max);
         return;
     }
@@ -730,38 +628,18 @@ static void handle(const char *buf) {
 
 /* Every reported device in one report: the Hub takes one left out as unknown */
 static void state_report(int fd) {
-    static uint64_t session, seq;
-    static char states[3900];
-    if (!session) {
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        session = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
-    }
-    size_t len = 1;
-    states[0] = '[';
     for (int i = 0; i < s_ndev; i++) {
         const dev_t_ *d = &s_dev[i];
         if (!d->report || !same_server(&d->srv, &s_srv)) continue;
         int k = player_get(d->want);
         if (k < 0) continue;
         const player_t *p = &s_p[k];
-        char id[140], one[400], vol[16] = "null", playing[16] = "null";
-        int up = s_st == ST_READY && p->pid[0] && p->available;
-        plg_json_escape(d->id, id, sizeof(id));
-        if (up && p->vol[d->group] >= 0) snprintf(vol, sizeof(vol), "%d.%02d", p->vol[d->group] / 100, p->vol[d->group] % 100);
-        if (up && p->playing[0]) snprintf(playing, sizeof(playing), "\"%s\"", p->playing);
-        int n = snprintf(one, sizeof(one), "%s{\"device\":\"%s\",\"available\":%s,\"power\":\"%s\",\"input\":null,"
-                         "\"volume\":%s,\"muted\":%s,\"playing\":%s,\"app\":null}", len > 1 ? "," : "", id,
-                         up ? "true" : "false", !up ? "unknown" : p->on ? "on" : "off", vol,
-                         !up || p->muted[d->group] < 0 ? "null" : p->muted[d->group] ? "true" : "false", playing);
-        if (n < 0 || (size_t)n >= sizeof(one) || len + (size_t)n + 2 > sizeof(states)) break;
-        memcpy(states + len, one, (size_t)n);
-        len += (size_t)n;
+        hub_state_add(&(hub_state_t){d->id, s_st == ST_READY && p->pid[0] && p->available, p->on ? "on" : "off",
+                                     p->vol[d->group], p->muted[d->group], p->playing, NULL});
     }
-    memcpy(states + len, "]", 2);
     s_reported = plg_mono_ms();
     s_dirty = 0;
-    plg_state_send(fd, ID, session, ++seq, states);
+    hub_state_send(fd, ID);
 }
 
 /* ---- Main loop ---- */
@@ -775,7 +653,10 @@ static void sooner(int *timeout, uint64_t at, uint64_t now) {
 static int work(int fd) {
     uint64_t now = plg_mono_ms();
     if (s_scan.active && now - s_scan.last > SCAN_DEADLINE_MS) scan_end();
-    if (s_inv.fd < 0 && now >= s_inv.next) inv_start();
+    if (s_inv.fd < 0 && now >= s_inv.next) {
+        s_nfound = 0;
+        inv_start(&s_inv);
+    }
     if (s_pair_until && now >= s_pair_until) pair_end(0, "No answer from Music Assistant");
     if (s_st == ST_AUTH && now - s_auth_at > RESULT_TIMEOUT_MS) lost("No answer to the sign-in");
     if (s_st == ST_READY && now - s_ws.last_rx_ms > IDLE_MS) lost("Music Assistant went silent");
@@ -829,7 +710,7 @@ int main(int argc, char **argv) {
                 handle(buf);
             }
         }
-        if (p[2].fd >= 0 && s_inv.fd == p[2].fd) inv_step(p[2].revents);
+        if (p[2].fd >= 0 && s_inv.fd == p[2].fd && inv_step(&s_inv, p[2].revents, inv_device)) inv_done();
         if (p[1].fd >= 0 && s_ws.fd == p[1].fd && p[1].revents) { /* handle() may have closed it */
             int n = ws_recv(&s_ws, s_in, sizeof(s_in));
             if (n < 0) lost("Music Assistant closed the connection");
