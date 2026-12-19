@@ -203,9 +203,17 @@ static void test_mdns_and_maps(void) {
     };
     struct in_addr ip;
     assert(inet_pton(AF_INET, "192.168.1.50", &ip) == 1);
-    assert(atv_mdns_parse_reply(pkt, sizeof(pkt), ip.s_addr, "192.168.1.50") == 49155);
-    assert(atv_mdns_parse_reply(pkt, sizeof(pkt), 0, "atv.local") == 49155);
-    assert(atv_mdns_parse_reply(pkt, sizeof(pkt), 0, "other.local") == 0);
+    assert(atv_mdns_parse_reply(pkt, sizeof(pkt), ip.s_addr, "192.168.1.50", 0) == 49155);
+    assert(atv_mdns_parse_reply(pkt, sizeof(pkt), 0, "atv.local", 0) == 49155);
+    assert(atv_mdns_parse_reply(pkt, sizeof(pkt), 0, "other.local", 0) == 0);
+
+    /* The SRV alone (no A record), as a direct unicast reply may carry: accepted only when it
+     * came from the Apple TV's address */
+    uint8_t srv_only[sizeof(pkt) - 19];
+    memcpy(srv_only, pkt, sizeof(srv_only));
+    srv_only[7] = 1; /* ANCOUNT */
+    assert(atv_mdns_parse_reply(srv_only, sizeof(srv_only), ip.s_addr, "192.168.1.50", 0) == 0);
+    assert(atv_mdns_parse_reply(srv_only, sizeof(srv_only), ip.s_addr, "192.168.1.50", 1) == 49155);
 
     assert(atv_map_command("DirectionUp") == HID_UP);
     assert(atv_map_command("Select") == HID_SELECT);

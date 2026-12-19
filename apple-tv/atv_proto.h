@@ -616,8 +616,10 @@ static int mdns_read_name(const uint8_t *pkt, size_t pkt_len, size_t *pos, char 
 /* Parse a DNS/mDNS response packet for _companion-link._tcp.local. SRV + A records
  * matching target_ip (if non-zero) or target_host (case-insensitive, with or without .local).
  * Returns Companion TCP port (> 0) or 0 if no match in this packet. */
+/* src_is_target: the reply came from the Apple TV's own address. Then a lone Companion SRV is
+ * accepted without a matching A record, which a direct unicast reply may leave out. */
 static int atv_mdns_parse_reply(const uint8_t *pkt, size_t len,
-                                uint32_t target_ip_nbo, const char *target_host) {
+                                uint32_t target_ip_nbo, const char *target_host, int src_is_target) {
     if (len < 12) return 0;
     uint16_t qd = mdns_u16(pkt + 4);
     uint16_t an = mdns_u16(pkt + 6);
@@ -679,6 +681,9 @@ static int atv_mdns_parse_reply(const uint8_t *pkt, size_t len,
             }
         }
     }
+    /* A responder can also answer for other devices (Bonjour Sleep Proxy): only a single SRV is
+     * known to be the sender's own */
+    if (src_is_target && nsrv == 1) return srvs[0].port;
     return 0;
 }
 
@@ -824,9 +829,14 @@ static int atv_mdns_discover_port(const char *host, int timeout_ms, int max_retr
             for (nfds_t i = 0; i < nfds && found_port == 0; i++) {
                 if (!(pfds[i].revents & POLLIN)) continue;
                 uint8_t rx[1500];
-                ssize_t n = recv(pfds[i].fd, rx, sizeof(rx), 0);
+                struct sockaddr_in src;
+                socklen_t srclen = sizeof(src);
+                memset(&src, 0, sizeof(src));
+                ssize_t n = recvfrom(pfds[i].fd, rx, sizeof(rx), 0, (struct sockaddr *)&src, &srclen);
                 if (n > 12) {
-                    found_port = atv_mdns_parse_reply(rx, (size_t)n, target_ip, host);
+                    int src_is_target = target_ip != 0 && srclen >= sizeof(src) &&
+                                        src.sin_family == AF_INET && src.sin_addr.s_addr == target_ip;
+                    found_port = atv_mdns_parse_reply(rx, (size_t)n, target_ip, host, src_is_target);
                 }
             }
             if (found_port > 0) break;

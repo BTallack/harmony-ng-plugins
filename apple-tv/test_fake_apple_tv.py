@@ -576,13 +576,14 @@ class FakeMDNS:
     FAKE_MDNS_GRP = '224.0.0.151' # Fake multicast group to avoid leaking fake mDNS to the network
     FAKE_MDNS_PORT = 35353
 
-    def __init__(self, target_host, target_port, listen_address='127.0.0.1', listen_port=0, exclusive_listen_port=False, unicast_only=False):
+    def __init__(self, target_host, target_port, listen_address='127.0.0.1', listen_port=0, exclusive_listen_port=False, unicast_only=False, omit_a_record=False):
         self.target_host = target_host
         self.target_port = target_port
         self.queries = 0
         self.lastQueryWasUnicast = False
         self.lastMulticastQueryWasUnicast = None
         self.unicast_only = unicast_only
+        self.omit_a_record = omit_a_record
         self.unicast_queries = 0
         self.local_address = listen_address
         self.local_port = listen_port
@@ -708,7 +709,10 @@ class FakeMDNS:
             srv_rd = struct.pack('!HHH', 0, 0, self.target_port) + tgt_name
             ans1 = srv_name + struct.pack('!HHIH', 33, 1, 120, len(srv_rd)) + srv_rd
             ans2 = tgt_name + struct.pack('!HHIH', 1, 1, 120, 4) + socket.inet_aton('127.0.0.1')
-            pkt = struct.pack('!HHHHHH', 0, 0x8400, 0, 2, 0, 0) + ans1 + ans2
+            if self.omit_a_record:
+                pkt = struct.pack('!HHHHHH', 0, 0x8400, 0, 1, 0, 0) + ans1
+            else:
+                pkt = struct.pack('!HHHHHH', 0, 0x8400, 0, 2, 0, 0) + ans1 + ans2
 
             if queryUnicast:
                 response_address = addr
@@ -931,6 +935,19 @@ p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
 st = p.status(timeout=5)
 check('mDNS direct unicast fallback discovered port', st and st['ok'] and st['stage'] == 'pin')
 check('mDNS direct unicast fallback sent unicast query', mdns.unicast_queries >= 1)
+
+rc = p.stop()
+
+# 4. The direct unicast reply carries the SRV without an A record: accepted from the Apple TV's address
+p = Plugin(BIN, WORK, 'apple-tv', env_extra={'ATV_MDNS_ADDR': FakeMDNS.FAKE_MDNS_GRP, 'ATV_MDNS_PORT': str(FakeMDNS.FAKE_MDNS_PORT), 'ATV_DEBUG': '1'})
+
+mdns.kill()
+mdns = FakeMDNS('fakeatv.local', tv1.port, listen_address='127.0.0.1', listen_port=FakeMDNS.FAKE_MDNS_PORT, unicast_only=True, omit_a_record=True)
+
+p.clear_status()
+p.send('Pair', action='start_pair', host='127.0.0.1', port=0)
+st = p.status(timeout=5)
+check('mDNS direct unicast reply without A record discovered port', st and st['ok'] and st['stage'] == 'pin')
 
 rc = p.stop()
 
