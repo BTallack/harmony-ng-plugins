@@ -9,7 +9,6 @@ from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 BIN, WORK = sys.argv[1], sys.argv[2]
 FAKE = os.path.join(os.path.dirname(os.path.abspath(BIN)), 'fake_soundbar')
 PORT = 25879
-SB_VOL_CACHE_S = 2.1   # soundbar.h SB_VOL_CACHE_MS, and a little
 IDENTITY = '01234567-89ab-cdef-0123-456789abcdef'
 PSK = '00112233445566778899aabbccddeeff'
 AUDIO, SWITCH = '/sec/networkaudio/audio', '/sec/networkaudio/switch/binary'
@@ -108,7 +107,7 @@ try:
     p.send('Volume', value=150, config=cfg)
     check('Volume 150 -> clamped to 100', requests(events()) == ['POST %s volume=100' % AUDIO])
 
-    ev = events(2)                     # the state read after a command also refreshes the cache
+    ev = events(3)   # the read comes about 2 s after the command, and refreshes the cache for 2 s
     check('the state is read once, soon after the last command', requests(ev) == STATE)
     p.send('VolumeDown', config=cfg)
     check('one VolumeDown with no cached volume: one relative step, no read',
@@ -148,11 +147,9 @@ try:
     p.send('InputHDMI2', device_id='4', config=cfg)
     p.send('PowerOff', device_id='4', config=cfg)
     check('PowerOff drops the wanted input: only the state read follows',
-          requests(events(2)) == ['POST %s mode=hdmi2' % MODE, 'POST %s value=false' % SWITCH] + STATE)
+          requests(events(3)) == ['POST %s mode=hdmi2' % MODE, 'POST %s value=false' % SWITCH] + STATE)
 
     fake.send_signal(signal.SIGALRM)   # the bar takes the step, its answer is lost
-    time.sleep(SB_VOL_CACHE_S)
-    events(0.1, most=0.2)
     p.send('VolumeDown', device_id='4', config=cfg)
     ev = requests(events(0.9))
     check('a relative step whose answer is lost is not sent twice', ev == ['POST %s volumeDown' % STEP])
