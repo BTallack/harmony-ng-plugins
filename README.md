@@ -100,7 +100,15 @@ the entry's `next`.
 For [harmony-ng-linux](https://github.com/dwglazer/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
 `linux-x86_64`) builds the plugins with the host's own gcc, which must target that architecture, into
 `build/<platform>/` and `dist/<id>-plugin-<platform>.tar.gz`. No MIPS toolchain is needed, only BearSSL
-built for the host (`BEARSSL_DIR`). These archives are not published in `repository.json` yet.
+built for the host (`BEARSSL_DIR`). CI builds them on Debian 12, so they run on glibc 2.36 and newer
+(Raspberry Pi OS Bookworm and Trixie), and fails a binary that needs more. These archives are not
+published in `repository.json` yet.
+
+On Linux the plugins keep the Hub's file layout and libraries: harmony-ng-linux installs the same
+`/data/harmony` tree and core's `libbearssl.so.0` (built from the export list in
+`scripts/bearssl_exports.txt`, which CI keeps equal to core's) in `/data/harmony/lib`, where
+hub_daemon points the plugins' `LD_LIBRARY_PATH`. One plugin part is Hub-only: `ps5-wake`'s cold
+wake (`ps5_wake_helper.sh`) drives the Hub's CSR8811 radio and is skipped elsewhere.
 
 **CI** (`ci.yml`) runs the same on every push and pull request. It fetches the Bootlin MIPS
 uClibc toolchains of both platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads the archives as
