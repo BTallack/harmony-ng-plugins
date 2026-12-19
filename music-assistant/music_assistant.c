@@ -208,6 +208,7 @@ static int command(const char *cmd, const char *key, const char *val, const char
              key, v, more);
     if (ws_send_text(&s_ws, req) != 0) {
         lost("The connection closed");
+        s_retry_at = plg_mono_ms(); /* it was fine until now, and the command still waits */
         return 0;
     }
     return s_msg;
@@ -399,8 +400,10 @@ static void flush_out(void) {
             continue;
         }
         if (s_st == ST_READY && s_p[j.player].asked == 3 && s_p[j.player].pid[0]) {
-            if (command(j.cmd, "player_id", s_p[j.player].pid, j.args)) printf("[+] " ID ": %s '%s'\n", j.cmd, s_p[j.player].want);
-            continue;
+            if (command(j.cmd, "player_id", s_p[j.player].pid, j.args)) {
+                printf("[+] " ID ": %s '%s'\n", j.cmd, s_p[j.player].want);
+                continue;
+            }
         }
         s_q[n++] = j;
     }
@@ -415,16 +418,16 @@ static void flush_out(void) {
         if (s_st != ST_READY || p->asked != 3 || !p->pid[0]) continue;
         if (p->dirty && !p->vol_msg) {
             snprintf(more, sizeof(more), ",\"volume_level\":%d", p->target);
-            p->dirty = 0;
             p->vol_at = now;
             p->vol_msg = command(p->group ? "players/cmd/group_volume" : "players/cmd/volume_set", "player_id", p->pid, more);
+            p->dirty = !p->vol_msg;
             if (p->vol_msg) printf("[+] " ID ": volume %d '%s'\n", p->target, p->want);
         }
         if (p->seek && !p->seek_msg && s_st == ST_READY) {
             snprintf(more, sizeof(more), ",\"seconds\":%ld", p->seek);
-            p->seek = 0;
             p->seek_at = now;
             p->seek_msg = command("players/cmd/skip", "player_id", p->pid, more);
+            if (p->seek_msg) p->seek = 0;
         }
     }
 }
@@ -452,7 +455,7 @@ static void volume_step(player_t *p, int group, long step, int max) {
         return;
     }
     long t = base + step;
-    if (step > 0 && t > max) t = max;
+    if (step > 0 && t > max) t = base > max ? base : max; /* louder than max already: up never lowers it */
     p->target = t < 0 ? 0 : (int)t;
     p->group = group;
     p->dirty = 1;
@@ -636,6 +639,7 @@ static void handle(const char *buf) {
         if (plg_once(&m)) printf("[-] " ID ": the device needs a server address, a token and a player\n");
         return;
     }
+    if (!same_server(&srv, &s_srv)) s_inv.next = 0; /* the settings changed: the reports need them too */
     use_server(&srv);
     int i = player_get(want);
     if (i < 0) {
