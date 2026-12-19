@@ -89,7 +89,7 @@ typedef struct {
     char host[64];  /* as configured: IP address, host name or room name */
     int port;
     int cmd;
-    long arg;
+    long arg, asked; /* asked: arg as it came in, for a retry (arg becomes the value to set) */
     char text[96];  /* the name in Favorite:<name> and Join:<room> */
     int group;      /* config group_volume */
     int maxvol;     /* config max_volume (100: no cap) */
@@ -208,8 +208,9 @@ static void xml_unescape(char *s) {
     *w = '\0';
 }
 
-/* The text of <tag ...>...</tag> in xml (entities kept), empty when missing */
-static void xml_tag(const char *xml, const char *tag, char *out, size_t sz) {
+/* The text of <tag ...>...</tag> in xml (entities kept), empty when missing or <tag/>. -1 when it
+ * did not fit and was cut off. */
+static int xml_tag(const char *xml, const char *tag, char *out, size_t sz) {
     char open[64], close[64];
     snprintf(open, sizeof(open), "<%s", tag);
     snprintf(close, sizeof(close), "</%s>", tag);
@@ -217,14 +218,15 @@ static void xml_tag(const char *xml, const char *tag, char *out, size_t sz) {
     const char *p = xml;
     while ((p = strstr(p, open))) {
         p += strlen(open);
-        if (*p == '>' || *p == ' ') break; /* not a longer tag name with the same start */
+        if (*p == '>' || *p == ' ' || *p == '/') break; /* not a longer tag name with the same start */
     }
-    if (!p || !(p = strchr(p, '>'))) return;
+    if (!p || !(p = strchr(p, '>')) || p[-1] == '/') return 0;
     const char *end = strstr(++p, close);
-    if (!end) return;
+    if (!end) return 0;
     size_t i = 0;
     for (; p < end && i + 1 < sz; p++) out[i++] = *p;
     out[i] = '\0';
+    return p < end ? -1 : 0;
 }
 
 /* The value of attribute name in the tag that starts at tag (entities undone) */
@@ -375,7 +377,8 @@ static struct {
     int fd, sent, depth, skip, in_str, esc, ok, n;
     size_t hdr, len;
     uint64_t deadline, next;
-    char head[13], dev[3072];
+    size_t clen;
+    char head[13], dev[3072], cfg[3072]; /* the device's own fields, and its config */
     state_t found[MAX_STATES];
 } s_inv = {.fd = -1};
 
@@ -387,8 +390,8 @@ static int json_true(const char *buf, const char *key) {
 
 static void inv_device(void) {
     char v[64];
-    if (s_inv.len >= sizeof(s_inv.dev) - 1 || s_inv.n == MAX_STATES) return;
-    s_inv.dev[s_inv.len] = '\0';
+    if (s_inv.len >= sizeof(s_inv.dev) - 1 || s_inv.clen >= sizeof(s_inv.cfg) - 1 || s_inv.n == MAX_STATES) return;
+    s_inv.dev[s_inv.len] = s_inv.cfg[s_inv.clen] = '\0';
     plg_json_str(s_inv.dev, "stateSource", v, sizeof(v));
     if (strcmp(v, "plugin") != 0) return;
     plg_json_str(s_inv.dev, "plugin", v, sizeof(v));
@@ -396,11 +399,11 @@ static void inv_device(void) {
     state_t *d = &s_inv.found[s_inv.n];
     memset(d, 0, sizeof(*d));
     plg_json_str(s_inv.dev, "id", d->id, sizeof(d->id));
-    plg_json_str(s_inv.dev, "host", d->job.host, sizeof(d->job.host));
+    plg_json_str(s_inv.cfg, "host", d->job.host, sizeof(d->job.host));
     if (!d->id[0] || !d->job.host[0]) return;
-    long port = plg_json_int(s_inv.dev, "port", 1400);
+    long port = plg_json_int(s_inv.cfg, "port", 1400);
     d->job.port = port > 0 && port < 65536 ? (int)port : 1400;
-    d->job.group = json_true(s_inv.dev, "group_volume");
+    d->job.group = json_true(s_inv.cfg, "group_volume");
     d->job.cmd = C_STATE;
     s_inv.n++;
 }
@@ -408,7 +411,7 @@ static void inv_device(void) {
 /* {"devices": [{device}, ...]}: a device is an object at depth 3 */
 static void inv_char(char c) {
     if (s_inv.hdr < sizeof(s_inv.head) - 1) s_inv.head[s_inv.hdr++] = c;
-    int keep = s_inv.depth >= 3 && !s_inv.skip;
+    int cfg = s_inv.depth >= 4 && !s_inv.skip, keep = s_inv.depth == 3;
     if (s_inv.in_str) {
         if (s_inv.esc) s_inv.esc = 0;
         else if (c == '\\') s_inv.esc = 1;
@@ -417,7 +420,7 @@ static void inv_char(char c) {
         s_inv.in_str = s_inv.depth > 0; /* not in the HTTP headers */
     } else if (c == '{' || c == '[') {
         s_inv.depth++;
-        if (s_inv.depth == 3) s_inv.len = 0;
+        if (s_inv.depth == 3) s_inv.len = s_inv.clen = 0;
         if (s_inv.depth == 4) {
             size_t n = s_inv.len;
             while (n && s_inv.len < sizeof(s_inv.dev) && s_inv.dev[n - 1] == ' ') n--;
@@ -426,11 +429,12 @@ static void inv_char(char c) {
         }
     } else if ((c == '}' || c == ']') && s_inv.depth > 0) {
         s_inv.depth--;
-        if (s_inv.depth == 3) s_inv.skip = 0, keep = 1;
+        if (s_inv.depth == 3) s_inv.skip = cfg = 0, keep = 1;
         if (s_inv.depth == 2) inv_device();
         if (s_inv.depth == 0) s_inv.ok = 1;
     }
     if (keep && s_inv.len < sizeof(s_inv.dev) - 1) s_inv.dev[s_inv.len++] = c;
+    if (cfg && s_inv.clen < sizeof(s_inv.cfg) - 1) s_inv.cfg[s_inv.clen++] = c;
 }
 
 static void inv_start(void) {
@@ -438,7 +442,7 @@ static void inv_start(void) {
     s_inv.next = plg_mono_ms() + INVENTORY_MS;
     s_inv.deadline = plg_mono_ms() + 5000;
     s_inv.sent = s_inv.depth = s_inv.skip = s_inv.in_str = s_inv.esc = s_inv.ok = s_inv.n = 0;
-    s_inv.hdr = s_inv.len = 0;
+    s_inv.hdr = s_inv.len = s_inv.clen = 0;
     memset(s_inv.head, 0, sizeof(s_inv.head));
     memset(&sin, 0, sizeof(sin));
     sin.sin_family = AF_INET;
@@ -477,7 +481,8 @@ static void inv_done(void) {
 }
 
 static void inv_step(short revents) {
-    static const char get[] = "GET /api/inventory HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    /* HTTP/1.0: the answer is then never chunked */
+    static const char get[] = "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
     if (plg_mono_ms() >= s_inv.deadline) {
         inv_done();
         return;
@@ -485,7 +490,7 @@ static void inv_step(short revents) {
     if (!revents) return;
     if (!s_inv.sent) { /* the request fits the empty send buffer */
         if (send(s_inv.fd, get, sizeof(get) - 1, MSG_NOSIGNAL) != (ssize_t)sizeof(get) - 1) inv_done();
-        s_inv.sent = 1;
+        else s_inv.sent = 1;
         return;
     }
     char buf[4096];
@@ -826,6 +831,8 @@ static void begin_direct(void) {
 static void begin(const job_t *j) {
     s_job = *j;
     s_job.step = s_job.idx = 0;
+    if (s_job.retried) s_job.arg = s_job.asked;
+    else s_job.asked = s_job.arg;
     if (s_job.cmd == C_DISCOVER) {
         ssdp_start();
         return;
@@ -983,7 +990,7 @@ static void play_fav(int st) {
 }
 
 /* From a Browse answer (in s_in, changed): the first item, or the one titled title, into
- * s_fav_*. 0 when found. */
+ * s_fav_*. 0 when found, -2 when found but too long to keep. */
 static int fav_item(const char *title) {
     char *r = strstr(s_in, "<Result>");
     char *e = r ? strstr(r, "</Result>") : NULL;
@@ -1000,8 +1007,8 @@ static int fav_item(const char *title) {
         xml_unescape(t);
         if (!title || strcasecmp(t, title) == 0) {
             snprintf(s_fav_title, sizeof(s_fav_title), "favourite '%s'", t);
-            xml_tag(it, "res", s_fav_uri, sizeof(s_fav_uri));
-            xml_tag(it, "r:resMD", s_fav_md, sizeof(s_fav_md));
+            if (xml_tag(it, "res", s_fav_uri, sizeof(s_fav_uri)) != 0 ||
+                xml_tag(it, "r:resMD", s_fav_md, sizeof(s_fav_md)) != 0) return -2;
             return s_fav_uri[0] ? 0 : -1;
         }
         it = iend;
@@ -1289,8 +1296,14 @@ static void step(int code, const char *resp, const char *err) {
         }
         if (st == 1) {
             long total = tag_long(resp, "TotalMatches", 0);
-            if (fav_item(j->cmd == C_FAV ? NULL : j->text) == 0) {
+            int found = fav_item(j->cmd == C_FAV ? NULL : j->text);
+            if (found == 0) {
                 play_fav(0);
+                return;
+            }
+            if (found == -2) {
+                printf("[-] " ID ": %s: its address is too long to play\n", s_fav_title);
+                job_end();
                 return;
             }
             if (j->cmd == C_FAV_NAME && j->idx + FAV_PAGE < total) { /* the next page */
@@ -1499,7 +1512,8 @@ static void dechunk(char *buf) {
     char *body = strstr(buf, "\r\n\r\n");
     if (!body) return;
     *body = '\0';
-    int chunked = strcasestr(buf, "\nTransfer-Encoding: chunked") != NULL;
+    char *te = strcasestr(buf, "\nTransfer-Encoding:"), *ch = te ? strcasestr(te, "chunked") : NULL;
+    int chunked = ch && !memchr(te + 1, '\n', (size_t)(ch - te - 1));
     *body = '\r';
     if (!chunked) return;
     char *r = body + 4, *w = r, *end;

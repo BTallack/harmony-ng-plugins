@@ -17,7 +17,8 @@ FAVS = [('Radio One', 'x-sonosapi-stream:s123?sid=254&flags=8224&sn=0', 'object.
         ('Chill Mix', 'x-rincon-cpcontainer:1006206cspotify%3aplaylist%3a0abc?sid=12&flags=8300&sn=1',
          'object.container.playlistContainer')]
 FAVS += [('Filler %d' % i, 'x-sonosapi-radio:f%d?sid=254' % i, 'object.item') for i in range(9)]
-FAVS += [('Deep Cuts', 'x-sonosapi-radio:deep?sid=254&flags=1', 'object.item')]
+FAVS += [('Deep Cuts', 'x-sonosapi-radio:deep?sid=254&flags=1', 'object.item'),
+         ('Long One', 'x-sonosapi-radio:' + 'l' * 2000, 'object.item')]
 
 
 class Speaker:
@@ -52,7 +53,7 @@ class Speaker:
                 data = data.encode()
                 self.send_response(code)
                 if len(data) > 1000:  # as a real Sonos: large answers chunked (here 1000 bytes, mid-attribute)
-                    self.send_header('Transfer-Encoding', 'chunked')
+                    self.send_header('Transfer-Encoding', ' Chunked')  # spacing and case are free
                     self.send_header('Connection', 'close')
                     self.end_headers()
                     for i in range(0, len(data), 1000):
@@ -86,7 +87,7 @@ class Speaker:
             self.raw.append(body)
             if action in self.fault:
                 return 500, self.fault[action]
-            if action in ('Play', 'Pause', 'Next', 'SetPlayMode', 'ConfigureSleepTimer') and not self.coordinator:
+            if action in ('Play', 'Pause', 'Next', 'Seek', 'SetPlayMode', 'ConfigureSleepTimer') and not self.coordinator:
                 return 500, 800
             if action == 'SetRelativeVolume':
                 self.volume = max(0, min(100, self.volume + int(a['Adjustment'])))
@@ -101,6 +102,8 @@ class Speaker:
                 self.mute = int(a['DesiredMute'])
             if action == 'GetTransportInfo':
                 return 200, '<CurrentTransportState>%s</CurrentTransportState>' % self.state
+            if action == 'GetPositionInfo':
+                return 200, '<TrackDuration>0:05:00</TrackDuration><RelTime>0:01:00</RelTime>'
             if action == 'GetTransportSettings':
                 return 200, '<PlayMode>%s</PlayMode><RecQualityMode>NOT_IMPLEMENTED</RecQualityMode>' % self.mode
             if action == 'SetPlayMode':
@@ -296,6 +299,8 @@ try:
     check('favourite 40 of 12 -> logged', not settle().get('Living Room') and p.logged('no favourite 40'))
     p.send('Favorite:Nope', config=room)
     check('unknown favourite name -> logged', not settle().get('Living Room') and p.logged("no favourite named 'Nope'"))
+    p.send('Favorite:Long One', config=room)
+    check('a favourite too long to keep -> logged, not sent cut off', not settle().get('Living Room') and p.logged('too long'))
 
     # Inputs
     p.send('LineIn', config=room)
@@ -379,6 +384,22 @@ try:
     check('coordinator changed -> refused, layout read again, sent to the new one',
           settle() == {'Living Room': ['Next'], 'Kitchen': ['Next']})
     LR.coordinator = True
+    # The same after the plugin worked out the value to set: worked out again, from the step asked for
+    groups[:] = [(LR, [LR, KL, KR]), (OF, [OF])]
+    KL.coordinator = False
+    p.send('SeekForward', config=room)
+    c = settle()
+    check('coordinator changed at a seek -> 10 s once, not twice (%s)' % last_args(LR, 'Seek').get('Target'),
+          c == {'Kitchen': ['GetPositionInfo', 'Seek'], 'Living Room': ['GetPositionInfo', 'Seek']}
+          and last_args(LR, 'Seek')['Target'] == '0:01:10')
+    KL.coordinator = True
+    groups[:] = [(KL, [KL, KR]), (LR, [LR]), (OF, [OF])]
+    KL.bass, KL.fault['SetBass'] = 3, 800
+    p.send('BassUp', config=room)
+    c = settle()
+    check('group changed at a bass step -> one step, not two (%s)' % last_args(KL, 'SetBass').get('DesiredBass'),
+          c == {'Kitchen': ['GetBass', 'SetBass'] * 2} and last_args(KL, 'SetBass')['DesiredBass'] == '4')
+    del KL.fault['SetBass']
 
     # A speaker set by IP that moved to another address: found again by its ID
     ip = {'host': '127.0.0.1', 'port': OF.port}
