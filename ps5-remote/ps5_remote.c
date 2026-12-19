@@ -71,6 +71,7 @@ static int g_pend_count = 0;
 static uint64_t g_pend_last_ms = 0;
 static uint64_t g_pend_next_ms = 0;
 static plg_msg_t g_connect_reply;
+static int g_sock = -1;
 static uint32_t g_held_btn = 0;
 static int g_held_sent = 0;
 static uint64_t g_held_start_ms = 0;
@@ -113,6 +114,7 @@ static void enqueue_pending(ps5_pend_kind_t kind, uint32_t btn, const char *text
 
     if (g_pend_count >= PS5_PEND_MAX) {
         /* Queue full: drop oldest item so the newest command still runs. */
+        printf("[-] %s: command queue full, dropping oldest queued command\n", PS5_PLUGIN_ID);
         g_pend_head = (g_pend_head + 1) % PS5_PEND_MAX;
         g_pend_count--;
     }
@@ -278,6 +280,8 @@ static int ensure_session_async(const char *host, const ps5_creds_t *creds, char
         g_sess.creds = *creds;
         return 0;
     }
+    /* A new session replaces the one a Connect may still be waiting on */
+    reply_connect_waiter(g_sock, 0, "superseded");
     release_active_keys();
     clear_pending();
     if (ps5_session_open(&g_sess, host, g_sess_port, g_stream_port, creds, 4000, err, err_sz) != 0) {
@@ -315,10 +319,34 @@ static void schedule_next_pending(uint64_t now) {
     }
 }
 
+/* A hold that arrived while commands were queued is pressed once the queue has drained */
+static void send_deferred_hold(uint64_t now) {
+    if (g_sess.state != PS5_SESS_CONNECTED || !g_held_btn || g_held_sent) return;
+    if (g_pend_count > 0 || g_tap_btn) return;
+    if (now >= g_held_deadline_ms) {
+        g_held_btn = 0;
+        g_held_deadline_ms = 0;
+        return;
+    }
+    (void)ps5_session_set_button(&g_sess, g_held_btn, 1);
+    g_held_sent = 1;
+    g_held_start_ms = now;
+    g_sess.last_cmd_ms = now;
+}
+
+/* The queue waits while a tap or a sent hold is down */
+static int pending_queue_blocked(void) {
+    return g_tap_btn || (g_held_btn && g_held_sent);
+}
+
 static void step_pending_queue(void) {
-    if (g_sess.state != PS5_SESS_CONNECTED || g_pend_count == 0) return;
-    if (g_held_btn || g_tap_btn) return;
+    if (g_sess.state != PS5_SESS_CONNECTED) return;
     uint64_t now = plg_mono_ms();
+    if (g_pend_count == 0) {
+        send_deferred_hold(now);
+        return;
+    }
+    if (pending_queue_blocked()) return;
     if (now < g_pend_next_ms) return;
 
     ps5_pending_t p = g_pend_q[g_pend_head];
@@ -334,18 +362,12 @@ static void flush_pending_on_connect(void) {
     uint64_t now = plg_mono_ms();
     g_sess.last_cmd_ms = now;
 
-    if (g_held_btn && !g_held_sent) {
-        if (now < g_held_deadline_ms) {
-            (void)ps5_session_set_button(&g_sess, g_held_btn, 1);
-            g_held_sent = 1;
-            g_held_start_ms = now;
-        } else {
-            g_held_btn = 0;
-            g_held_deadline_ms = 0;
-        }
+    /* Commands queued during the handshake go first, in order; a hold waits behind them */
+    if (g_pend_count == 0) {
+        send_deferred_hold(now);
+        return;
     }
-
-    if (!g_held_btn && !g_tap_btn && g_pend_count > 0) {
+    if (!pending_queue_blocked()) {
         ps5_pending_t p = g_pend_q[g_pend_head];
         g_pend_head = (g_pend_head + 1) % PS5_PEND_MAX;
         g_pend_count--;
@@ -520,16 +542,17 @@ static void handle_command(int sock, const char *buf) {
 
     if (plg_streq(m.command, "Connect")) {
         if (!plg_once(&m)) return;
-        reply_connect_waiter(sock, 0, "superseded");
-        cancel_tasks();
+        /* Keep the command queue: Connect in the middle of a sequence must not drop its steps */
+        memset(&g_wake, 0, sizeof(g_wake));
         int sret = ensure_session_async(m.host, &creds, err, sizeof(err));
         if (sret < 0) {
             printf("[-] %s: %s\n", PS5_PLUGIN_ID, err);
             plg_reply(sock, &m, 0, err);
         } else if (sret > 0) {
             plg_reply(sock, &m, 1, NULL);
-        } else if (m.id[0]) {
-            g_connect_reply = m;
+        } else {
+            reply_connect_waiter(sock, 0, "superseded");
+            if (m.id[0]) g_connect_reply = m;
         }
         return;
     }
@@ -645,7 +668,6 @@ static void handle_command(int sock, const char *buf) {
     if (sret == 0) {
         /* Handshake in progress: track press/hold/release or queue a crisp tap once ready. */
         if (m.is_press) {
-            clear_pending();
             g_held_btn = btn;
             g_held_sent = 0;
             g_held_start_ms = 0;
@@ -654,7 +676,6 @@ static void handle_command(int sock, const char *buf) {
             if (g_held_btn == btn) {
                 g_held_deadline_ms = now + PS5_HOLD_DEADLINE_MS;
             } else {
-                clear_pending();
                 g_held_btn = btn;
                 g_held_sent = 0;
                 g_held_start_ms = 0;
@@ -677,7 +698,21 @@ static void handle_command(int sock, const char *buf) {
     }
 
     g_sess.last_cmd_ms = now;
-    if (m.is_press) {
+    if ((m.is_press || m.is_repeat) && g_pend_count > 0) {
+        /* Commands are still queued: the hold waits for them (send_deferred_hold) */
+        if (g_held_btn != btn) {
+            if (g_held_btn && g_held_sent) (void)ps5_session_set_button(&g_sess, g_held_btn, 0);
+            g_held_btn = btn;
+            g_held_sent = 0;
+            g_held_start_ms = 0;
+        }
+        g_held_deadline_ms = now + PS5_HOLD_DEADLINE_MS;
+    } else if (m.is_release && g_held_btn == btn && !g_held_sent) {
+        /* Released before the queue drained: it becomes a tap behind the queued commands */
+        g_held_btn = 0;
+        g_held_deadline_ms = 0;
+        enqueue_pending(PS5_PEND_TAP, btn, NULL);
+    } else if (m.is_press) {
         release_active_keys();
         (void)ps5_session_set_button(&g_sess, btn, 1);
         g_held_btn = btn;
@@ -739,7 +774,7 @@ static int next_loop_timeout_ms(void) {
         int rem = g_wake.next_poll_ms > now ? (int)(g_wake.next_poll_ms - now) : 0;
         if (rem < timeout) timeout = rem;
     }
-    if (g_sess.state == PS5_SESS_CONNECTED && g_pend_count > 0 && !g_held_btn && !g_tap_btn) {
+    if (g_sess.state == PS5_SESS_CONNECTED && g_pend_count > 0 && !pending_queue_blocked()) {
         int rem = g_pend_next_ms > now ? (int)(g_pend_next_ms - now) : 0;
         if (rem < timeout) timeout = rem;
     }
@@ -755,6 +790,7 @@ int main(int argc, char **argv) {
     ps5_session_init(&g_sess);
     char sock_path[256];
     int sock = plg_open(argc, argv, PS5_PLUGIN_ID, sock_path, sizeof(sock_path));
+    g_sock = sock;
     if (sock < 0) return 1;
 
     char buf[2048];

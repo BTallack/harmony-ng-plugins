@@ -287,6 +287,7 @@ class FakePS5:
         self.ctrl_conn = None
         self.probe_enabled = False
         self.probe_sock = None
+        self.ctrl_delay_s = 0.0  # slows the handshake so commands arrive while it runs
         self.stop_flag = False
         self.lock = threading.Lock()
 
@@ -511,6 +512,8 @@ class FakePS5:
         conn.sendall(struct.pack('>IHH', len(enc), msg_type, 0) + enc)
 
     def _handle_ctrl(self, conn, hdrs):
+        if self.ctrl_delay_s:
+            time.sleep(self.ctrl_delay_s)
         rc = self.pending_rc
         ctr_in = [0]
         ctr_out = [0]
@@ -837,6 +840,32 @@ def main():
                       fake_ws.wait_for(
                           lambda: sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14) == gohome_q_before + 1
                           and [b for b, down in ps5.buttons_history if down] == ['Up', 'Right', 'Cross'],
+                          timeout=5))
+
+        print('[*] 4c. A hold during the handshake keeps the queue and goes after it')
+        disc_before_h = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
+        plg.send('Disconnect', **base_cfg)
+        fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before_h, 3)
+        ps5.buttons_history.clear()
+        ps5.button_seq_seen = None
+        ps5.ctrl_delay_s = 0.4
+        plg.send('Connect', id='conn-hold', **base_cfg)
+        plg.send('Up', **base_cfg)
+        time.sleep(0.05)
+        plg.send('Left', **base_cfg)
+        plg.send('Right', action='press', **base_cfg)
+        reply_conn_hold = json.loads(hub_sock.recv(1024).decode())
+        ps5.ctrl_delay_s = 0.0
+        fake_ws.check('Connect replies ok:true with a hold pending',
+                      reply_conn_hold == {'id': 'conn-hold', 'ok': True})
+        for _ in range(4):
+            time.sleep(0.15)
+            plg.send('Right', action='repeat', **base_cfg)
+        plg.send('Right', action='release', **base_cfg)
+        fake_ws.check('queued taps survive a press during the handshake and the hold follows them',
+                      fake_ws.wait_for(
+                          lambda: [b for b, down in ps5.buttons_history if down] == ['Up', 'Left', 'Right']
+                          and ('Right', False) in ps5.buttons_history,
                           timeout=5))
 
         print('[*] 5. Idle timeout disconnect & PowerOff goto_bed')

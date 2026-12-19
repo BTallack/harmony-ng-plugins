@@ -94,7 +94,7 @@ WKAL00001=20
 
 When `probe_port` is non-zero (default `9021`), `PortCheck` tests TCP connect first and replies with an error if the port already accepts connections, stopping the sequence early. Set `probe_port` to `0` to always run the sequence.
 
-`Connect` replies once the Remote Play session is established (or immediately if already connected), and any commands received while the handshake is still running are queued in FIFO order with their inter-command timing preserved.
+`Connect` replies once the Remote Play session is established (or immediately if already connected). The Hub waits up to 2 seconds for that reply: a handshake that fails within that time stops the sequence, while a slower handshake lets the sequence go on. Commands received while the handshake is still running are queued in FIFO order with their inter-command timing preserved, sent once the session is up, and dropped if the handshake fails. A button held during that time is pressed after the queued commands.
 
 > **Upgrading from `<= 1.0.4`:** `liberation_macro` has been removed from plugin config. `PortCheck` is now a default command; add `Liberate` (or `LiberateMedia2`) from **Optional Commands** in the device editor (and `PortCheck` too if updating an existing device), and update any remote button mapped to the old `Liberate` plugin command to use the new sequence command.
 
