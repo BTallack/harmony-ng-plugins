@@ -62,7 +62,6 @@ typedef struct {
     uint64_t deadline_ms;
 } ps5_wake_runner_t;
 
-static volatile sig_atomic_t g_running = 1;
 static ps5_session_t g_sess;
 static ps5_wake_runner_t g_wake;
 static ps5_pending_t g_pend_q[PS5_PEND_MAX];
@@ -82,11 +81,6 @@ static long g_idle_timeout_s = PS5_DEFAULT_IDLE_S;
 static int g_sess_port = PS5_SESSION_PORT;
 static int g_stream_port = PS5_STREAM_PORT;
 static int g_disc_port = PS5_DISCOVERY_PORT;
-
-static void on_sig(int sig) {
-    (void)sig;
-    g_running = 0;
-}
 
 static void clear_pending(void) {
     memset(g_pend_q, 0, sizeof(g_pend_q));
@@ -783,9 +777,8 @@ static int next_loop_timeout_ms(void) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
+    /* plg_open() installs the SIGINT/SIGTERM handlers that clear plg_running */
     signal(SIGPIPE, SIG_IGN);
-    signal(SIGINT, on_sig);
-    signal(SIGTERM, on_sig);
 
     ps5_session_init(&g_sess);
     char sock_path[256];
@@ -794,7 +787,7 @@ int main(int argc, char **argv) {
     if (sock < 0) return 1;
 
     char buf[2048];
-    while (g_running) {
+    while (plg_running) {
         struct pollfd pfds[3];
         int nfds = 0;
         int sock_i = nfds;
@@ -811,7 +804,7 @@ int main(int argc, char **argv) {
         }
 
         if (pr > 0 && (pfds[sock_i].revents & POLLIN)) {
-            for (int iter = 0; iter < 32 && g_running; iter++) {
+            for (int iter = 0; iter < 32 && plg_running; iter++) {
                 ssize_t rn = recv(sock, buf, sizeof(buf) - 1, MSG_DONTWAIT);
                 if (rn < 0) {
                     if (errno == EINTR) continue;

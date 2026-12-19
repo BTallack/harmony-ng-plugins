@@ -920,9 +920,13 @@ def main():
                       st and st.get('ok') and st.get('stage') == 'done' and
                       st.get('config', {}).get('regist_key') == ps5.regist_key)
 
+        print('[*] 8. SIGTERM stops the plugin')
+        fake_ws.check('plugin exits cleanly on SIGTERM', plg.stop() == 0)
+
     finally:
         hub_sock.close()
-        plg.stop()
+        if plg.proc.poll() is None:
+            plg.stop()
         ps5.stop()
 
     if fake_ws.failures:
