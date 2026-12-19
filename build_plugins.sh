@@ -9,11 +9,16 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 #              to build/v4-time64/<plugin>/bin/, the manifest gets "platform": "v4-time64", the
 #              archive is dist/<id>-plugin-v4-time64.tar.gz. Build it before v4: the v4 build
 #              writes repository.json and adds these archives as release blocks.
+#   linux-arm64, linux-armhf, linux-x86_64
+#              harmony-ng on a Linux system with glibc (harmony-ng-linux, e.g. a Raspberry Pi):
+#              built with the host's own gcc, which must be of that architecture; the binaries go
+#              to build/<platform>/<plugin>/bin/ and the archive is dist/<id>-plugin-<platform>.tar.gz
 PLATFORM="${PLATFORM:-v4}"
 case "$PLATFORM" in
     v4) TC_DIRS="mips32--uclibc--stable" ;;   # Bootlin 2017.05 unpacks without its version
     v4-time64) TC_DIRS="mips32--uclibc--stable-2026.08-1*" ;;
-    *) echo "[!] Unknown PLATFORM $PLATFORM (v4 or v4-time64)" >&2; exit 1 ;;
+    linux-arm64|linux-armhf|linux-x86_64) TC_DIRS="" ;;
+    *) echo "[!] Unknown PLATFORM $PLATFORM (v4, v4-time64, linux-arm64, linux-armhf or linux-x86_64)" >&2; exit 1 ;;
 esac
 # Toolchain and BearSSL: TOOLCHAIN_BIN and BEARSSL_DIR when set (CI), else from the
 # harmony-hub-control checkout next to this repo (or HARMONY_REPO_ROOT)
@@ -29,20 +34,37 @@ if [ -n "${TOOLCHAIN_BIN:-}" ] && [ -d "$TOOLCHAIN_BIN" ]; then
     export PATH="$TOOLCHAIN_BIN:$PATH"
 fi
 
-CC="mips-buildroot-linux-uclibc-gcc"
-AR="mips-buildroot-linux-uclibc-ar"
-STRIP="mips-buildroot-linux-uclibc-strip"
+case "$PLATFORM" in
+    linux-*)
+        CC="gcc"; AR="ar"; STRIP="strip"; READELF="readelf" ;;
+    *)
+        CC="mips-buildroot-linux-uclibc-gcc"
+        AR="mips-buildroot-linux-uclibc-ar"
+        STRIP="mips-buildroot-linux-uclibc-strip"
+        READELF="mips-buildroot-linux-uclibc-readelf" ;;
+esac
 # Unused functions and data dropped at link time (BearSSL is large, the plugins use little of it)
 CFLAGS="-Wall -Os -s -ffunction-sections -fdata-sections -Wl,--gc-sections"
 
 PLUGINS_ROOT="$SCRIPT_DIR"
 # The toolchain's C library decides the platform (as harmony-ng build/compile_all.sh reads it): a
-# wrong TOOLCHAIN_BIN must not give plugins that name the other platform
-if printf '#include <features.h>\n' | $CC -dM -E -x c - 2>/dev/null | grep -q '__UCLIBC_USE_TIME64__'; then
-    CC_PLATFORM=v4-time64
-else
-    CC_PLATFORM=v4
-fi
+# wrong TOOLCHAIN_BIN must not give plugins that name the other platform. A Linux platform is the
+# host's own: its gcc's target architecture.
+case "$PLATFORM" in
+    linux-*)
+        case "$($CC -dumpmachine)" in
+            aarch64-*) CC_PLATFORM=linux-arm64 ;;
+            arm*-*gnueabihf) CC_PLATFORM=linux-armhf ;;
+            x86_64-*) CC_PLATFORM=linux-x86_64 ;;
+            *) CC_PLATFORM="linux-$($CC -dumpmachine)" ;;
+        esac ;;
+    *)
+        if printf '#include <features.h>\n' | $CC -dM -E -x c - 2>/dev/null | grep -q '__UCLIBC_USE_TIME64__'; then
+            CC_PLATFORM=v4-time64
+        else
+            CC_PLATFORM=v4
+        fi ;;
+esac
 if [ "$CC_PLATFORM" != "$PLATFORM" ]; then
     echo "[!] $(command -v $CC || echo $CC) builds for $CC_PLATFORM, not PLATFORM=$PLATFORM (set TOOLCHAIN_BIN)" >&2
     exit 1
@@ -60,7 +82,7 @@ if [ ! -d "$BEARSSL_DIR/src" ]; then
     exit 1
 fi
 
-echo "=== Building Harmony-NG Plugins for MIPS32 ($PLATFORM) ==="
+echo "=== Building Harmony-NG Plugins for $PLATFORM ==="
 echo "Toolchain: $(command -v $CC)"
 echo "Plugins directory: $PLUGINS_ROOT"
 
@@ -68,7 +90,7 @@ echo "Plugins directory: $PLUGINS_ROOT"
 BEARSSL_FLAGS="-Os -fPIC -ffunction-sections -fdata-sections"
 BEARSSL_LIB_DIR="$PLUGINS_ROOT/build/$PLATFORM/bearssl"
 if [ ! -f "$BEARSSL_LIB_DIR/libbearssl.a" ] || [ "$(cat "$BEARSSL_LIB_DIR/libbearssl.flags" 2>/dev/null)" != "$BEARSSL_FLAGS" ]; then
-    echo "[*] Compiling BearSSL library for MIPS..."
+    echo "[*] Compiling BearSSL library for $PLATFORM..."
     mkdir -p "$BEARSSL_LIB_DIR"
     (
         cd "$BEARSSL_LIB_DIR"
@@ -154,9 +176,10 @@ for b in openwebif/bin/openwebif roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5
          ps5-ava/bin/ps5_ava android-tv/bin/android_tv apple-tv/bin/apple_tv; do
     # A library other than libc must be in the manifest's requires_libs: the Hub then refuses
     # the install on firmware without it, instead of a plugin that cannot start
-    for lib in $(mips-buildroot-linux-uclibc-readelf -d "$OUT/$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
-        # the C library and its loader (uClibc-ng 1.0.59 names ld-uClibc.so.1, as the Hub's own programs)
-        case "$lib" in libc.so.0|ld-uClibc.so.*) continue ;; esac
+    for lib in $($READELF -d "$OUT/$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
+        # the C library and its loader (uClibc-ng 1.0.59 names ld-uClibc.so.1, as the Hub's own
+        # programs; glibc's libc.so.6, and its loader before glibc 2.40)
+        case "$lib" in libc.so.0|ld-uClibc.so.*|libc.so.6|ld-linux-*.so.*) continue ;; esac
         if ! python3 -c 'import json,sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1], encoding="utf-8-sig")).get("requires_libs", []))' \
             "$PLUGINS_ROOT/${b%%/*}/manifest.json" "$lib"; then
             echo "[!] $b needs $lib, which ${b%%/*}/manifest.json does not list in requires_libs" >&2
