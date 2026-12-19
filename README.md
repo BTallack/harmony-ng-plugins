@@ -67,7 +67,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
 ├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
 ├── wol/                         # Wake-on-LAN plugin
-├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h
+├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
 ├── build_plugins.sh             # Builds every plugin for the Hub and packages dist/*.tar.gz
 ├── scripts/
