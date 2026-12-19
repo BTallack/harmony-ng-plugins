@@ -20,7 +20,11 @@ def serve(port, handler):
             code, body = handler(self.path, self.headers, self.rfile.read(n).decode())
             body = body.encode()
             self.send_response(code)
-            self.send_header('Content-Length', str(len(body)))
+            if port == HUB_PORT and self.request_version == 'HTTP/1.1':  # a Hub that chunks for who can read it
+                self.send_header('Transfer-Encoding', 'chunked')
+                body = b''.join(b'%x\r\n%s\r\n' % (len(body[i:i + 7]), body[i:i + 7]) for i in range(0, len(body), 7)) + b'0\r\n\r\n'
+            else:
+                self.send_header('Content-Length', str(len(body)))
             self.send_header('Connection', 'close')
             self.end_headers()
             try:
@@ -69,13 +73,16 @@ class Speaker:
 A, B = Speaker(), Speaker()
 
 
-def dev(i, port, source='plugin', plugin='sonos-upnp', **cfg):
+def dev(i, port, source='plugin', plugin='sonos-upnp', first=False, **cfg):
     d = {'id': i, 'name': 'Sonos {[ "x" \\', 'plugin': plugin,
          'powerOnSequence': [{'command': 'x', 'config': {'host': 'wrong'}}],
          'config': dict({'host': '127.0.0.1', 'port': port}, **cfg),
          'commands': [{'name': 'C%d' % n, 'keyCode': 'PLUGIN:sonos-upnp:}]"' + 'x' * 300} for n in range(300)]}
     if source:
         d['stateSource'] = source
+    if first:  # its config before its own fields, with keys of the same names
+        c = dict({'id': 'wrong', 'plugin': 'wrong', 'stateSource': 'wrong'}, **d.pop('config'))
+        d = dict({'config': c}, **d)
     return d
 
 
@@ -149,7 +156,7 @@ try:
     p.send('VolumeUp', config=cfg_a)
     check('a key changes the state -> reported', becomes('7', volume=0.07))
 
-    devices.append(dev('9', B.port, group_volume=True))
+    devices.append(dev('9', B.port, first=True, group_volume=True))
     check('a device added on the Hub -> reported, group volume and mute', becomes('9', volume=0.55, muted=True))
     check('both devices in one report', bool(state('7')))
 
