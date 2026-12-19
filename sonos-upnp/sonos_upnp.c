@@ -21,6 +21,7 @@
 #include <ctype.h>
 #include <stdarg.h>
 #include "plugin.h"
+#include "hub_devices.h"
 
 #define ID "sonos-upnp"
 #ifndef SONOS_TIMEOUT_MS
@@ -40,12 +41,6 @@
 #endif
 #ifndef STATE_HEARTBEAT_MS
 #define STATE_HEARTBEAT_MS 25000 /* a report at least this often: the Hub wants one every 30 s */
-#endif
-#ifndef INVENTORY_MS
-#define INVENTORY_MS 60000 /* the Hub's device list is read again this often */
-#endif
-#ifndef HUB_API_PORT
-#define HUB_API_PORT 8089
 #endif
 #define STATE_AFTER_KEY_MS 700 /* read again this long after a command */
 #define STATE_COALESCE_MS 2000 /* at most one report in this time */
@@ -330,174 +325,55 @@ static void state_done(void) {
     d->due = now + STATE_POLL_MS;
 }
 
-/* Every known device in one report: the Hub takes one left out as unknown */
 static void state_report(int fd) {
-    static uint64_t session, seq;
-    static char states[3900];
-    if (!session) {
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        session = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
-    }
-    size_t len = 1;
-    states[0] = '[';
     for (int i = 0; i < s_nst; i++) {
         const state_t *d = &s_st[i];
-        char id[140], one[420], vol[16] = "null", playing[16] = "null", app[40] = "null";
-        if (!d->known) continue;
-        plg_json_escape(d->id, id, sizeof(id));
-        if (d->available) {
-            if (d->volume >= 0) snprintf(vol, sizeof(vol), "%d.%02d", d->volume / 100, d->volume % 100);
-            if (d->playing) snprintf(playing, sizeof(playing), "\"%s\"", d->playing);
-            if (d->app) snprintf(app, sizeof(app), "\"%s\"", d->app);
-        }
         /* a Sonos has no off: on while it answers */
-        int n = snprintf(one, sizeof(one), "%s{\"device\":\"%s\",\"available\":%s,\"power\":\"%s\",\"input\":null,"
-                         "\"volume\":%s,\"muted\":%s,\"playing\":%s,\"app\":%s}", len > 1 ? "," : "", id,
-                         d->available ? "true" : "false", d->available ? "on" : "unknown", vol,
-                         !d->available || d->muted < 0 ? "null" : d->muted ? "true" : "false", playing, app);
-        if (n < 0 || (size_t)n >= sizeof(one) || len + (size_t)n + 2 > sizeof(states)) break;
-        memcpy(states + len, one, (size_t)n);
-        len += (size_t)n;
+        if (d->known) hub_state_add(&(hub_state_t){d->id, d->available, "on", d->volume, d->muted, d->playing, d->app});
     }
-    memcpy(states + len, "]", 2);
     s_reported = plg_mono_ms(); /* also when it failed: tried again at the next heartbeat */
     s_dirty = 0;
-    plg_state_send(fd, ID, session, ++seq, states);
+    hub_state_send(fd, ID);
 }
 
 /* ---- The Hub's device list: which devices to report ---- */
 
-/* GET /api/inventory from the Hub itself (no token needed on loopback), read as it comes: it can
- * be far larger than any buffer here. Of each device only its own fields and its config are
- * kept, not its commands.
- * shortcut: read every minute, so a new State source setting takes up to that long; the Hub's
- * config_changed event needs a WebSocket client */
-static struct {
-    int fd, sent, depth, skip, in_str, esc, ok, n;
-    size_t hdr, len;
-    uint64_t deadline, next;
-    size_t clen;
-    char head[13], dev[3072], cfg[3072]; /* the device's own fields, and its config */
-    state_t found[MAX_STATES];
-} s_inv = {.fd = -1};
+static inv_t s_inv = {.fd = -1};
+static state_t s_found_st[MAX_STATES]; /* the devices of the list being read */
+static int s_nfound_st;
 
-static int json_true(const char *buf, const char *key) {
-    char v[8];
-    plg_json_str(buf, key, v, sizeof(v));
-    return strcmp(v, "true") == 0 || strcmp(v, "1") == 0;
-}
-
-static void inv_device(void) {
+static void inv_device(const char *dev, const char *cfg) {
     char v[64];
-    if (s_inv.len >= sizeof(s_inv.dev) - 1 || s_inv.clen >= sizeof(s_inv.cfg) - 1 || s_inv.n == MAX_STATES) return;
-    s_inv.dev[s_inv.len] = s_inv.cfg[s_inv.clen] = '\0';
-    plg_json_str(s_inv.dev, "stateSource", v, sizeof(v));
+    if (s_nfound_st == MAX_STATES) return;
+    plg_json_str(dev, "stateSource", v, sizeof(v));
     if (strcmp(v, "plugin") != 0) return;
-    plg_json_str(s_inv.dev, "plugin", v, sizeof(v));
+    plg_json_str(dev, "plugin", v, sizeof(v));
     if (strcmp(v, ID) != 0) return;
-    state_t *d = &s_inv.found[s_inv.n];
+    state_t *d = &s_found_st[s_nfound_st];
     memset(d, 0, sizeof(*d));
-    plg_json_str(s_inv.dev, "id", d->id, sizeof(d->id));
-    plg_json_str(s_inv.cfg, "host", d->job.host, sizeof(d->job.host));
+    plg_json_str(dev, "id", d->id, sizeof(d->id));
+    plg_json_str(cfg, "host", d->job.host, sizeof(d->job.host));
     if (!d->id[0] || !d->job.host[0]) return;
-    long port = plg_json_int(s_inv.cfg, "port", 1400);
-    d->job.port = port > 0 && port < 65536 ? (int)port : 1400;
-    d->job.group = json_true(s_inv.cfg, "group_volume");
+    d->job.port = (int)plg_json_num(cfg, "port", 1400, 1, 65535);
+    d->job.group = plg_json_true(cfg, "group_volume");
     d->job.cmd = C_STATE;
-    s_inv.n++;
-}
-
-/* {"devices": [{device}, ...]}: a device is an object at depth 3 */
-static void inv_char(char c) {
-    if (s_inv.hdr < sizeof(s_inv.head) - 1) s_inv.head[s_inv.hdr++] = c;
-    int cfg = s_inv.depth >= 4 && !s_inv.skip, keep = s_inv.depth == 3;
-    if (s_inv.in_str) {
-        if (s_inv.esc) s_inv.esc = 0;
-        else if (c == '\\') s_inv.esc = 1;
-        else if (c == '"') s_inv.in_str = 0;
-    } else if (c == '"') {
-        s_inv.in_str = s_inv.depth > 0; /* not in the HTTP headers */
-    } else if (c == '{' || c == '[') {
-        s_inv.depth++;
-        if (s_inv.depth == 3) s_inv.len = s_inv.clen = 0;
-        if (s_inv.depth == 4) {
-            size_t n = s_inv.len;
-            while (n && s_inv.len < sizeof(s_inv.dev) && s_inv.dev[n - 1] == ' ') n--;
-            s_inv.skip = !(c == '{' && n >= 9 && memcmp(s_inv.dev + n - 9, "\"config\":", 9) == 0);
-            keep = 1; /* the bracket itself, so that the next key follows a closed value */
-        }
-    } else if ((c == '}' || c == ']') && s_inv.depth > 0) {
-        s_inv.depth--;
-        if (s_inv.depth == 3) s_inv.skip = cfg = 0, keep = 1;
-        if (s_inv.depth == 2) inv_device();
-        if (s_inv.depth == 0) s_inv.ok = 1;
-    }
-    if (keep && s_inv.len < sizeof(s_inv.dev) - 1) s_inv.dev[s_inv.len++] = c;
-    if (cfg && s_inv.clen < sizeof(s_inv.cfg) - 1) s_inv.cfg[s_inv.clen++] = c;
-}
-
-static void inv_start(void) {
-    struct sockaddr_in sin;
-    s_inv.next = plg_mono_ms() + INVENTORY_MS;
-    s_inv.deadline = plg_mono_ms() + 5000;
-    s_inv.sent = s_inv.depth = s_inv.skip = s_inv.in_str = s_inv.esc = s_inv.ok = s_inv.n = 0;
-    s_inv.hdr = s_inv.len = s_inv.clen = 0;
-    memset(s_inv.head, 0, sizeof(s_inv.head));
-    memset(&sin, 0, sizeof(sin));
-    sin.sin_family = AF_INET;
-    sin.sin_port = htons(HUB_API_PORT);
-    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    s_inv.fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (s_inv.fd < 0) return;
-    fcntl(s_inv.fd, F_SETFL, fcntl(s_inv.fd, F_GETFL, 0) | O_NONBLOCK);
-    if (connect(s_inv.fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
-        close(s_inv.fd);
-        s_inv.fd = -1;
-        s_inv.next = plg_mono_ms() + 5000;
-    }
+    s_nfound_st++;
 }
 
 /* The list was read: what is known of a device whose settings did not change is kept */
 static void inv_done(void) {
-    close(s_inv.fd);
-    s_inv.fd = -1;
-    if (!s_inv.ok || strncmp(s_inv.head + 8, " 200", 4) != 0) { /* the Hub is starting or busy: soon again */
-        s_inv.next = plg_mono_ms() + 5000;
-        return;
-    }
-    int changed = s_inv.n != s_nst;
-    for (int i = 0; i < s_inv.n; i++) {
-        state_t *f = &s_inv.found[i], *old = state_find(f->id);
+    int changed = s_nfound_st != s_nst;
+    for (int i = 0; i < s_nfound_st; i++) {
+        state_t *f = &s_found_st[i], *old = state_find(f->id);
         if (old && strcmp(old->job.host, f->job.host) == 0 && old->job.port == f->job.port &&
             old->job.group == f->job.group) *f = *old;
         else changed = 1;
     }
     if (!changed) return;
-    memcpy(s_st, s_inv.found, sizeof(s_st));
-    s_nst = s_inv.n;
+    memcpy(s_st, s_found_st, sizeof(s_st));
+    s_nst = s_nfound_st;
     s_dirty = 1;
     printf("[*] " ID ": reporting the state of %d device(s)\n", s_nst);
-}
-
-static void inv_step(short revents) {
-    /* HTTP/1.0: the answer is then never chunked */
-    static const char get[] = "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-    if (plg_mono_ms() >= s_inv.deadline) {
-        inv_done();
-        return;
-    }
-    if (!revents) return;
-    if (!s_inv.sent) { /* the request fits the empty send buffer */
-        if (send(s_inv.fd, get, sizeof(get) - 1, MSG_NOSIGNAL) != (ssize_t)sizeof(get) - 1) inv_done();
-        else s_inv.sent = 1;
-        return;
-    }
-    char buf[4096];
-    ssize_t n = recv(s_inv.fd, buf, sizeof(buf), 0);
-    if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
-    for (ssize_t i = 0; i < n && !s_inv.ok; i++) inv_char(buf[i]);
-    if (n <= 0 || s_inv.ok) inv_done();
 }
 
 /* ---- Queue ---- */
@@ -1598,11 +1474,6 @@ static void scan_end(void) {
     s_scan.active = 0;
 }
 
-static long cfg_num(const char *buf, const char *key, long dflt, long lo, long hi) {
-    long v = plg_json_int(buf, key, dflt);
-    return v < lo || v > hi ? dflt : v;
-}
-
 static void handle(const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
@@ -1618,15 +1489,15 @@ static void handle(const char *buf) {
     job_t j;
     memset(&j, 0, sizeof(j));
     snprintf(j.host, sizeof(j.host), "%s", m.host);
-    j.port = (int)cfg_num(buf, "port", 1400, 1, 65535);
-    j.group = json_true(buf, "group_volume");
-    j.maxvol = (int)cfg_num(buf, "max_volume", 100, 1, 100);
-    long seek = cfg_num(buf, "seek_step", 10, 1, 3600);
+    j.port = (int)plg_json_num(buf, "port", 1400, 1, 65535);
+    j.group = plg_json_true(buf, "group_volume");
+    j.maxvol = (int)plg_json_num(buf, "max_volume", 100, 1, 100);
+    long seek = plg_json_num(buf, "seek_step", 10, 1, 3600);
 
     int up = plg_streq(m.command, "VolumeUp");
     if (up || plg_streq(m.command, "VolumeDown")) {
         if (m.is_release) return;
-        long st = cfg_num(buf, m.is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
+        long st = plg_json_num(buf, m.is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
         add(&s_vol, &j, C_VOLREL, up ? st : -st);
         return;
     }
@@ -1692,7 +1563,10 @@ static state_t *state_due(void) {
 static int state_work(int fd) {
     if (!s_state_on) return -1;
     uint64_t now = plg_mono_ms(), at;
-    if (s_inv.fd < 0 && now >= s_inv.next) inv_start();
+    if (s_inv.fd < 0 && now >= s_inv.next) {
+        s_nfound_st = 0;
+        inv_start(&s_inv);
+    }
     at = s_inv.fd >= 0 ? s_inv.deadline : s_inv.next;
     if (s_nst || s_dirty) {
         uint64_t r = s_reported + (s_dirty ? STATE_COALESCE_MS : STATE_HEARTBEAT_MS);
@@ -1780,7 +1654,7 @@ int main(int argc, char **argv) {
                 handle(buf);
             }
         }
-        if (p[3].fd >= 0) inv_step(p[3].revents);
+        if (p[3].fd >= 0 && inv_step(&s_inv, p[3].revents, inv_device)) inv_done();
         if (s_phase == PH_SSDP) {
             if (p[2].revents & POLLIN) ssdp_read();
             /* a command needs one speaker; the pairing button lists every one, so it listens on */
