@@ -684,19 +684,59 @@ PLG_FN onkyo_dev_t *dev_add(void) {
     return d;
 }
 
+/* devices.json holds every Hub device, learned IR codes included: no small cap */
+#define DEVICES_FILE_MAX (16L * 1024 * 1024)
+static char s_file_problem[192];   /* the last problem logged, "" after a good read */
+static int s_file_read;            /* the identity below is of a file read and parsed */
+static struct stat s_file_st;
+
+/* Logged once until it changes or the file is read: the reload runs every minute */
+PLG_FN void devices_file_problem(const char *path, const char *what) {
+    char line[192];
+    snprintf(line, sizeof(line), "%s: %s", path, what);
+    if (strcmp(line, s_file_problem) == 0) return;
+    snprintf(s_file_problem, sizeof(s_file_problem), "%s", line);
+    printf("[-] " ID ": %s, receivers not read\n", line);
+}
+
 /* Read devices.json (HARMONY_DEVICES_FILE in tests, /data/harmony/config/devices.json on
- * the Hub): every device of this plugin with its address and configured input names. */
+ * the Hub): every device of this plugin with its address and configured input names.
+ * Not parsed again while the file is unchanged. */
 PLG_FN void load_devices_file(void) {
     const char *env = getenv("HARMONY_DEVICES_FILE");
     const char *path = env && env[0] ? env : "/data/harmony/config/devices.json";
     FILE *fp = fopen(path, "rb");
-    if (!fp) return;
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return; }
-    long sz = ftell(fp);
-    if (sz <= 0 || sz > 1024 * 1024 || fseek(fp, 0, SEEK_SET) != 0) { fclose(fp); return; }
-    char *buf = (char *)malloc((size_t)sz + 1);
-    if (!buf) { fclose(fp); return; }
-    size_t got = fread(buf, 1, (size_t)sz, fp);
+    if (!fp) {
+        devices_file_problem(path, strerror(errno));
+        return;
+    }
+    struct stat st;
+    if (fstat(fileno(fp), &st) != 0) {
+        devices_file_problem(path, strerror(errno));
+        fclose(fp);
+        return;
+    }
+    if (s_file_read && st.st_ino == s_file_st.st_ino && st.st_size == s_file_st.st_size &&
+        st.st_mtim.tv_sec == s_file_st.st_mtim.tv_sec && st.st_mtim.tv_nsec == s_file_st.st_mtim.tv_nsec) {
+        fclose(fp);
+        return;
+    }
+    if (st.st_size <= 0 || st.st_size > DEVICES_FILE_MAX) {
+        char what[64];
+        snprintf(what, sizeof(what), st.st_size <= 0 ? "empty" : "larger than %ld MiB",
+                 DEVICES_FILE_MAX / (1024 * 1024));
+        devices_file_problem(path, what);
+        fclose(fp);
+        return;
+    }
+    size_t sz = (size_t)st.st_size;
+    char *buf = (char *)malloc(sz + 1);
+    if (!buf) {
+        devices_file_problem(path, "out of memory");
+        fclose(fp);
+        return;
+    }
+    size_t got = fread(buf, 1, sz, fp);
     fclose(fp);
     buf[got] = '\0';
     onkyo_dev_t tmp[MAX_DEVS];
@@ -704,9 +744,12 @@ PLG_FN void load_devices_file(void) {
     int ok = parse_devices_json(buf, tmp, MAX_DEVS, &nt) == 0;
     free(buf);
     if (!ok) {
-        printf("[-] " ID ": %s is not a valid devices file\n", path);
+        devices_file_problem(path, "not a valid devices file");
         return;
     }
+    s_file_problem[0] = '\0';
+    s_file_read = 1;
+    s_file_st = st;
     for (int i = 0; i < s_ndevs; i++) s_devs[i].seen_in_file = 0;
     for (int i = 0; i < nt; i++) {
         onkyo_dev_t *t = &tmp[i];

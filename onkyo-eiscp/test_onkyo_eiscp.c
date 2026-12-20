@@ -273,6 +273,7 @@ static void test_file_host_wins(void) {
     onkyo_dev_t *d = dev_upsert("5", "receiver.lan", 0);
     assert(d == &s_devs[0] && d->from_file && strcmp(d->host, "192.0.2.10") == 0 && d->sock == sv[0]);
     /* so the next reload sees no change and does not reconnect */
+    s_file_read = 0; /* parse it again, as after a change elsewhere in the file */
     load_devices_file();
     assert(s_ndevs == 1 && s_devs[0].sock == sv[0] && strcmp(s_devs[0].host, "192.0.2.10") == 0);
     dev_close(&s_devs[0], 0);
@@ -283,10 +284,46 @@ static void test_file_host_wins(void) {
     printf("  PASS devices.json address wins over a command's spelling\n");
 }
 
+/* learned IR codes make devices.json large: a 3 MiB file still gives its receivers */
+static void test_large_devices_file(void) {
+    char path[] = "/tmp/onkyo_test_devices_XXXXXX";
+    int tfd = mkstemp(path);
+    assert(tfd >= 0);
+    close(tfd);
+    size_t pad = 3 * 1024 * 1024;
+    char *json = malloc(pad + 512);
+    assert(json);
+    int n = snprintf(json, 512, "{\"devices\": [{\"id\": \"1\", \"plugin\": \"ir\", \"pronto\": \"");
+    memset(json + n, 'A', pad);
+    snprintf(json + n + pad, 512, "\"}, {\"id\": \"5\", \"plugin\": \"onkyo-eiscp\","
+             " \"config\": {\"host\": \"192.0.2.10\"}}]}");
+    s_ndevs = 0;
+    s_file_read = 0;
+    load_json_file(path, json);
+    free(json);
+    assert(s_ndevs == 1 && strcmp(s_devs[0].device_id, "5") == 0 && strcmp(s_devs[0].host, "192.0.2.10") == 0);
+    assert(s_file_read && !s_file_problem[0]);
+    /* unchanged: not parsed again (a device added since stays) */
+    onkyo_dev_t *extra = dev_upsert("9", "192.0.2.11", 0);
+    assert(extra && s_ndevs == 2);
+    load_devices_file();
+    assert(s_ndevs == 2);
+    /* a file that cannot be read is logged once and keeps the devices */
+    setenv("HARMONY_DEVICES_FILE", "/nonexistent/devices.json", 1);
+    load_devices_file();
+    assert(s_ndevs == 2 && strstr(s_file_problem, "/nonexistent/devices.json"));
+    s_ndevs = 0;
+    s_file_read = 0;
+    unsetenv("HARMONY_DEVICES_FILE");
+    unlink(path);
+    printf("  PASS large devices.json, unchanged file, unreadable file\n");
+}
+
 int main(void) {
     printf("[*] onkyo_eiscp unit tests\n");
     test_upsert();
     test_file_host_wins();
+    test_large_devices_file();
     test_packets();
     test_parser_and_state();
     test_power_toggle();
