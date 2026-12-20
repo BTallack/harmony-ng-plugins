@@ -10,14 +10,18 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 #              archive is dist/<id>-plugin-v4-time64.tar.gz. Build it before v4: the v4 build
 #              writes repository.json and adds these archives as release blocks.
 #   linux-arm64, linux-armhf, linux-x86_64
-#              harmony-ng on a Linux system with glibc (harmony-ng-linux, e.g. a Raspberry Pi):
-#              built with the host's own gcc, which must be of that architecture; the binaries go
-#              to build/<platform>/<plugin>/bin/ and the archive is dist/<id>-plugin-<platform>.tar.gz
+#              harmony-ng on generic Linux (harmony-ng-linux, e.g. Raspberry Pi, Debian, Alpine,
+#              generic x86_64): BearSSL is linked statically, binaries go to build/<platform>/<plugin>/bin/,
+#              manifest gets "platform": "<platform>" without requires_libs, and the archive is
+#              dist/<id>-plugin-<platform>.tar.gz. With a musl toolchain (recommended for distro-
+#              independent binaries), -static is enabled automatically. Override with TOOLCHAIN_BIN,
+#              CROSS_PREFIX, or CC/AR/STRIP/READELF.
 PLATFORM="${PLATFORM:-v4}"
+IS_LINUX=0
 case "$PLATFORM" in
     v4) TC_DIRS="mips32--uclibc--stable" ;;   # Bootlin 2017.05 unpacks without its version
     v4-time64) TC_DIRS="mips32--uclibc--stable-2026.08-1*" ;;
-    linux-arm64|linux-armhf|linux-x86_64) TC_DIRS="" ;;
+    linux-arm64|linux-armhf|linux-x86_64) TC_DIRS=""; IS_LINUX=1 ;;
     *) echo "[!] Unknown PLATFORM $PLATFORM (v4, v4-time64, linux-arm64, linux-armhf or linux-x86_64)" >&2; exit 1 ;;
 esac
 # Toolchain and BearSSL: TOOLCHAIN_BIN and BEARSSL_DIR when set (CI), else from the
@@ -34,40 +38,83 @@ if [ -n "${TOOLCHAIN_BIN:-}" ] && [ -d "$TOOLCHAIN_BIN" ]; then
     export PATH="$TOOLCHAIN_BIN:$PATH"
 fi
 
-case "$PLATFORM" in
-    linux-*)
-        CC="gcc"; AR="ar"; STRIP="strip"; READELF="readelf" ;;
-    *)
-        CC="mips-buildroot-linux-uclibc-gcc"
-        AR="mips-buildroot-linux-uclibc-ar"
-        STRIP="mips-buildroot-linux-uclibc-strip"
-        READELF="mips-buildroot-linux-uclibc-readelf" ;;
-esac
+pick_linux_tool() {
+    local tool="$1"; shift
+    for prefix in "$@"; do
+        if command -v "${prefix}${tool}" >/dev/null 2>&1; then
+            echo "${prefix}${tool}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [ "$IS_LINUX" = 1 ]; then
+    case "$PLATFORM" in
+        linux-arm64)  LINUX_PREFIXES="aarch64-linux-musl- aarch64-buildroot-linux-musl- aarch64-linux-gnu-"; EXPECT_MACRO="__aarch64__" ;;
+        linux-armhf)  LINUX_PREFIXES="arm-linux-musleabihf- arm-buildroot-linux-musleabihf- arm-linux-gnueabihf-"; EXPECT_MACRO="__arm__" ;;
+        linux-x86_64) LINUX_PREFIXES="x86_64-linux-musl- x86_64-buildroot-linux-musl- x86_64-linux-gnu-"; EXPECT_MACRO="__x86_64__" ;;
+    esac
+    if [ -n "${CROSS_PREFIX:-}" ]; then
+        LINUX_PREFIXES="$CROSS_PREFIX"
+    fi
+    CC="${CC:-$(pick_linux_tool gcc $LINUX_PREFIXES || true)}"
+    if [ -z "$CC" ]; then
+        if command -v gcc >/dev/null 2>&1 && printf '\n' | gcc -dM -E -x c - 2>/dev/null | grep -q "define $EXPECT_MACRO "; then
+            CC="gcc"
+        else
+            echo "[!] No compiler found for $PLATFORM (tried prefixes: $LINUX_PREFIXES; set TOOLCHAIN_BIN or CC)" >&2
+            exit 1
+        fi
+    fi
+    CC_PREFIX="${CC%gcc}"
+    AR="${AR:-${CC_PREFIX}ar}"
+    STRIP="${STRIP:-${CC_PREFIX}strip}"
+    READELF="${READELF:-${CC_PREFIX}readelf}"
+else
+    CC="mips-buildroot-linux-uclibc-gcc"
+    AR="mips-buildroot-linux-uclibc-ar"
+    STRIP="mips-buildroot-linux-uclibc-strip"
+    READELF="mips-buildroot-linux-uclibc-readelf"
+fi
 # Unused functions and data dropped at link time (BearSSL is large, the plugins use little of it)
 CFLAGS="-Wall -Os -s -ffunction-sections -fdata-sections -Wl,--gc-sections"
 
 PLUGINS_ROOT="$SCRIPT_DIR"
-# The toolchain's C library decides the platform (as harmony-ng build/compile_all.sh reads it): a
-# wrong TOOLCHAIN_BIN must not give plugins that name the other platform. A Linux platform is the
-# host's own: its gcc's target architecture.
-case "$PLATFORM" in
-    linux-*)
-        case "$($CC -dumpmachine)" in
-            aarch64-*) CC_PLATFORM=linux-arm64 ;;
-            arm*-*gnueabihf) CC_PLATFORM=linux-armhf ;;
-            x86_64-*) CC_PLATFORM=linux-x86_64 ;;
-            *) CC_PLATFORM="linux-$($CC -dumpmachine)" ;;
-        esac ;;
-    *)
-        if printf '#include <features.h>\n' | $CC -dM -E -x c - 2>/dev/null | grep -q '__UCLIBC_USE_TIME64__'; then
-            CC_PLATFORM=v4-time64
+# The toolchain's C library / target decides the platform (as harmony-ng build/compile_all.sh reads
+# it): a wrong TOOLCHAIN_BIN must not give plugins that name the other platform.
+if [ "$IS_LINUX" = 1 ]; then
+    CC_DEFS=$(printf '#include <features.h>\n' | $CC -dM -E -x c - 2>/dev/null || true)
+    if ! printf '%s\n' "$CC_DEFS" | grep -q "define $EXPECT_MACRO "; then
+        echo "[!] $(command -v $CC || echo $CC) does not define $EXPECT_MACRO for PLATFORM=$PLATFORM (set TOOLCHAIN_BIN or CC)" >&2
+        exit 1
+    fi
+    if [ "$PLATFORM" = linux-armhf ] && ! printf '%s\n' "$CC_DEFS" | grep -q "define __ARM_PCS_VFP"; then
+        echo "[!] $(command -v $CC || echo $CC) is not hard-float (missing __ARM_PCS_VFP) for PLATFORM=linux-armhf" >&2
+        exit 1
+    fi
+    # Static link by default on musl (zero runtime library deps across all distros).
+    # Override explicitly with STATIC=1 or STATIC=0.
+    if [ -z "${STATIC:-}" ]; then
+        if ! printf '%s\n' "$CC_DEFS" | grep -q 'define __GLIBC__' && ! printf '%s\n' "$CC_DEFS" | grep -q 'define __UCLIBC__'; then
+            STATIC=1
         else
-            CC_PLATFORM=v4
-        fi ;;
-esac
-if [ "$CC_PLATFORM" != "$PLATFORM" ]; then
-    echo "[!] $(command -v $CC || echo $CC) builds for $CC_PLATFORM, not PLATFORM=$PLATFORM (set TOOLCHAIN_BIN)" >&2
-    exit 1
+            STATIC=0
+        fi
+    fi
+    if [ "$STATIC" = 1 ]; then
+        CFLAGS="$CFLAGS -static"
+    fi
+else
+    if printf '#include <features.h>\n' | $CC -dM -E -x c - 2>/dev/null | grep -q '__UCLIBC_USE_TIME64__'; then
+        CC_PLATFORM=v4-time64
+    else
+        CC_PLATFORM=v4
+    fi
+    if [ "$CC_PLATFORM" != "$PLATFORM" ]; then
+        echo "[!] $(command -v $CC || echo $CC) builds for $CC_PLATFORM, not PLATFORM=$PLATFORM (set TOOLCHAIN_BIN)" >&2
+        exit 1
+    fi
 fi
 if [ "$PLATFORM" = v4 ]; then
     OUT="$PLUGINS_ROOT"
@@ -104,16 +151,22 @@ if [ ! -f "$BEARSSL_LIB_DIR/libbearssl.a" ] || [ "$(cat "$BEARSSL_LIB_DIR/libbea
     )
 fi
 
-# The Hub's /data/harmony/lib/libbearssl.so.0 (firmware with shared BearSSL): same commit, same
-# exported names. The plugins link it instead of a static copy (android-tv: 36 KB, not 100 KB),
-# and list it in "requires_libs". Only for linking: the archive ships no library.
-BEARSSL_SO_DIR="$PLUGINS_ROOT/build/$PLATFORM/bearssl_so"
-mkdir -p "$BEARSSL_SO_DIR"
-{ echo "{ global:"; grep -v '^#' "$PLUGINS_ROOT/scripts/bearssl_exports.txt" | sed '/^$/d; s/$/;/'; echo "local: *; };"; } > "$BEARSSL_SO_DIR/exports.map"
-$CC -shared -s -Wl,--gc-sections -Wl,--version-script="$BEARSSL_SO_DIR/exports.map" \
-    -Wl,-soname,libbearssl.so.0 -o "$BEARSSL_SO_DIR/libbearssl.so.0" \
-    -Wl,--whole-archive "$BEARSSL_LIB_DIR/libbearssl.a" -Wl,--no-whole-archive
-BEARSSL_LINK="-I$BEARSSL_DIR/inc -L$BEARSSL_SO_DIR -l:libbearssl.so.0"
+if [ "$IS_LINUX" = 1 ]; then
+    # Generic Linux devices have plenty of storage: link BearSSL statically so plugins
+    # do not depend on a matching libbearssl.so.0 on the host.
+    BEARSSL_LINK="-I$BEARSSL_DIR/inc $BEARSSL_LIB_DIR/libbearssl.a"
+else
+    # The Hub's /data/harmony/lib/libbearssl.so.0 (firmware with shared BearSSL): same commit, same
+    # exported names. The plugins link it instead of a static copy (android-tv: 36 KB, not 100 KB),
+    # and list it in "requires_libs". Only for linking: the archive ships no library.
+    BEARSSL_SO_DIR="$PLUGINS_ROOT/build/$PLATFORM/bearssl_so"
+    mkdir -p "$BEARSSL_SO_DIR"
+    { echo "{ global:"; grep -v '^#' "$PLUGINS_ROOT/scripts/bearssl_exports.txt" | sed '/^$/d; s/$/;/'; echo "local: *; };"; } > "$BEARSSL_SO_DIR/exports.map"
+    $CC -shared -s -Wl,--gc-sections -Wl,--version-script="$BEARSSL_SO_DIR/exports.map" \
+        -Wl,-soname,libbearssl.so.0 -o "$BEARSSL_SO_DIR/libbearssl.so.0" \
+        -Wl,--whole-archive "$BEARSSL_LIB_DIR/libbearssl.a" -Wl,--no-whole-archive
+    BEARSSL_LINK="-I$BEARSSL_DIR/inc -L$BEARSSL_SO_DIR -l:libbearssl.so.0"
+fi
 
 mkdir -p "$OUT/openwebif/bin"
 $CC $CFLAGS -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/openwebif/openwebif.c" -o "$OUT/openwebif/bin/openwebif"
@@ -177,9 +230,12 @@ for b in openwebif/bin/openwebif roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5
     # A library other than libc must be in the manifest's requires_libs: the Hub then refuses
     # the install on firmware without it, instead of a plugin that cannot start
     for lib in $($READELF -d "$OUT/$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
-        # the C library and its loader (uClibc-ng 1.0.59 names ld-uClibc.so.1, as the Hub's own
-        # programs; glibc's libc.so.6, and its loader before glibc 2.40)
-        case "$lib" in libc.so.0|ld-uClibc.so.*|libc.so.6|ld-linux-*.so.*) continue ;; esac
+        # the C library and its loader
+        case "$lib" in libc.so.*|ld-uClibc.so.*|ld-linux*.so.*|ld-musl-*.so.*) continue ;; esac
+        if [ "$IS_LINUX" = 1 ]; then
+            echo "[!] $b unexpectedly needs shared library $lib on $PLATFORM" >&2
+            exit 1
+        fi
         if ! python3 -c 'import json,sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1], encoding="utf-8-sig")).get("requires_libs", []))' \
             "$PLUGINS_ROOT/${b%%/*}/manifest.json" "$lib"; then
             echo "[!] $b needs $lib, which ${b%%/*}/manifest.json does not list in requires_libs" >&2
@@ -194,9 +250,16 @@ mkdir -p "$PLUGINS_ROOT/dist"
 for p in openwebif roku-ecp ps5-wake switch2-wake wol sony-bravia fire-tv android-adb samsung-tv lg-webos ps5-remote ps5-ava android-tv apple-tv; do
     echo "[*] Packaging $p..."
     if [ "$PLATFORM" != v4 ]; then
-        # the manifest names the platform: the Hub refuses a plugin of another platform
-        python3 -c 'import json,sys; m=json.load(open(sys.argv[1], encoding="utf-8-sig")); m["platform"]=sys.argv[3]; open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(json.dumps(m, indent=2, ensure_ascii=False) + "\n")' \
-            "$PLUGINS_ROOT/$p/manifest.json" "$OUT/$p/manifest.json" "$PLATFORM"
+        # the manifest names the platform: the Hub refuses a plugin of another platform.
+        # On linux-* BearSSL is statically linked, so drop requires_libs.
+        python3 -c '
+import json, sys
+m = json.load(open(sys.argv[1], encoding="utf-8-sig"))
+m["platform"] = sys.argv[3]
+if sys.argv[4] == "1":
+    m.pop("requires_libs", None)
+open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(json.dumps(m, indent=2, ensure_ascii=False) + "\n")
+' "$PLUGINS_ROOT/$p/manifest.json" "$OUT/$p/manifest.json" "$PLATFORM" "$IS_LINUX"
     fi
     tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
         -cf - -C "$OUT/${p}" manifest.json bin/ | gzip -n -9 > "$PLUGINS_ROOT/dist/${p}-plugin${SUFFIX}.tar.gz"
