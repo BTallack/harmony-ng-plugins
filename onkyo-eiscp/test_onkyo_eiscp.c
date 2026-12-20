@@ -148,17 +148,18 @@ static void test_volume_scale(void) {
     printf("  PASS volume scale 0-100 and 0-200 (0.5 dB steps)\n");
 }
 
-/* the eISCP message the plugin sent on sv, "" if none */
+/* the next eISCP message the plugin sent on sv (one packet), "" if none */
 static void sent_msg(int fd, char *out, size_t out_sz) {
-    char pkt[128];
-    ssize_t n = recv(fd, pkt, sizeof(pkt), MSG_DONTWAIT);
+    unsigned char h[16];
+    char data[128];
     out[0] = '\0';
-    if (n > 18) {
-        size_t len = (size_t)n - 19; /* header, "!1" and "\r" */
-        if (len >= out_sz) len = out_sz - 1;
-        memcpy(out, pkt + 18, len);
-        out[len] = '\0';
-    }
+    if (recv(fd, h, sizeof(h), MSG_DONTWAIT) != (ssize_t)sizeof(h)) return;
+    size_t dn = ((size_t)h[8] << 24) | ((size_t)h[9] << 16) | ((size_t)h[10] << 8) | h[11];
+    assert(dn >= 3 && dn <= sizeof(data) && recv(fd, data, dn, MSG_DONTWAIT) == (ssize_t)dn);
+    size_t len = dn - 3; /* "!1" and "\r" */
+    if (len >= out_sz) len = out_sz - 1;
+    memcpy(out, data + 2, len);
+    out[len] = '\0';
 }
 
 static void test_power_toggle(void) {
@@ -193,9 +194,82 @@ static void test_power_toggle(void) {
     sent_msg(sv[1], got, sizeof(got));
     assert(got[0] == '\0' && d.power == 1 && !d.toggle_until_ms);
 
+    /* toggles before the answer: an even number turns nothing, an odd number turns it once,
+     * and the question is asked once */
+    dev_reset_state(&d);
+    assert(dev_power_toggle(&d) == 0 && dev_power_toggle(&d) == 0 && d.toggles == 2);
+    sent_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "PWRQSTN") == 0);
+    sent_msg(sv[1], got, sizeof(got));
+    assert(got[0] == '\0');
+    apply_message(&d, "PWR01");
+    sent_msg(sv[1], got, sizeof(got));
+    assert(got[0] == '\0' && d.power == 1 && !d.toggles);
+    dev_reset_state(&d);
+    for (int i = 0; i < 3; i++) assert(dev_power_toggle(&d) == 0);
+    sent_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "PWRQSTN") == 0);
+    apply_message(&d, "PWR01");
+    sent_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "PWR00") == 0 && d.power == 0);
+
     close(sv[0]);
     close(sv[1]);
     printf("  PASS PowerToggle with an unknown power state\n");
+}
+
+static void test_power_toggle_known(void) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    onkyo_dev_t d;
+    memset(&d, 0, sizeof(d));
+    d.sock = sv[0];
+    dev_reset_state(&d);
+    char got[64];
+
+    /* a PWR sent sets the power at once: two quick toggles turn it off and back on */
+    d.power = 1;
+    assert(dev_power_toggle(&d) == 0 && d.power == 0);
+    sent_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "PWR00") == 0);
+    assert(dev_power_toggle(&d) == 0 && d.power == 1);
+    sent_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "PWR01") == 0);
+    /* the answers to the first one, still on their way, do not undo it... */
+    apply_message(&d, "PWR00");
+    assert(d.power == 1 && d.power_seen == 0);
+    apply_message(&d, "PWR01");
+    assert(d.power == 1);
+    /* ...and the last answer is the state when the hold ends */
+    dev_settle_power(&d, d.power_hold_until_ms);
+    assert(d.power == 1 && !d.power_hold_until_ms);
+    /* a receiver that did not turn: its answer wins when the hold ends */
+    assert(dev_send(&d, "PWR00") == 0 && d.power == 0);
+    sent_msg(sv[1], got, sizeof(got));
+    apply_message(&d, "PWR01");
+    assert(d.power == 0);
+    dev_settle_power(&d, d.power_hold_until_ms - 1);
+    assert(d.power == 0);
+    dev_settle_power(&d, d.power_hold_until_ms);
+    assert(d.power == 1);
+    /* after the hold, answers apply at once */
+    apply_message(&d, "PWR00");
+    assert(d.power == 0);
+    /* a discrete PWR overtakes a PowerToggle waiting for the power state */
+    d.power = -1;
+    assert(dev_power_toggle(&d) == 0 && d.toggle_until_ms);
+    sent_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "PWRQSTN") == 0);
+    assert(dev_send(&d, "PWR01") == 0 && !d.toggle_until_ms && !d.toggles);
+    sent_msg(sv[1], got, sizeof(got));
+    d.power_hold_until_ms = 0;
+    apply_message(&d, "PWR01");
+    sent_msg(sv[1], got, sizeof(got));
+    assert(got[0] == '\0' && d.power == 1);
+
+    close(sv[0]);
+    close(sv[1]);
+    printf("  PASS PowerToggle with a known power state\n");
 }
 
 static void test_inputs(void) {
@@ -367,6 +441,7 @@ int main(void) {
     test_parser_and_state();
     test_volume_scale();
     test_power_toggle();
+    test_power_toggle_known();
     test_inputs();
     test_devices_json();
     printf("[+] onkyo_eiscp unit tests passed\n");

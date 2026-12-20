@@ -319,6 +319,12 @@ try:
     check('PowerToggle off -> PWR01', rep and rep.get('ok') is True and fake.cmd() == 'PWR01')
     r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('power') == 'on')
     check('toggle power on reported', r is not None)
+    # two toggles in a row, the second before the receiver's answer: off, then on again
+    send('5', 'PowerToggle')
+    send('5', 'PowerToggle')
+    check('two quick PowerToggles -> PWR00 then PWR01', [fake.cmd(), fake.cmd()] == ['PWR00', 'PWR01'])
+    r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('power') == 'on', 4.0)
+    check('power on reported after two quick toggles', r is not None and fake.power == 1)
 
     # 4. held volume: once per press and each repeat, nothing on release
     for a in ('press', 'repeat', 'repeat', 'release'):

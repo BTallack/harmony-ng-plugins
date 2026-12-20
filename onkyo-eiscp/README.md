@@ -32,7 +32,7 @@ including changes made from the receiver's own remote or front panel).
 | Command | eISCP | Notes |
 | --- | --- | --- |
 | `PowerOn` / `PowerOff` | `PWR01` / `PWR00` | Discrete; works in network standby when Network Control is on |
-| `PowerToggle` | `PWR00` / `PWR01` | Uses the known power state; if not known yet, asks with `PWRQSTN` and sends the opposite when the answer arrives (within 3 s; no answer or `N/A` sends nothing) |
+| `PowerToggle` | `PWR00` / `PWR01` | Uses the known power state, which a `PWR` sent updates at once (a second toggle turns it back); if not known yet, asks with `PWRQSTN` and sends the opposite when the answer arrives, once for an odd number of toggles by then, not at all for an even one (within 3 s; no answer or `N/A` sends nothing) |
 | `VolumeUp` / `VolumeDown` | `MVLUP` / `MVLDOWN` | Repeat while a key is held |
 | `Volume` | `MVLxx` | Range 0–100, the same fraction as the reported volume: hex `00`–`64` as is, or `00`–`C8` (value × 2) on 0.5 dB-step receivers |
 | `Mute`, `MuteToggle`, `VolumeMute`, `AudioMutingToggle` | `AMTTG` | Toggle |

@@ -25,6 +25,7 @@
 #define REPORT_COALESCE_MS 2000
 #define RELOAD_MS 60000
 #define TOGGLE_WAIT_MS 3000
+#define POWER_SETTLE_MS 1000
 /* MVL: 00-64 on 1 dB-step models, 00-C8 on 0.5 dB-step ones */
 #define VOLUME_SCALE 100
 #define VOLUME_SCALE_HALF_DB 200
@@ -45,6 +46,9 @@ typedef struct {
     int volume_max_seen;      /* highest MVL read since start (kept across reconnects) */
     int selector;             /* -1 unknown, 0..127 (SLI code) */
     uint64_t toggle_until_ms; /* PowerToggle waiting for the PWRQSTN answer until then, 0 none */
+    int toggles;              /* PowerToggles waiting for that answer */
+    uint64_t power_hold_until_ms; /* power set from a PWR sent: answers until then only settle it */
+    int power_seen;           /* the last PWR answer during that hold */
     char rx[RX_BUF];
     size_t rx_len;
     uint64_t last_rx_ms;
@@ -75,6 +79,9 @@ PLG_FN void dev_reset_state(onkyo_dev_t *d) {
     d->volume = -1;
     d->selector = -1;
     d->toggle_until_ms = 0;
+    d->toggles = 0;
+    d->power_hold_until_ms = 0;
+    d->power_seen = -1;
     d->rx_len = 0;
 }
 
@@ -113,6 +120,18 @@ PLG_FN int dev_send(onkyo_dev_t *d, const char *msg) {
         printf("[-] " ID ": %s:%d closed while sending %s\n", d->host, d->port, msg);
         dev_close(d, 1);
         return -1;
+    }
+    if (strcasecmp(msg, "PWR00") == 0 || strcasecmp(msg, "PWR01") == 0) {
+        /* the power it was turned to, at once: a PowerToggle right after this one turns it
+         * back instead of sending the same message again. The receiver's answers to the
+         * messages still on their way only settle it when the hold ends. A PowerToggle
+         * waiting for the power state is overtaken. */
+        int p = msg[4] == '1';
+        if (d->power != p) mark_dirty();
+        d->power = d->power_seen = p;
+        d->power_hold_until_ms = plg_mono_ms() + POWER_SETTLE_MS;
+        d->toggle_until_ms = 0;
+        d->toggles = 0;
     }
     return 0;
 }
@@ -263,9 +282,35 @@ PLG_FN const char *power_toggle_msg(int power) {
 }
 
 /* A PowerToggle with the power state unknown: the next PWR answer, if it comes in time,
- * says which way to turn it. 0 is never a deadline. */
-PLG_FN void toggle_arm(onkyo_dev_t *d) {
-    d->toggle_until_ms = plg_mono_ms() + TOGGLE_WAIT_MS;
+ * says which way to turn it; an odd number of toggles by then turns it, an even one does
+ * not. 1 when the power state has to be asked (no toggle waiting yet). 0 is never a
+ * deadline. */
+PLG_FN int toggle_arm(onkyo_dev_t *d) {
+    uint64_t now = plg_mono_ms();
+    int ask = !d->toggle_until_ms || now >= d->toggle_until_ms;
+    if (ask) {
+        d->toggle_until_ms = now + TOGGLE_WAIT_MS;
+        d->toggles = 0;
+    }
+    d->toggles++;
+    return ask;
+}
+
+/* PowerToggle: 0 sent (or waiting for the power state), -1 the receiver did not take it */
+PLG_FN int dev_power_toggle(onkyo_dev_t *d) {
+    if (d->power >= 0) return dev_send(d, power_toggle_msg(d->power));
+    if (toggle_arm(d) && dev_send(d, "PWRQSTN") != 0) return -1;
+    return 0;
+}
+
+/* The end of the hold after a PWR sent: the last answer is the power state */
+PLG_FN void dev_settle_power(onkyo_dev_t *d, uint64_t now) {
+    if (!d->power_hold_until_ms || now < d->power_hold_until_ms) return;
+    d->power_hold_until_ms = 0;
+    if (d->power != d->power_seen) {
+        d->power = d->power_seen;
+        mark_dirty();
+    }
 }
 
 PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
@@ -273,12 +318,21 @@ PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
     const char *arg = msg + 3;
     int old_power = d->power, old_muted = d->muted, old_vol = d->volume, old_sel = d->selector;
     if (strncasecmp(msg, "PWR", 3) == 0) {
-        d->power = strncmp(arg, "01", 2) == 0 ? 1 : strncmp(arg, "00", 2) == 0 ? 0 : -1;
+        int p = strncmp(arg, "01", 2) == 0 ? 1 : strncmp(arg, "00", 2) == 0 ? 0 : -1;
+        uint64_t now = plg_mono_ms();
         if (d->toggle_until_ms) {
             /* any PWR answer ends the wait (N/A included); a late one toggles nothing */
-            int in_time = plg_mono_ms() < d->toggle_until_ms;
+            int in_time = now < d->toggle_until_ms;
+            int odd = d->toggles % 2;
             d->toggle_until_ms = 0;
-            if (in_time && d->power >= 0) dev_send(d, power_toggle_msg(d->power));
+            d->toggles = 0;
+            d->power = p;
+            if (in_time && p >= 0 && odd) dev_send(d, power_toggle_msg(p));
+        } else if (d->power_hold_until_ms && now < d->power_hold_until_ms) {
+            d->power_seen = p;
+        } else {
+            d->power_hold_until_ms = 0;
+            d->power = p;
         }
     } else if (strncasecmp(msg, "AMT", 3) == 0) {
         d->muted = strncmp(arg, "01", 2) == 0 ? 1 : strncmp(arg, "00", 2) == 0 ? 0 : -1;
@@ -1055,25 +1109,19 @@ PLG_FN void handle_datagram(int hub_fd, const char *buf) {
 
     if (!dev_ready_for_command(d, hub_fd, &m)) return;
     if (toggle) {
-        if (d->power >= 0) {
-            msg = power_toggle_msg(d->power);
-        } else {
-            /* power state not read yet: ask, and send the opposite when the answer arrives */
-            if (dev_send(d, "PWRQSTN") != 0) {
-                plg_reply(hub_fd, &m, 0, "receiver did not answer");
-                return;
-            }
-            toggle_arm(d);
-            plg_reply(hub_fd, &m, 1, NULL);
-            return;
-        }
+        /* power state not read yet: asked, and turned when the answer arrives */
+        int known = d->power >= 0;
+        int rc = dev_power_toggle(d);
+        plg_reply(hub_fd, &m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
+        if (rc == 0 && known) dev_send(d, "PWRQSTN");
+        return;
     }
     int rc = dev_send(d, msg);
     plg_reply(hub_fd, &m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
     if (rc != 0) return;
     /* ask again for the state that the command changes: the receiver also notifies, but
      * some models only announce changes to all clients, not to the one that sent it */
-    if (plg_streq(cmd, "PowerOn") || plg_streq(cmd, "PowerOff") || toggle) dev_send(d, "PWRQSTN");
+    if (plg_streq(cmd, "PowerOn") || plg_streq(cmd, "PowerOff")) dev_send(d, "PWRQSTN");
     else if (plg_streq(cmd, "Volume") || plg_streq(cmd, "SetVolume")) dev_send(d, "MVLQSTN");
     else if (plg_streq(cmd, "MuteOn") || plg_streq(cmd, "MuteOff") || plg_streq(cmd, "MuteToggle") ||
              plg_streq(cmd, "Mute") || plg_streq(cmd, "VolumeMute") || plg_streq(cmd, "AudioMutingOn") ||
@@ -1093,6 +1141,7 @@ PLG_FN void tick_devices(void) {
                 if (dev_connect(d, 0) != 0) d->last_connect_try_ms = now;
             }
         } else {
+            dev_settle_power(d, now);
             if (now - d->last_poll_ms >= POLL_MS) {
                 d->last_poll_ms = now;
                 dev_queries(d);
