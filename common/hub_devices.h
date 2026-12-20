@@ -3,6 +3,7 @@
 #ifndef HNG_HUB_DEVICES_H
 #define HNG_HUB_DEVICES_H
 
+#include <ctype.h>
 #include "plugin.h"
 
 #ifndef HUB_API_PORT
@@ -35,7 +36,7 @@ PLG_FN long plg_json_num(const char *buf, const char *key, long dflt, long lo, l
  * config_changed event needs a WebSocket client to the Hub */
 typedef struct {
     int fd; /* -1 when no read is in progress: start with {.fd = -1} */
-    int sent, depth, skip, in_str, esc, ok;
+    int sent, nl, depth, skip, in_str, esc, ok; /* nl: line ends in a row, 2 once the headers are over */
     size_t hdr, len, clen;
     uint64_t deadline, next; /* next: when to call inv_start again */
     char head[13], dev[4096], cfg[4096];
@@ -60,22 +61,27 @@ PLG_FN void inv_start(inv_t *v) {
     }
 }
 
-/* {"devices": [{device}, ...]}: a device is an object at depth 3 */
+/* {"devices": [{device}, ...]}: a device is an object at depth 3. Kept without the spaces and
+ * line breaks between its parts, as plg_json_str() wants it. */
 PLG_FN void inv_char(inv_t *v, char c, void (*device)(const char *dev, const char *cfg)) {
     if (v->hdr < sizeof(v->head) - 1) v->head[v->hdr++] = c;
+    if (v->nl < 2) {
+        if (c != '\r') v->nl = c == '\n' ? v->nl + 1 : 0;
+        return;
+    }
+    if (!v->in_str && isspace((unsigned char)c)) return;
     int cfg = v->depth >= 4 && !v->skip, keep = v->depth == 3;
     if (v->in_str) {
         if (v->esc) v->esc = 0;
         else if (c == '\\') v->esc = 1;
         else if (c == '"') v->in_str = 0;
     } else if (c == '"') {
-        v->in_str = v->depth > 0; /* not in the HTTP headers */
+        v->in_str = 1;
     } else if (c == '{' || c == '[') {
         v->depth++;
         if (v->depth == 3) v->len = v->clen = 0;
         if (v->depth == 4) {
             size_t n = v->len;
-            while (n && v->dev[n - 1] == ' ') n--;
             v->skip = !(c == '{' && n >= 9 && memcmp(v->dev + n - 9, "\"config\":", 9) == 0);
             keep = 1; /* the bracket itself, so that the next key follows a closed value */
         }
@@ -113,7 +119,7 @@ PLG_FN int inv_step(inv_t *v, short revents, void (*device)(const char *dev, con
     }
     close(v->fd);
     v->fd = -1;
-    if (v->ok && strncmp(v->head + 8, " 200", 4) == 0) return 1;
+    if (v->ok && v->hdr == sizeof(v->head) - 1 && strncmp(v->head + 8, " 200", 4) == 0) return 1;
     v->next = plg_mono_ms() + 5000;
     return 0;
 }
@@ -131,19 +137,25 @@ typedef struct {
 static char s_states[3900] __attribute__((unused));
 static size_t s_states_len __attribute__((unused));
 
+/* s as a JSON string, null when it is not known */
+PLG_FN void hub_state_str(const char *s, char *out, size_t out_sz) {
+    char esc[40];
+    plg_json_escape(s ? s : "", esc, sizeof(esc));
+    snprintf(out, out_sz, esc[0] ? "\"%s\"" : "null", esc);
+}
+
 /* Adds a device to the next report. Every device goes into each one: the Hub takes one left out
  * as unknown. */
 PLG_FN void hub_state_add(const hub_state_t *d) {
-    char id[140], one[420], vol[16] = "null", playing[16] = "null", app[40] = "null";
+    char id[140], one[420], vol[16] = "null", power[44], playing[44], app[44];
     plg_json_escape(d->id, id, sizeof(id));
-    if (d->available) {
-        if (d->volume >= 0) snprintf(vol, sizeof(vol), "%d.%02d", d->volume / 100, d->volume % 100);
-        if (d->playing && d->playing[0]) snprintf(playing, sizeof(playing), "\"%s\"", d->playing);
-        if (d->app && d->app[0]) snprintf(app, sizeof(app), "\"%s\"", d->app);
-    }
-    int n = snprintf(one, sizeof(one), "%s{\"device\":\"%s\",\"available\":%s,\"power\":\"%s\",\"input\":null,"
+    hub_state_str(d->available ? d->power : "unknown", power, sizeof(power));
+    hub_state_str(d->available ? d->playing : NULL, playing, sizeof(playing));
+    hub_state_str(d->available ? d->app : NULL, app, sizeof(app));
+    if (d->available && d->volume >= 0) snprintf(vol, sizeof(vol), "%d.%02d", d->volume / 100, d->volume % 100);
+    int n = snprintf(one, sizeof(one), "%s{\"device\":\"%s\",\"available\":%s,\"power\":%s,\"input\":null,"
                      "\"volume\":%s,\"muted\":%s,\"playing\":%s,\"app\":%s}", s_states_len ? "," : "", id,
-                     d->available ? "true" : "false", d->available ? d->power : "unknown", vol,
+                     d->available ? "true" : "false", power, vol,
                      !d->available || d->muted < 0 ? "null" : d->muted ? "true" : "false", playing, app);
     if (n < 0 || (size_t)n >= sizeof(one) || s_states_len + (size_t)n + 1 > sizeof(s_states)) return;
     memcpy(s_states + s_states_len, one, (size_t)n + 1);
