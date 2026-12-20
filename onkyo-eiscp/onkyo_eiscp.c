@@ -5,7 +5,8 @@
  * mute, volume, input selector, also from the physical remote) are applied to a
  * per-device state and reported to the Hub as device state (docs/API.md 13.4).
  * The receiver must have Network Control / Network Standby on to answer (and to
- * be powered on) over the network. One poll() loop, no threads. */
+ * be powered on) over the network. One poll() loop, no threads: connections are
+ * made without blocking it (a receiver that does not answer delays no other). */
 #include <stdarg.h>
 #include "plugin.h"
 
@@ -16,7 +17,8 @@
 #define RX_BUF 2048
 #define CONNECT_TIMEOUT_MS 1200
 #define CONNECT_RETRY_MS 3000
-#define CONNECT_FORCE_GAP_MS 1000
+#define CONNECT_BACKOFF_MAX_MS 60000
+#define MAX_PENDING 4
 #define POLL_MS 15000
 #define SILENCE_MS 40000
 #define REPORT_INTERVAL_MS 25000
@@ -39,6 +41,13 @@ typedef struct {
     int from_file;
     int seen_in_file;
     int sock;                 /* -1 when not connected */
+    int connecting;           /* a connection under way on cfd, until connect_deadline_ms */
+    int cfd;
+    uint64_t connect_deadline_ms;
+    int connect_fails;        /* attempts failed in a row: the retry interval grows */
+    plg_msg_t pending[MAX_PENDING]; /* commands waiting for the connection */
+    int npending;
+    int flushing;             /* running them: one that finds no connection is refused */
     int power;                /* -1 unknown, 0 off, 1 on */
     int muted;                /* -1 unknown, 0, 1 */
     int volume;               /* -1 unknown, 0..200 (MVL hex scale) */
@@ -85,7 +94,24 @@ PLG_FN void dev_reset_state(onkyo_dev_t *d) {
     d->rx_len = 0;
 }
 
+static int s_hub_fd = -1;
+
+/* The commands waiting for a connection that will not come */
+PLG_FN void dev_refuse_pending(onkyo_dev_t *d) {
+    for (int i = 0; i < d->npending; i++) plg_reply(s_hub_fd, &d->pending[i], 0, "receiver did not answer");
+    d->npending = 0;
+}
+
+PLG_FN void dev_abort_connect(onkyo_dev_t *d) {
+    if (!d->connecting) return;
+    close(d->cfd);
+    d->connecting = 0;
+    d->cfd = -1;
+}
+
 PLG_FN void dev_close(onkyo_dev_t *d, int report) {
+    dev_abort_connect(d);
+    dev_refuse_pending(d);
     if (d->sock >= 0) {
         close(d->sock);
         d->sock = -1;
@@ -143,26 +169,100 @@ PLG_FN void dev_queries(onkyo_dev_t *d) {
     }
 }
 
-PLG_FN int dev_connect(onkyo_dev_t *d, int force) {
-    if (d->sock >= 0) return 0;
-    if (!d->host[0]) return -1;
+/* The wait before the next attempt after `fails` failed ones in a row: 3 s, doubling up
+ * to a minute for a receiver that stays off the network */
+PLG_FN uint64_t connect_backoff_ms(int fails) {
+    uint64_t ms = CONNECT_RETRY_MS;
+    for (int i = 1; i < fails && ms < CONNECT_BACKOFF_MAX_MS; i++) ms *= 2;
+    return ms < CONNECT_BACKOFF_MAX_MS ? ms : CONNECT_BACKOFF_MAX_MS;
+}
+
+PLG_FN void dev_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m);
+
+PLG_FN int dev_port(const onkyo_dev_t *d) {
+    return d->port > 0 && d->port <= 65535 ? d->port : DEFAULT_PORT;
+}
+
+PLG_FN void dev_connect_failed(onkyo_dev_t *d) {
+    if (d->connect_fails++ == 0) printf("[-] " ID ": %s:%d does not answer\n", d->host, dev_port(d));
+    dev_refuse_pending(d);
+}
+
+/* Connected: reads and writes bounded as plg_tcp_connect() does, the state asked, then
+ * the commands that waited for it */
+PLG_FN void dev_connected(onkyo_dev_t *d, int fd) {
+    int flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
+    struct timeval tv = { .tv_sec = CONNECT_TIMEOUT_MS / 1000, .tv_usec = (CONNECT_TIMEOUT_MS % 1000) * 1000 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     uint64_t now = plg_mono_ms();
-    if (d->last_connect_try_ms) {
-        uint64_t gap = force ? CONNECT_FORCE_GAP_MS : CONNECT_RETRY_MS;
-        if (now - d->last_connect_try_ms < gap) return -1;
-    }
-    d->last_connect_try_ms = now;
-    int port = d->port > 0 && d->port <= 65535 ? d->port : DEFAULT_PORT;
-    int fd = plg_tcp_connect(d->host, port, CONNECT_TIMEOUT_MS);
-    if (fd < 0) return -1;
     d->sock = fd;
+    d->connect_fails = 0;
     dev_reset_state(d);
     d->last_rx_ms = now;
     d->last_poll_ms = now;
-    printf("[*] " ID ": connected to %s:%d\n", d->host, port);
+    printf("[*] " ID ": connected to %s:%d\n", d->host, dev_port(d));
     mark_dirty();
     dev_queries(d);
+    plg_msg_t run[MAX_PENDING];
+    int n = d->npending;
+    memcpy(run, d->pending, sizeof(run[0]) * (size_t)n);
+    d->npending = 0;
+    d->flushing = 1;
+    for (int i = 0; i < n; i++) dev_command(d, s_hub_fd, &run[i]);
+    d->flushing = 0;
+}
+
+/* Start a connection without waiting for it: the poll loop finishes it (dev_connect_done)
+ * or tick_devices gives up after CONNECT_TIMEOUT_MS. 0 connected or under way, -1 failed
+ * at once. A host name is still resolved here (an address needs no lookup). */
+PLG_FN int dev_connect_start(onkyo_dev_t *d) {
+    if (d->sock >= 0 || d->connecting) return 0;
+    if (!d->host[0]) return -1;
+    uint64_t now = plg_mono_ms();
+    d->last_connect_try_ms = now;
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons((uint16_t)dev_port(d));
+    int fd = -1;
+    if (plg_resolve_ipv4(d->host, &sin.sin_addr) == 0) fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        dev_connect_failed(d);
+        return -1;
+    }
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+    if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) == 0) {
+        dev_connected(d, fd);
+        return 0;
+    }
+    if (errno != EINPROGRESS) {
+        close(fd);
+        dev_connect_failed(d);
+        return -1;
+    }
+    d->cfd = fd;
+    d->connecting = 1;
+    d->connect_deadline_ms = now + CONNECT_TIMEOUT_MS;
     return 0;
+}
+
+/* The connection under way became writable or failed */
+PLG_FN void dev_connect_done(onkyo_dev_t *d) {
+    if (!d->connecting) return;
+    int fd = d->cfd, err = 0;
+    socklen_t len = sizeof(err);
+    d->connecting = 0;
+    d->cfd = -1;
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {
+        close(fd);
+        dev_connect_failed(d);
+        return;
+    }
+    dev_connected(d, fd);
 }
 
 /* ---------------------------------------------------------------- input names */
@@ -651,7 +751,7 @@ PLG_FN int parse_inputs_arr(jcur *j, onkyo_dev_t *d) {
 /* 1 = a device of this plugin, 0 = another device (skip), -1 = malformed */
 PLG_FN int parse_device_obj(jcur *j, onkyo_dev_t *d) {
     memset(d, 0, sizeof(*d));
-    d->sock = -1;
+    d->sock = d->cfd = -1;
     d->port = DEFAULT_PORT;
     d->power = d->muted = d->volume = d->selector = -1;
     j_ws(j);
@@ -777,7 +877,7 @@ PLG_FN onkyo_dev_t *dev_add(void) {
     if (s_ndevs >= MAX_DEVS) return NULL;
     onkyo_dev_t *d = &s_devs[s_ndevs++];
     memset(d, 0, sizeof(*d));
-    d->sock = -1;
+    d->sock = d->cfd = -1;
     d->port = DEFAULT_PORT;
     d->power = d->muted = d->volume = d->selector = -1;
     return d;
@@ -871,6 +971,7 @@ PLG_FN void load_devices_file(void) {
              * announced as unavailable, not left out until another one connects */
             dev_close(d, 1);
             d->last_connect_try_ms = 0;
+            d->connect_fails = 0;
             mark_dirty();
         }
     }
@@ -909,6 +1010,7 @@ PLG_FN onkyo_dev_t *dev_upsert(const char *id, const char *host, int port) {
             snprintf(d->host, sizeof(d->host), "%s", host);
             d->port = newport;
             d->last_connect_try_ms = 0;
+            d->connect_fails = 0;
         }
     } else if (port > 0 && port <= 65535) {
         d->port = port;
@@ -1032,16 +1134,22 @@ PLG_FN int raw_eiscp_ok(const char *s) {
     return 1;
 }
 
+/* 1 when connected. Otherwise the command waits for the connection (started now when none
+ * is under way, whatever the retry interval) and runs, or is refused, when it is made or
+ * fails; a key repeat does not wait. */
 PLG_FN int dev_ready_for_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m) {
     if (!d->host[0]) {
         plg_reply(hub_fd, m, 0, "no host configured");
         return 0;
     }
-    if (d->sock < 0 && (dev_connect(d, 1) != 0 || d->sock < 0)) {
+    if (d->sock >= 0) return 1;
+    if (d->flushing || m->is_repeat || d->npending >= MAX_PENDING) {
         plg_reply(hub_fd, m, 0, "receiver did not answer");
         return 0;
     }
-    return 1;
+    d->pending[d->npending++] = *m;
+    dev_connect_start(d);
+    return 0;
 }
 
 PLG_FN void handle_datagram(int hub_fd, const char *buf) {
@@ -1059,18 +1167,22 @@ PLG_FN void handle_datagram(int hub_fd, const char *buf) {
     /* a device of devices.json takes it from the file */
     long vs = plg_json_int(buf, "volume_scale", 0);
     if (!d->from_file && vs > 0) d->volume_scale_cfg = parse_volume_scale(vs);
-    const char *cmd = m.command;
+    dev_command(d, hub_fd, &m);
+}
+
+PLG_FN void dev_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m) {
+    const char *cmd = m->command;
 
     /* Volume steps repeat while the key is held; the release does nothing */
     if (plg_streq(cmd, "VolumeUp") || plg_streq(cmd, "VolumeDown")) {
-        if (m.is_release) return;
-        if (m.is_repeat && m.stale) return;
-        if (!dev_ready_for_command(d, hub_fd, &m)) return;
+        if (m->is_release) return;
+        if (m->is_repeat && m->stale) return;
+        if (!dev_ready_for_command(d, hub_fd, m)) return;
         int rc = dev_send(d, plg_streq(cmd, "VolumeUp") ? "MVLUP" : "MVLDOWN");
-        plg_reply(hub_fd, &m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
+        plg_reply(hub_fd, m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
         return;
     }
-    if (!plg_once(&m)) return;
+    if (!plg_once(m)) return;
 
     char local[64];
     const char *msg = NULL;
@@ -1089,35 +1201,35 @@ PLG_FN void handle_datagram(int hub_fd, const char *buf) {
                plg_streq(cmd, "AudioMutingToggle")) {
         msg = "AMTTG";
     } else if (plg_streq(cmd, "Volume") || plg_streq(cmd, "SetVolume")) {
-        snprintf(local, sizeof(local), "MVL%02X", volume_to_mvl(d, m.value));
+        snprintf(local, sizeof(local), "MVL%02X", volume_to_mvl(d, m->value));
         msg = local;
     } else if ((msg = cmd_to_eiscp(cmd)) != NULL) {
         /* input selector */
     } else if (plg_prefix(cmd, "eiscp:")) {
         const char *raw = cmd + 6;
         if (!raw_eiscp_ok(raw)) {
-            plg_reply(hub_fd, &m, 0, "invalid eISCP message");
+            plg_reply(hub_fd, m, 0, "invalid eISCP message");
             return;
         }
         snprintf(local, sizeof(local), "%s", raw);
         msg = local;
     } else {
         printf("[-] " ID ": unknown command '%s'\n", cmd);
-        plg_reply(hub_fd, &m, 0, "unknown command");
+        plg_reply(hub_fd, m, 0, "unknown command");
         return;
     }
 
-    if (!dev_ready_for_command(d, hub_fd, &m)) return;
+    if (!dev_ready_for_command(d, hub_fd, m)) return;
     if (toggle) {
         /* power state not read yet: asked, and turned when the answer arrives */
         int known = d->power >= 0;
         int rc = dev_power_toggle(d);
-        plg_reply(hub_fd, &m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
+        plg_reply(hub_fd, m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
         if (rc == 0 && known) dev_send(d, "PWRQSTN");
         return;
     }
     int rc = dev_send(d, msg);
-    plg_reply(hub_fd, &m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
+    plg_reply(hub_fd, m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
     if (rc != 0) return;
     /* ask again for the state that the command changes: the receiver also notifies, but
      * some models only announce changes to all clients, not to the one that sent it */
@@ -1137,8 +1249,14 @@ PLG_FN void tick_devices(void) {
         onkyo_dev_t *d = &s_devs[i];
         if (d->sock < 0) {
             if (!d->host[0]) continue;
-            if (!d->last_connect_try_ms || now - d->last_connect_try_ms >= CONNECT_RETRY_MS) {
-                if (dev_connect(d, 0) != 0) d->last_connect_try_ms = now;
+            if (d->connecting) {
+                if (now >= d->connect_deadline_ms) {
+                    dev_abort_connect(d);
+                    dev_connect_failed(d);
+                }
+            } else if (!d->last_connect_try_ms ||
+                       now - d->last_connect_try_ms >= connect_backoff_ms(d->connect_fails)) {
+                dev_connect_start(d);
             }
         } else {
             dev_settle_power(d, now);
@@ -1163,6 +1281,7 @@ int main(int argc, char **argv) {
     char path[128];
     int fd = plg_open(argc, argv, ID, path, sizeof(path));
     if (fd < 0) return 1;
+    s_hub_fd = fd;
     s_session = (uint64_t)time(NULL) * 1000ULL + (plg_mono_ms() % 1000ULL);
     load_devices_file();
     char buf[4096];
@@ -1175,9 +1294,10 @@ int main(int argc, char **argv) {
         pfds[0].revents = 0;
         fd_to_dev[0] = -1;
         for (int i = 0; i < s_ndevs; i++) {
-            if (s_devs[i].sock < 0) continue;
-            pfds[nfds].fd = s_devs[i].sock;
-            pfds[nfds].events = POLLIN;
+            /* a connection under way is watched for writable (made) or error */
+            if (s_devs[i].sock < 0 && !s_devs[i].connecting) continue;
+            pfds[nfds].fd = s_devs[i].sock >= 0 ? s_devs[i].sock : s_devs[i].cfd;
+            pfds[nfds].events = s_devs[i].sock >= 0 ? POLLIN : POLLOUT;
             pfds[nfds].revents = 0;
             fd_to_dev[nfds] = i;
             nfds++;
@@ -1193,8 +1313,13 @@ int main(int argc, char **argv) {
                 }
             }
             for (int k = 1; k < nfds; k++) {
-                if (!(pfds[k].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+                if (!(pfds[k].revents & (POLLIN | POLLOUT | POLLHUP | POLLERR))) continue;
+                if (fd_to_dev[k] >= s_ndevs) continue;
                 onkyo_dev_t *d = &s_devs[fd_to_dev[k]];
+                if (d->connecting && d->cfd == pfds[k].fd) {
+                    dev_connect_done(d);
+                    continue;
+                }
                 if (d->sock != pfds[k].fd) continue;
                 char chunk[1024];
                 ssize_t n = recv(d->sock, chunk, sizeof(chunk), 0);

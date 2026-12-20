@@ -98,3 +98,7 @@ or through `scripts/run_host_tests.sh`.
   0–100 scale unless **Volume Scale** is set to `200`.
 - Power on over the network needs Network Control / Network Standby enabled on the receiver; if
   the receiver drops off the network in standby, the plugin reports it unavailable (`unknown`).
+  Connections are made without blocking the plugin, so such a receiver delays no command to
+  another one; it is retried every 3 s, then less often (up to once a minute) while it keeps
+  failing, and at once when a command is sent to it (the command waits up to 1.2 s for the
+  connection). A host name is resolved when connecting; an IP address needs no lookup.

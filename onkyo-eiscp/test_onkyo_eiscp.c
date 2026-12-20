@@ -432,10 +432,31 @@ static void test_large_devices_file(void) {
     printf("  PASS large devices.json, unchanged file, unreadable file\n");
 }
 
+static void test_connect_backoff(void) {
+    assert(connect_backoff_ms(0) == 3000 && connect_backoff_ms(1) == 3000);
+    assert(connect_backoff_ms(2) == 6000 && connect_backoff_ms(3) == 12000 && connect_backoff_ms(5) == 48000);
+    assert(connect_backoff_ms(6) == 60000 && connect_backoff_ms(1000) == 60000);
+    /* a refused or failed connection is counted; a command waiting for it is refused, and a
+     * repeat or a command beyond the queue does not wait */
+    s_ndevs = 0;
+    onkyo_dev_t *d = dev_add();
+    snprintf(d->host, sizeof(d->host), "-not a host"); /* refused before any lookup */
+    plg_msg_t m;
+    memset(&m, 0, sizeof(m));
+    snprintf(m.command, sizeof(m.command), "PowerOn");
+    assert(dev_ready_for_command(d, -1, &m) == 0);
+    assert(!d->connecting && d->connect_fails == 1 && d->npending == 0);
+    m.is_repeat = 1;
+    assert(dev_ready_for_command(d, -1, &m) == 0 && d->npending == 0 && d->connect_fails == 1);
+    s_ndevs = 0;
+    printf("  PASS connection retry backoff and waiting commands\n");
+}
+
 int main(void) {
     printf("[*] onkyo_eiscp unit tests\n");
     test_upsert();
     test_file_host_wins();
+    test_connect_backoff();
     test_large_devices_file();
     test_packets();
     test_parser_and_state();

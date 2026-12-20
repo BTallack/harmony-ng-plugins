@@ -134,6 +134,16 @@ class FakeOnkyo:
         if code in ('PWR', 'AMT', 'MVL', 'SLI'):
             self.notify(code)
 
+    def drop_clients(self):
+        """The receiver closes every connection (as on a network glitch)."""
+        with self.lock:
+            clients, self.clients = list(self.clients), []
+        for c in clients:
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
     def cmd(self, timeout=2.0):
         try:
             return self.cmds.get(timeout=timeout)
@@ -214,6 +224,18 @@ tmp = socket.socket()
 tmp.bind(('127.0.0.1', 0))
 closed_port = tmp.getsockname()[1]
 tmp.close()
+# an address that never answers (a receiver in standby without Network Standby): a listener
+# with a full accept queue drops every further SYN, so a connect hangs until its timeout
+blackhole = socket.socket()
+blackhole.bind(('127.0.0.1', 0))
+blackhole.listen(0)
+blackhole_port = blackhole.getsockname()[1]
+blackhole_fill = []
+for _ in range(2):
+    c = socket.socket()
+    c.setblocking(False)
+    c.connect_ex(('127.0.0.1', blackhole_port))
+    blackhole_fill.append(c)
 
 # 0. every receiver offline at startup: still reported (unavailable), with no connection to wait for
 offfile = os.path.join(WORK, 'devices_offline.json')
@@ -244,6 +266,8 @@ with open(devfile, 'w') as f:
         {'id': '9', 'name': 'Offline receiver', 'plugin': 'onkyo-eiscp',
          'config': {'host': '127.0.0.1', 'port': closed_port}},
         {'id': '6', 'name': 'Other', 'plugin': 'samsung-tv', 'config': {'host': '127.0.0.1', 'port': 1}},
+        {'id': '29', 'name': 'Silent receiver', 'plugin': 'onkyo-eiscp',
+         'config': {'host': '127.0.0.1', 'port': blackhole_port}},
     ]}, f)
 
 p = Plugin(BIN, WORK, 'onkyo-eiscp', env_extra={'HARMONY_HUB_SOCKET': hub_path, 'HARMONY_DEVICES_FILE': devfile})
@@ -407,7 +431,38 @@ try:
     send('5', 'Volume', value=42)
     check('Volume 42 -> MVL54 on a 0.5 dB-step model', fake.cmd() == 'MVL54')
 
-    # 10. raw eISCP message, unknown command, unreachable device
+    # 10. a receiver that never answers delays no other: its connection does not block the loop
+    send('29', 'PowerOn', id='r20', config={'host': '127.0.0.1', 'port': blackhole_port})
+    t0 = time.time()
+    send('5', 'MuteOff', id='r21')
+    rep = wait_reply('r21')
+    dt = time.time() - t0
+    check('command to a live receiver answered at once while another one is connecting (%.2f s)' % dt,
+          rep and rep.get('ok') is True and dt < 0.5 and fake.cmd() == 'AMT00')
+    rep = wait_reply('r20', 4.0)
+    check('command to the silent receiver refused when its connection times out',
+          rep and rep.get('ok') is False and time.time() - t0 >= 1.0)
+    worst = 0.0
+    for i in range(8):
+        t1 = time.time()
+        send('5', 'MuteOff', id='r3%d' % i)
+        rep = wait_reply('r3%d' % i)
+        worst = max(worst, time.time() - t1 if rep else 9.0)
+        fake.cmd(0.5)
+        time.sleep(0.4)
+    check('replies stay prompt while the silent receiver is retried (worst %.2f s)' % worst, worst < 0.5)
+    r = wait_report(lambda r: state_of(r, '29') and state_of(r, '29').get('available') is False)
+    check('silent receiver reported unavailable', r is not None)
+
+    # 11. a command while the connection is down waits for it, then runs
+    fake.drop_clients()
+    time.sleep(0.3)
+    send('5', 'MuteOn', id='r40')
+    rep = wait_reply('r40', 4.0)
+    check('command after a dropped connection reconnects and runs', rep and rep.get('ok') is True
+          and fake.cmd() == 'AMT01')
+
+    # 12. raw eISCP message, unknown command, unreachable device
     send('5', 'eiscp:LMD0B', id='r8')
     rep = wait_reply('r8')
     check('raw eiscp:LMD0B sent', rep and rep.get('ok') is True and fake.cmd() == 'LMD0B')
@@ -426,6 +481,8 @@ finally:
     rc = p.stop()
 stop_reader = True
 fake.close()
+for c in blackhole_fill + [blackhole]:
+    c.close()
 try:
     hub.close()
 except OSError:
