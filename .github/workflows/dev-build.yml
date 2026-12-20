@@ -9,9 +9,7 @@
 name: Dev build (music-assistant)
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [music-assistant]
+  workflow_dispatch: # by hand only: ci.yml already builds every push
 
 permissions:
   contents: read
