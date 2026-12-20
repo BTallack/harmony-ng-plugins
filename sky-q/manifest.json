@@ -3,7 +3,7 @@
   "name": "Sky Q",
   "version": "0.1.0",
   "min_harmony_version": "4.0.0",
-  "author": "Harmony-NG Community",
+  "author": "derFrink",
   "description": "Sky Q receivers over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006).",
   "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sky-q",
   "entrypoint": "bin/skyq",
