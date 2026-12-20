@@ -179,6 +179,16 @@ static void test_inputs(void) {
     assert(input_name_for(&d, 0x23, name, sizeof(name)) == 0 && strcmp(name, "TV/CD") == 0);
     assert(input_name_for(&d, 0x24, name, sizeof(name)) == 0 && strcmp(name, "Tuner") == 0);
     assert(input_name_for(&d, 0x2b, name, sizeof(name)) == -1);
+
+    /* newer models: TV is SLI 0x12 and CD is SLI 0x23; a list with both reports each one */
+    snprintf(d.inputs[0], 64, "TV");
+    snprintf(d.inputs[1], 64, "CD");
+    d.ninputs = 2;
+    assert(input_name_for(&d, 0x12, name, sizeof(name)) == 0 && strcmp(name, "TV") == 0);
+    assert(input_name_for(&d, 0x23, name, sizeof(name)) == 0 && strcmp(name, "CD") == 0);
+    /* older models (SLI 0x23 labelled TV/CD) with only "TV" in the list still match it */
+    d.ninputs = 1;
+    assert(input_name_for(&d, 0x23, name, sizeof(name)) == 0 && strcmp(name, "TV") == 0);
     printf("  PASS input name mapping\n");
 }
 

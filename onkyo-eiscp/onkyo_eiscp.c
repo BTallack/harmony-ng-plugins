@@ -161,7 +161,7 @@ static const input_map_t s_input_map[] = {
     {0x12, "TV", "tv"},
     {0x20, "TAPE", "tape"},
     {0x22, "PHONO", "phono"},
-    {0x23, "TV/CD", "tvcd,tv,cd"},
+    {0x23, "TV/CD", "tvcd,cd,tv"}, /* CD before TV: a list with both has TV for SLI 0x12 */
     {0x24, "FM", "fm,tuner"},
     {0x25, "AM", "am,tuner"},
     {0x26, "TUNER", "tuner"},
