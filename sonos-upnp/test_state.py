@@ -20,6 +20,8 @@ def serve(port, handler):
             code, body = handler(self.path, self.headers, self.rfile.read(n).decode())
             body = body.encode()
             self.send_response(code)
+            if port == HUB_PORT:
+                self.send_header('X-Note', '{"[')  # not a part of the list
             if port == HUB_PORT and self.request_version == 'HTTP/1.1':  # a Hub that chunks for who can read it
                 self.send_header('Transfer-Encoding', 'chunked')
                 body = b''.join(b'%x\r\n%s\r\n' % (len(body[i:i + 7]), body[i:i + 7]) for i in range(0, len(body), 7)) + b'0\r\n\r\n'
@@ -87,11 +89,13 @@ def dev(i, port, source='plugin', plugin='sonos-upnp', first=False, **cfg):
 
 
 devices = [dev('1', 1, source=None), dev('2', 1, plugin='roku-ecp'), dev('7', A.port)]
-hub_code, gets = [503], []
+hub_code, gets, pretty = [503], [], [False]
 
 
 def hub(path, headers, body):
     gets.append(path)
+    if pretty[0]:
+        return 200, json.dumps({'a': {'b': {'c': {}}}, 'devices': devices}, indent='\t', separators=(',', ' :\r\n ')).replace('\n', '\r\n')
     return hub_code[0], json.dumps({'devices': devices, 'commandPorts': 1}) if hub_code[0] == 200 else '{"ok": false}'
 
 
@@ -159,6 +163,13 @@ try:
     devices.append(dev('9', B.port, first=True, group_volume=True))
     check('a device added on the Hub -> reported, group volume and mute', becomes('9', volume=0.55, muted=True))
     check('both devices in one report', bool(state('7')))
+    pretty[0] = True
+    devices.append(dev('11', B.port))
+    check('a device list with line breaks and tabs is read the same', becomes('11', volume=0.24) and
+          bool(state('7')) and bool(state('9')))
+    devices.pop()
+    pretty[0] = False
+    wait_for(lambda: not state('11'))
 
     # A state read must not hold up a key, here with a speaker that answers reads slowly
     B.delay = 0.9

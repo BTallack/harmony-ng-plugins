@@ -58,10 +58,12 @@ class Speaker:
                     self.send_header('Transfer-Encoding', ' Chunked')  # spacing and case are free
                     self.send_header('Connection', 'close')
                     self.end_headers()
-                    for i in range(0, len(data), 1000):
-                        part = data[i:i + 1000]
+                    body, tail = data[:-6], data[-6:]  # the last chunk starts inside </s:Envelope>
+                    for part in [body[i:i + 1000] for i in range(0, len(body), 1000)] + [tail]:
                         self.wfile.write(b'%x\r\n%s\r\n' % (len(part), part))
                     self.wfile.write(b'0\r\n\r\n')
+                    self.wfile.flush()
+                    time.sleep(1.5)  # the answer is complete before the speaker closes the connection
                     return
                 self.send_header('Content-Length', str(len(data)))
                 self.send_header('Connection', 'close')
@@ -151,7 +153,7 @@ def browse(start, count):
         start += 1
     didl = ('<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
             'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
-            '%s</DIDL-Lite>' % items)
+            '<itemGroup><dc:title>%s</dc:title></itemGroup>%s</DIDL-Lite>' % (html.escape(FAVS[1][0]), items))
     return ('<Result>%s</Result><NumberReturned>%d</NumberReturned><TotalMatches>%d</TotalMatches><UpdateID>1</UpdateID>'
             % (html.escape(didl), n, len(FAVS)))
 

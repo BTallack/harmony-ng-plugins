@@ -893,6 +893,7 @@ static int fav_item(const char *title) {
     *e = '\0';
     xml_unescape(r); /* DIDL-Lite escaped once inside SOAP: res and resMD are then as SOAP needs them */
     for (char *it = r; (it = strstr(it, "<item")); it++) {
+        if (it[5] != ' ' && it[5] != '>') continue; /* another tag, such as <itemGroup> */
         char *iend = strstr(it, "</item>");
         if (!iend) break;
         *iend = '\0';
@@ -1414,13 +1415,13 @@ static void dechunk(char *buf) {
     int chunked = ch && !memchr(te + 1, '\n', (size_t)(ch - te - 1));
     *body = '\r';
     if (!chunked) return;
-    char *r = body + 4, *w = r, *end;
+    char *r = body + 4, *w = r, *end, *stop = r + strlen(r);
     for (;;) {
         unsigned long n = strtoul(r, &end, 16);
         char *data = strstr(end, "\r\n");
         if (end == r || !data || n == 0) break;
         data += 2;
-        size_t have = strlen(data);
+        size_t have = (size_t)(stop - data);
         if (n > have) n = have; /* a cut answer: keep what came */
         memmove(w, data, n);
         w += n;
@@ -1459,9 +1460,10 @@ static void req_step(short revents) {
     if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
     if (n > 0) s_req.in_len += (size_t)n;
     s_in[s_req.in_len] = '\0';
-    int complete = strstr(s_in, "</s:Envelope>") != NULL;
+    /* chunked, the envelope's end can be split: then the last chunk (of size 0) tells */
+    int complete = strstr(s_in, "</s:Envelope>") || strstr(s_in, "\r\n0\r\n\r\n");
     int full = s_req.in_len == sizeof(s_in) - 1;
-    /* Sonos closes the connection after the answer; the envelope's end also completes it */
+    /* Sonos closes the connection after the answer; its end also completes it */
     if (n <= 0 || complete || full) {
         req_close();
         if (full && !complete) {
