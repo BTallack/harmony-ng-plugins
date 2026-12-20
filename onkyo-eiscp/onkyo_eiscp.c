@@ -743,7 +743,9 @@ PLG_FN void load_devices_file(void) {
 }
 
 /* The device a command is for, by id then by address, added when new. NULL when the
- * command names neither (nothing to add) or every slot is taken. */
+ * command names neither (nothing to add) or every slot is taken. A device read from
+ * devices.json keeps the file's address: a command may spell it differently (host name
+ * or IP), and taking it would make the next reload reconnect to the file's one. */
 PLG_FN onkyo_dev_t *dev_upsert(const char *id, const char *host, int port) {
     if ((!id || !id[0]) && (!host || !host[0])) return NULL;
     onkyo_dev_t *d = id && id[0] ? dev_find_by_id(id) : NULL;
@@ -755,6 +757,7 @@ PLG_FN onkyo_dev_t *dev_upsert(const char *id, const char *host, int port) {
         d->from_file = 0;
         if (d->device_id[0]) mark_dirty();
     }
+    if (d->from_file) return d;
     if (host && host[0]) {
         int newport = port > 0 && port <= 65535 ? port : (d->port > 0 ? d->port : DEFAULT_PORT);
         if (!d->host[0] || strcmp(d->host, host) != 0 || d->port != newport) {
@@ -762,7 +765,6 @@ PLG_FN onkyo_dev_t *dev_upsert(const char *id, const char *host, int port) {
             snprintf(d->host, sizeof(d->host), "%s", host);
             d->port = newport;
             d->last_connect_try_ms = 0;
-            d->from_file = 0;
         }
     } else if (port > 0 && port <= 65535) {
         d->port = port;

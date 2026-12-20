@@ -249,9 +249,44 @@ static void test_upsert(void) {
     printf("  PASS device lookup from commands\n");
 }
 
+/* devices.json in a temporary file, read with load_devices_file() */
+static void load_json_file(const char *path, const char *json) {
+    FILE *fp = fopen(path, "wb");
+    assert(fp && fputs(json, fp) >= 0 && fclose(fp) == 0);
+    setenv("HARMONY_DEVICES_FILE", path, 1);
+    load_devices_file();
+}
+
+static void test_file_host_wins(void) {
+    char path[] = "/tmp/onkyo_test_devices_XXXXXX";
+    int tfd = mkstemp(path);
+    assert(tfd >= 0);
+    close(tfd);
+    s_ndevs = 0;
+    load_json_file(path, "{\"devices\": [{\"id\": \"5\", \"plugin\": \"onkyo-eiscp\","
+                         " \"config\": {\"host\": \"192.0.2.10\", \"port\": 60128}}]}");
+    assert(s_ndevs == 1 && s_devs[0].from_file && strcmp(s_devs[0].host, "192.0.2.10") == 0);
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    s_devs[0].sock = sv[0]; /* "connected" */
+    /* a command with the receiver's host name: same device, file address and connection kept */
+    onkyo_dev_t *d = dev_upsert("5", "receiver.lan", 0);
+    assert(d == &s_devs[0] && d->from_file && strcmp(d->host, "192.0.2.10") == 0 && d->sock == sv[0]);
+    /* so the next reload sees no change and does not reconnect */
+    load_devices_file();
+    assert(s_ndevs == 1 && s_devs[0].sock == sv[0] && strcmp(s_devs[0].host, "192.0.2.10") == 0);
+    dev_close(&s_devs[0], 0);
+    close(sv[1]);
+    s_ndevs = 0;
+    unsetenv("HARMONY_DEVICES_FILE");
+    unlink(path);
+    printf("  PASS devices.json address wins over a command's spelling\n");
+}
+
 int main(void) {
     printf("[*] onkyo_eiscp unit tests\n");
     test_upsert();
+    test_file_host_wins();
     test_packets();
     test_parser_and_state();
     test_power_toggle();
