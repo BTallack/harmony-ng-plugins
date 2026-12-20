@@ -61,7 +61,9 @@ out when the key is released.
 - **One connection**, kept open, for commands and for the players' state. When it drops, the
   plugin connects again after 5 s, then less often, up to once a minute; a key press tries again
   within a second. Keys pressed meanwhile wait up to 5 s, then they are dropped (no burst when the
-  server comes back). A refused token is not tried again until the settings change or **Check
+  server comes back). After 2 s without a message the plugin asks the server for a sign of life
+  before it sends a key, so a connection that died silently (the Hub moved from Wi-Fi to Ethernet)
+  costs about 2 s, not the key. A refused token is not tried again until the settings change or **Check
   connection** is pressed.
 - **Volume** steps move a target; one volume command is on its way at a time and the newest target
   goes next, so a slow speaker lags but never overshoots. Seeks are summed the same way.

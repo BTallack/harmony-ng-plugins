@@ -42,6 +42,8 @@ class MA:
                 c.send({'event': name, 'object_id': pid, 'data': self.players.get(pid)})
 
     def text(self, c, text):
+        if getattr(c, 'dead', False):
+            return
         m = json.loads(text)
         cmd, args, mid = m['command'], m['args'], m['message_id']
 
@@ -122,12 +124,13 @@ if os.path.exists(hub_sock):
     os.unlink(hub_sock)
 rx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 rx.bind(hub_sock)
-reports = []
+reports, report_at = [], []
 
 
 def listen():
     while True:
         reports.append(json.loads(rx.recv(8192)))
+        report_at.append(time.time())
 
 
 threading.Thread(target=listen, daemon=True).start()
@@ -283,6 +286,36 @@ check('a key pressed while the connection is down arrives', wait_for(lambda: len
 time.sleep(0.4)
 check('once, after a new lookup', len(ma.got('next')) == n + 1 and
       len([1 for _, c, _ in ma.cmds if c == 'players/get_by_name']) > looks)
+
+
+def cut_off():  # the Hub moved from Wi-Fi to Ethernet: the old connection takes writes, nothing arrives or comes
+    for c in ma.srv.open_conns():
+        c.dead, c.ok, c._frame = True, False, lambda *a: None
+    time.sleep(2.2)
+
+
+cut_off()
+n = len(ma.got('next'))
+key('Next')
+check('a key on a connection that died silently arrives', wait_for(lambda: len(ma.got('next')) == n + 1, 4))
+time.sleep(0.5)
+check('once', len(ma.got('next')) == n + 1)
+cut_off()
+v = ma.players['RINCON_A']['volume_level']
+key('VolumeDown')
+key('VolumeDown')
+check('so do volume steps', wait_for(lambda: ma.players['RINCON_A']['volume_level'] == v - 4, 4))
+cut_off()
+n = len(ma.got('volume_mute'))
+key('MuteToggle')
+check('and a mute, which the Hub then sees', wait_for(lambda: len(ma.got('volume_mute')) == n + 1, 4) and
+      wait_for(lambda: state('8', available=True, muted=True), 5))
+key('MuteToggle')
+n = len(ma.auths)
+time.sleep(2.2)
+key('Next')
+time.sleep(2)
+check('a quiet connection that works is kept', len(ma.auths) == n)
 ma.auth_error = (17, 'Starting up')
 ma.srv.open_conns()[0].close()
 n, v = len(ma.auths), len(ma.got('skip'))
@@ -323,6 +356,9 @@ s = pair()
 check('a new token counts at once', s.get('ok') and 'found' in s['message'])
 devices[:] = []
 check('the last device gone: the connection closes', wait_for(lambda: not ma.srv.open_conns(), 5))
+
+gap = min(b - a for a, b in zip(report_at, report_at[1:]))
+check('reports keep well under the Hub\'s limit of one per second: %.2f s' % gap, gap > 1.8)
 
 print('[*] secrets')
 p.log.flush()

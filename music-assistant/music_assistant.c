@@ -32,7 +32,9 @@
 #ifndef STATE_HEARTBEAT_MS
 #define STATE_HEARTBEAT_MS 25000  /* a report at least this often: the Hub wants one every 30 s */
 #endif
-#define STATE_COALESCE_MS 1100    /* the Hub takes one report per second */
+#define STATE_COALESCE_MS 2000    /* at most one report in this time: the Hub refuses a second one within 1 s */
+#define FRESH_MS 2000             /* quiet for longer: a ping must be answered before a command goes out, */
+#define PROBE_MS 1500             /* within this time */
 #define PLAY_SEEN_MS 10000         /* the server may need this long to say that a Play plays */
 #define TARGET_MS 3000            /* volume steps build on the last target for this long */
 #define SCAN_DEADLINE_MS PLG_HOLD_DEADLINE_MS
@@ -87,6 +89,7 @@ static ws_t s_ws = {.fd = -1};
 enum { ST_OFF, ST_AUTH, ST_READY };
 static int s_st, s_refused;  /* s_refused: the server does not take this token */
 static uint64_t s_retry_at, s_auth_at;
+static uint64_t s_ping_at;   /* our last ping on this connection, 0 none */
 static int s_retry_ms = RETRY_MS, s_said_away;
 static int s_msg;            /* last message id */
 static int s_auth_msg;
@@ -164,6 +167,7 @@ static void disconnect(const char *why) {
     if (s_st != ST_OFF) printf("[-] " ID ": %s\n", why);
     ws_close(&s_ws);
     s_st = ST_OFF;
+    s_ping_at = 0;
     s_retry_at = plg_mono_ms() + (uint64_t)s_retry_ms;
     s_retry_ms = s_retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : s_retry_ms * 2;
     for (int i = 0; i < MAX_PLAYERS; i++) {
@@ -209,6 +213,27 @@ static int command(const char *cmd, const char *key, const char *val, const char
         return 0;
     }
     return s_msg;
+}
+
+static int ping_waits(void) {
+    return s_ping_at > s_ws.last_rx_ms;
+}
+
+/* Whether a command can go out now. A connection can be dead without a sign (the Hub moved from
+ * Wi-Fi to Ethernet): it takes the command and nobody gets it. So a quiet one is pinged first
+ * and the command waits for the answer. Not ws_alive(): that blocks the keys meanwhile. */
+static int can_send(void) {
+    uint64_t now = plg_mono_ms();
+    if (s_st != ST_READY) return 0;
+    if (now - s_ws.last_rx_ms <= FRESH_MS) return 1;
+    if (ping_waits()) return 0;
+    if (ws_send_frame(&s_ws, 9, "hng", 3) != 0) {
+        lost("The connection closed");
+        s_retry_at = now;
+        return 0;
+    }
+    s_ping_at = now;
+    return 0;
 }
 
 static int same_server(const server_t *a, const server_t *b) {
@@ -431,7 +456,7 @@ static void flush_out(void) {
             printf("[-] " ID ": %s dropped: it waited too long\n", j.cmd);
             continue;
         }
-        if (s_st == ST_READY && s_p[j.player].asked == 3 && s_p[j.player].pid[0]) {
+        if (can_send() && s_p[j.player].asked == 3 && s_p[j.player].pid[0]) {
             if (command(j.cmd, "player_id", s_p[j.player].pid, j.args)) {
                 printf("[+] " ID ": %s '%s'\n", j.cmd, s_p[j.player].want);
                 continue;
@@ -447,7 +472,7 @@ static void flush_out(void) {
         if (p->seek_msg && now - p->seek_at > RESULT_TIMEOUT_MS) p->seek_msg = 0;
         if (p->dirty && now - p->step_at > JOB_TTL_MS) p->dirty = 0;
         if (p->seek && now - p->skip_at > JOB_TTL_MS) p->seek = 0;
-        if (s_st != ST_READY || p->asked != 3 || !p->pid[0]) continue;
+        if ((!p->dirty && !p->seek) || !can_send() || p->asked != 3 || !p->pid[0]) continue;
         if (p->dirty && !p->vol_msg) {
             snprintf(more, sizeof(more), ",\"volume_level\":%d", p->target);
             p->vol_at = now;
@@ -701,6 +726,10 @@ static int work(int fd) {
     if (s_pair_until && now >= s_pair_until) pair_end(0, "No answer from Music Assistant");
     if (s_st == ST_AUTH && now - s_auth_at > RESULT_TIMEOUT_MS) lost("No answer to the sign-in");
     if (s_st == ST_READY && now - s_ws.last_rx_ms > IDLE_MS) lost("Music Assistant went silent");
+    if (s_st == ST_READY && ping_waits() && now - s_ping_at > PROBE_MS) {
+        lost("Music Assistant does not answer, connecting again");
+        s_retry_at = now; /* a command waits */
+    }
     if (s_st == ST_OFF && s_srv.host[0] && !s_refused && now >= s_retry_at) do_connect();
     for (int i = 0; i < MAX_PLAYERS && s_st == ST_READY; i++) if (s_p[i].want[0] && !s_p[i].asked) look_up(i);
     flush_out();
@@ -723,6 +752,7 @@ static int work(int fd) {
     if (s_scan.active) sooner(&timeout, s_scan.last + SCAN_DEADLINE_MS + 1, now);
     if (s_pair_until) sooner(&timeout, s_pair_until, now);
     if (s_st == ST_OFF && s_srv.host[0] && !s_refused) sooner(&timeout, s_retry_at, now);
+    if (s_st == ST_READY && ping_waits()) sooner(&timeout, s_ping_at + PROBE_MS + 1, now);
     if (s_st != ST_OFF) sooner(&timeout, now + 1000, now); /* the deadlines of the connection */
     return timeout;
 }
