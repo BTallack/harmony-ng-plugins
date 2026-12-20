@@ -25,6 +25,7 @@ This repository contains official reference plugins, curated device templates, p
 | **Sonos (UPnP)** | `sonos-upnp` | Sonos speakers (S1 and S2) over local UPnP: volume that ramps while the key is held, rooms by name with group routing, My Sonos favourites, line-in and TV, grouping, play modes, sleep timer, sound settings. | `sonos` |
 | **[Amazon Fire TV Remote](fire-tv/)** | `fire-tv` | Fire TV sticks, cubes and Fire TV Edition sets (Insignia, Toshiba, ...) over the local remote service: 4-digit PIN pairing, navigation, playback, apps, text, wake (experimental; replaces `insignia-fire-tv`, see [`fire-tv/README.md`](fire-tv/README.md) to move). | `firetv` |
 | **[Android ADB Remote](android-adb/)** | `android-adb` | Android TV, Google TV, Fire TV and other Android devices over ADB (TCP port 5555): keys, long presses, apps, text, shell, Wake-on-LAN. Allow-on-device pairing (experimental). | `androidadb` |
+| **[Sky Q](sky-q/)** | `sky-q` | Sky Q receivers (DE/UK) over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006), power state for the Hub. | `sky_q` |
 
 ---
 
@@ -66,6 +67,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
 ├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
+├── sky-q/                       # Sky Q network remote, discrete power, mock box test
 ├── wol/                         # Wake-on-LAN plugin
 ├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)

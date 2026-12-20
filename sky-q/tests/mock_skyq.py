@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Mock Sky Q box (REST 9006 and remote 49160 on 127.0.0.1, other ports) and the Hub's side.
+Usage: mock_skyq.py <plugin binary> <work dir>"""
+import http.server, json, os, queue, signal, socket, subprocess, sys, threading, time
+
+BIN, WORK = sys.argv[1], sys.argv[2]
+REST, REMOTE, SILENT = 19006, 19160, 19007
+os.makedirs(WORK, exist_ok=True)
+box = {'standby': True}
+keys = queue.Queue()
+failures = []
+
+
+def check(name, cond):
+    print(('  PASS ' if cond else '  FAIL ') + name)
+    if not cond:
+        failures.append(name)
+
+
+class Rest(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != '/as/system/information':
+            self.send_error(404)
+            return
+        body = json.dumps({'deviceType': 'GATEWAYSTB', 'activeStandby': box['standby'],
+                           'modelName': 'ES240', 'hardwareName': 'Mock'}).encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+def recv_n(c, n):
+    b = b''
+    while len(b) < n:
+        d = c.recv(n - len(b))
+        if not d:
+            raise OSError('closed')
+        b += d
+    return b
+
+
+def remote_conn(c):
+    """Handshake as the box: version (12, echoed 12), security types (2, echoed 1), security
+    result (4, echoed 1), ServerInit (24+), then key-down and key-up frames (8 bytes each)."""
+    try:
+        c.settimeout(3)
+        c.sendall(b'SKY 000.001\n')
+        if recv_n(c, 12) != b'SKY 000.001\n':
+            return
+        c.sendall(b'\x01\x01')
+        recv_n(c, 1)
+        c.sendall(b'\x00\x00\x00\x00')
+        recv_n(c, 1)
+        c.sendall(b'\x00' * 24 + b'SKY-Q')
+        down, up = recv_n(c, 8), recv_n(c, 8)
+        if down[:2] == b'\x04\x01' and up[:2] == b'\x04\x00' and down[2:] == up[2:]:
+            keys.put((down[6] - 224) * 16 + down[7])
+        else:
+            keys.put(('bad frame', down.hex(), up.hex()))
+    except OSError:
+        pass
+    finally:
+        c.close()
+
+
+def remote_server():
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(('127.0.0.1', REMOTE))
+    s.listen(8)
+    while True:
+        c, _ = s.accept()
+        threading.Thread(target=remote_conn, args=(c,), daemon=True).start()
+
+
+def silent_server():
+    """Accepts and never answers: a box that hangs (offline after the status timeout)"""
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(('127.0.0.1', SILENT))
+    s.listen(8)
+    held = []
+    while True:
+        held.append(s.accept()[0])
+
+
+def key(timeout=2.0):
+    try:
+        return keys.get(timeout=timeout)
+    except queue.Empty:
+        return None
+
+
+http.server.ThreadingHTTPServer.allow_reuse_address = True
+rest = http.server.ThreadingHTTPServer(('127.0.0.1', REST), Rest)
+threading.Thread(target=rest.serve_forever, daemon=True).start()
+threading.Thread(target=remote_server, daemon=True).start()
+threading.Thread(target=silent_server, daemon=True).start()
+
+# The Hub's socket: replies and state datagrams
+hub_path = os.path.join(WORK, 'hub.sock')
+if os.path.exists(hub_path):
+    os.unlink(hub_path)
+hub = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+hub.bind(hub_path)
+hub.settimeout(0.1)
+
+
+def hub_msgs():
+    out = []
+    while True:
+        try:
+            out.append(json.loads(hub.recv(4096)))
+        except socket.timeout:
+            return out
+
+
+sock = os.path.join(WORK, 'sky-q.sock')
+log = open(os.path.join(WORK, 'plugin.log'), 'w')
+env = dict(os.environ, HARMONY_HUB_SOCKET=hub_path, HARMONY_PLUGIN_DATA=os.path.join(WORK, 'data'))
+proc = subprocess.Popen([BIN, sock], env=env, stdout=log, stderr=subprocess.STDOUT)
+for _ in range(100):
+    if os.path.exists(sock):
+        break
+    time.sleep(0.05)
+cfg = {'host': '127.0.0.1', 'port': REMOTE, 'rest_port': REST}
+
+
+def send(command, action='tap', rid='', **over):
+    msg = {'plugin_id': 'sky-q', 'device_id': 'dev1', 'command': command, 'action': action,
+           'ts': int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000), 'config': dict(cfg, **over)}
+    if rid:
+        msg['id'] = rid
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    s.sendto(json.dumps(msg).encode(), sock)
+    s.close()
+
+
+try:
+    box['standby'] = True
+    send('PowerOn')
+    check('PowerOn in standby (activeStandby true) -> power key 0', key() == 0)
+    box['standby'] = False
+    send('PowerOn')
+    check('PowerOn when on (activeStandby false) -> nothing', key(1.0) is None)
+    send('PowerOff')
+    check('PowerOff when on -> power key 0', key() == 0)
+    box['standby'] = True
+    send('PowerOff')
+    check('PowerOff in standby -> nothing', key(1.0) is None)
+    send('PowerToggle')
+    check('PowerToggle -> power key 0 always', key() == 0)
+
+    send('DirectionUp')
+    check('DirectionUp -> key 16', key() == 16)
+    for a in ('press', 'repeat', 'repeat', 'release'):
+        send('Right', a)
+    check('held Right -> press and each repeat (3x 19)', [key() for _ in range(3)] == [19] * 3 and key(0.5) is None)
+    for a in ('press', 'repeat', 'release'):
+        send('Home', a)
+    check('held Home -> once (11)', key() == 11 and key(0.5) is None)
+    got = []
+    for c, want in (('sky', 241), ('tvguide', 11), ('i', 14), ('backup', 2), ('dismiss', 2), ('5', 53),
+                    ('Red', 32), ('Blue', 35), ('record', 67), ('ff', 69), ('rw', 71), ('pause', 65),
+                    ('ChannelDown', 7), ('select', 1)):
+        send(c)
+        got.append((c, key(), want))
+    check('key codes ' + ', '.join('%s=%s' % (c, k) for c, k, _ in got), all(k == w for _, k, w in got))
+
+    time.sleep(2.2)
+    hub_msgs()
+    send('Status', rid='r1')
+    time.sleep(2.5)
+    m = hub_msgs()
+    check('Status in standby -> reply "off"', any(x.get('id') == 'r1' and x.get('reason') == 'off' for x in m))
+    box['standby'] = False
+    send('Status', rid='r2')
+    time.sleep(2.5)
+    m = hub_msgs()
+    check('Status when on -> reply "on" and state datagram power on',
+          any(x.get('id') == 'r2' and x.get('reason') == 'on' for x in m) and
+          any(s.get('power') == 'on' for x in m for s in x.get('states', [])))
+
+    t0 = time.time()
+    send('PowerOn', rid='r3', rest_port=SILENT)
+    time.sleep(3.0)
+    m = hub_msgs()
+    check('offline (status port hangs) -> nothing sent, reply "offline" after the timeout',
+          key(0.5) is None and any(x.get('id') == 'r3' and x.get('reason') == 'offline' and not x.get('ok') for x in m))
+    check('offline -> state datagram power unknown, available false',
+          any(s.get('power') == 'unknown' and s.get('available') is False for x in m for s in x.get('states', [])))
+    send('PowerOff', rest_port=REST + 50)  # nothing listening: refused at once
+    check('offline (port closed) -> nothing sent', key(1.0) is None)
+
+    box['standby'] = True
+    send('Status')
+    time.sleep(3.0)
+    hub_msgs()
+    t0 = time.time()
+    beats = []
+    while time.time() - t0 < 28:
+        beats += [x for x in hub_msgs() if 'states' in x]
+    seqs = [x['seq'] for x in beats]
+    check('heartbeat: unchanged state reported again within 28 s (%d reports), seq rising' % len(beats),
+          beats and seqs == sorted(set(seqs)) and all(x['reporter'] == 'sky-q' for x in beats))
+    check('reports at most one per second', all(b - a >= 0 for a, b in zip(seqs, seqs[1:])) and len(beats) <= 28)
+
+    # SIGTERM in the middle of a status wait on the hanging port
+    send('Status', rest_port=SILENT)
+    time.sleep(0.3)
+    t0 = time.time()
+    proc.send_signal(signal.SIGTERM)
+    try:
+        rc = proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        rc = -1
+    dt = time.time() - t0
+    check('SIGTERM during a network wait -> exit 0 in %.2f s (< 1 s)' % dt, rc == 0 and dt < 1.0)
+finally:
+    if proc.poll() is None:
+        proc.kill()
+    log.close()
+print('sky-q: %s' % ('all passed' if not failures else '%d FAILED' % len(failures)))
+if failures:
+    print(open(os.path.join(WORK, 'plugin.log')).read())
+sys.exit(1 if failures else 0)
