@@ -18,6 +18,7 @@ def frame(msg):
 class FakeOnkyo:
     def __init__(self):
         self.power, self.muted, self.volume, self.selector = 1, 0, 0x38, 0x02
+        self.vmax = 100  # 200 on 0.5 dB-step models (MVL 00-C8)
         self.clients = []
         self.lock = threading.Lock()
         self.cmds = queue.Queue()
@@ -122,11 +123,11 @@ class FakeOnkyo:
                     self.muted = int(arg)
             elif code == 'MVL':
                 if arg == 'UP':
-                    self.volume = min(100, self.volume + 1)
+                    self.volume = min(self.vmax, self.volume + 1)
                 elif arg == 'DOWN':
                     self.volume = max(0, self.volume - 1)
                 elif len(arg) == 2 and all(ch in '0123456789abcdefABCDEF' for ch in arg):
-                    self.volume = min(100, int(arg, 16))
+                    self.volume = min(self.vmax, int(arg, 16))
             elif code == 'SLI':
                 if len(arg) == 2 and all(ch in '0123456789abcdefABCDEF' for ch in arg):
                     self.selector = int(arg, 16)
@@ -385,7 +386,22 @@ try:
     fake.selector = 0x02
     receiver_notify('SLI')
 
-    # 9. raw eISCP message, unknown command, unreachable device
+    # 9. a 0.5 dB-step model (MVL 00-C8): reported on 0-200, Volume reaches the whole range
+    with fake.lock:
+        fake.vmax, fake.volume = 200, 0x90
+    receiver_notify('MVL')
+    r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('volume') is not None
+                    and abs(state_of(r, '5')['volume'] - 0.72) < 1e-6)
+    check('MVL90 on a 0.5 dB-step model reported as 0.72', r is not None)
+    send('5', 'Volume', value=100, id='r5b')
+    rep = wait_reply('r5b')
+    check('Volume 100 -> MVLC8 on a 0.5 dB-step model', rep and rep.get('ok') is True and fake.cmd() == 'MVLC8')
+    r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('volume') == 1)
+    check('state report volume 1.0 at MVLC8', r is not None)
+    send('5', 'Volume', value=42)
+    check('Volume 42 -> MVL54 on a 0.5 dB-step model', fake.cmd() == 'MVL54')
+
+    # 10. raw eISCP message, unknown command, unreachable device
     send('5', 'eiscp:LMD0B', id='r8')
     rep = wait_reply('r8')
     check('raw eiscp:LMD0B sent', rep and rep.get('ok') is True and fake.cmd() == 'LMD0B')

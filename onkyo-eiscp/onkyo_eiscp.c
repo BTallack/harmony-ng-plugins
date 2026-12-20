@@ -25,6 +25,9 @@
 #define REPORT_COALESCE_MS 2000
 #define RELOAD_MS 60000
 #define TOGGLE_WAIT_MS 3000
+/* MVL: 00-64 on 1 dB-step models, 00-C8 on 0.5 dB-step ones */
+#define VOLUME_SCALE 100
+#define VOLUME_SCALE_HALF_DB 200
 
 typedef struct {
     char device_id[64];
@@ -37,7 +40,9 @@ typedef struct {
     int sock;                 /* -1 when not connected */
     int power;                /* -1 unknown, 0 off, 1 on */
     int muted;                /* -1 unknown, 0, 1 */
-    int volume;               /* -1 unknown, 0..100 (MVL hex scale) */
+    int volume;               /* -1 unknown, 0..200 (MVL hex scale) */
+    int volume_scale_cfg;     /* config "volume_scale": 200 for 0.5 dB steps, 0 or 100 otherwise */
+    int volume_max_seen;      /* highest MVL read since start (kept across reconnects) */
     int selector;             /* -1 unknown, 0..127 (SLI code) */
     uint64_t toggle_until_ms; /* PowerToggle waiting for the PWRQSTN answer until then, 0 none */
     char rx[RX_BUF];
@@ -227,6 +232,31 @@ PLG_FN int input_name_for(const onkyo_dev_t *d, int code, char *out, size_t out_
 
 /* ---------------------------------------------------------------- state */
 
+/* The receiver's MVL range: 0-200 when configured so or once it reported more than 100
+ * (0.5 dB-step models), else 0-100 */
+PLG_FN int dev_volume_scale(const onkyo_dev_t *d) {
+    return d->volume_scale_cfg > VOLUME_SCALE || d->volume_max_seen > VOLUME_SCALE ? VOLUME_SCALE_HALF_DB
+                                                                                   : VOLUME_SCALE;
+}
+
+/* config "volume_scale" as kept: 200 for 0.5 dB steps, 100 for 1 dB, 0 unset (found from MVL) */
+PLG_FN int parse_volume_scale(long v) {
+    return v > VOLUME_SCALE ? VOLUME_SCALE_HALF_DB : v > 0 ? VOLUME_SCALE : 0;
+}
+
+/* The reported volume (0-1 on the receiver's scale) in thousandths */
+PLG_FN int volume_milli(const onkyo_dev_t *d) {
+    int scale = dev_volume_scale(d);
+    return (int)(((long)d->volume * 1000 + scale / 2) / scale);
+}
+
+/* The MVL value for a Volume command's 0-100 (the reported volume x 100) */
+PLG_FN int volume_to_mvl(const onkyo_dev_t *d, long value) {
+    if (value < 0) value = 0;
+    if (value > 100) value = 100;
+    return (int)((value * dev_volume_scale(d) + 50) / 100);
+}
+
 /* The message that turns a known receiver state (1 on, 0 off) the other way */
 PLG_FN const char *power_toggle_msg(int power) {
     return power == 1 ? "PWR00" : power == 0 ? "PWR01" : NULL;
@@ -258,9 +288,17 @@ PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
         } else {
             char *end = NULL;
             long v = strtol(arg, &end, 16);
-            if (end && end != arg && *end == '\0') {
-                if (v < 0) v = -1;
-                if (v > 100) v = 100;
+            if (end && end != arg && *end == '\0' && v >= 0) {
+                if (v > VOLUME_SCALE_HALF_DB) {
+                    printf("[-] " ID ": %s:%d reports MVL%s, above the 0-200 range: read as 200\n",
+                           d->host, d->port, arg);
+                    v = VOLUME_SCALE_HALF_DB;
+                }
+                if (v > VOLUME_SCALE && d->volume_max_seen <= VOLUME_SCALE && d->volume_scale_cfg <= VOLUME_SCALE) {
+                    printf("[*] " ID ": %s:%d reports MVL%s: 0.5 dB steps, volume scale 0-200\n",
+                           d->host, d->port, arg);
+                }
+                if (v > d->volume_max_seen) d->volume_max_seen = (int)v;
                 d->volume = (int)v;
             }
         }
@@ -461,7 +499,7 @@ PLG_FN int j_null(jcur *j) {
     return 1;
 }
 
-PLG_FN int parse_config_obj(jcur *j, char *host, size_t host_sz, int *port) {
+PLG_FN int parse_config_obj(jcur *j, char *host, size_t host_sz, int *port, int *volume_scale) {
     j_ws(j);
     if (*j->p != '{') return -1;
     j->p++;
@@ -480,6 +518,10 @@ PLG_FN int parse_config_obj(jcur *j, char *host, size_t host_sz, int *port) {
             if (!j_null(j) && j_str(j, host, host_sz) != 0) return -1;
         } else if (strcmp(key, "port") == 0) {
             if (!j_null(j) && j_int(j, port) != 0) return -1;
+        } else if (strcmp(key, "volume_scale") == 0) {
+            int v = 0;
+            if (!j_null(j) && j_int(j, &v) != 0) return -1;
+            *volume_scale = parse_volume_scale(v);
         } else if (j_skip_value(j) != 0) {
             return -1;
         }
@@ -577,7 +619,10 @@ PLG_FN int parse_device_obj(jcur *j, onkyo_dev_t *d) {
             } else if (strcmp(key, "type") == 0) {
                 if (!j_null(j) && j_str(j, type, sizeof(type)) != 0) return -1;
             } else if (strcmp(key, "config") == 0) {
-                if (!j_null(j) && parse_config_obj(j, d->host, sizeof(d->host), &d->port) != 0) return -1;
+                if (!j_null(j) &&
+                    parse_config_obj(j, d->host, sizeof(d->host), &d->port, &d->volume_scale_cfg) != 0) {
+                    return -1;
+                }
             } else if (strcmp(key, "inputs") == 0) {
                 if (!j_null(j) && parse_inputs_arr(j, d) != 0) return -1;
             } else if (j_skip_value(j) != 0) {
@@ -762,6 +807,8 @@ PLG_FN void load_devices_file(void) {
         snprintf(d->host, sizeof(d->host), "%s", t->host);
         d->port = t->port;
         d->ninputs = t->ninputs;
+        if (d->volume_scale_cfg != t->volume_scale_cfg) mark_dirty();
+        d->volume_scale_cfg = t->volume_scale_cfg;
         memcpy(d->inputs, t->inputs, sizeof(d->inputs));
         d->from_file = 1;
         d->seen_in_file = 1;
@@ -849,7 +896,8 @@ PLG_FN void send_state_report(int hub_fd, uint64_t now) {
         sb_add(states, sizeof(states), &pos,
                "%s{\"device\":\"%s\",\"available\":true,\"power\":\"%s\"", comma, id_esc, power);
         if (d->volume >= 0) {
-            sb_add(states, sizeof(states), &pos, ",\"volume\":%d.%02d", d->volume / 100, d->volume % 100);
+            int milli = volume_milli(d);
+            sb_add(states, sizeof(states), &pos, ",\"volume\":%d.%03d", milli / 1000, milli % 1000);
         }
         if (d->muted >= 0) {
             sb_add(states, sizeof(states), &pos, ",\"muted\":%s", d->muted ? "true" : "false");
@@ -954,6 +1002,9 @@ PLG_FN void handle_datagram(int hub_fd, const char *buf) {
         plg_reply(hub_fd, &m, 0, "no host configured");
         return;
     }
+    /* a device of devices.json takes it from the file */
+    long vs = plg_json_int(buf, "volume_scale", 0);
+    if (!d->from_file && vs > 0) d->volume_scale_cfg = parse_volume_scale(vs);
     const char *cmd = m.command;
 
     /* Volume steps repeat while the key is held; the release does nothing */
@@ -984,10 +1035,7 @@ PLG_FN void handle_datagram(int hub_fd, const char *buf) {
                plg_streq(cmd, "AudioMutingToggle")) {
         msg = "AMTTG";
     } else if (plg_streq(cmd, "Volume") || plg_streq(cmd, "SetVolume")) {
-        long v = m.value;
-        if (v < 0) v = 0;
-        if (v > 100) v = 100;
-        snprintf(local, sizeof(local), "MVL%02lX", v);
+        snprintf(local, sizeof(local), "MVL%02X", volume_to_mvl(d, m.value));
         msg = local;
     } else if ((msg = cmd_to_eiscp(cmd)) != NULL) {
         /* input selector */

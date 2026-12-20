@@ -20,6 +20,9 @@ including changes made from the receiver's own remote or front panel).
    **Onkyo / Pioneer / Integra AV receiver** template, or create a device with type
    `plugin:onkyo-eiscp` and the plugin `onkyo-eiscp`.
 2. Enter the receiver's IP address (or host name) and, if changed, the port (default `60128`).
+   On a receiver with 0.5 dB volume steps (eISCP `MVL` `00`–`C8`), set **Volume Scale** to `200`;
+   otherwise the plugin switches to that scale the first time the receiver reports a volume
+   above `64` hex.
 3. To see live state in the Hub (devices list, remote, smart startup): open the device's settings
    and set **State source** to **Plugin** (API: `"stateSource": "plugin"` in `device-save`).
    The plugin reports state only for devices whose state source is `plugin`.
@@ -31,7 +34,7 @@ including changes made from the receiver's own remote or front panel).
 | `PowerOn` / `PowerOff` | `PWR01` / `PWR00` | Discrete; works in network standby when Network Control is on |
 | `PowerToggle` | `PWR00` / `PWR01` | Uses the known power state; if not known yet, asks with `PWRQSTN` and sends the opposite when the answer arrives (within 3 s; no answer or `N/A` sends nothing) |
 | `VolumeUp` / `VolumeDown` | `MVLUP` / `MVLDOWN` | Repeat while a key is held |
-| `Volume` | `MVLxx` | Range 0–100; on the receiver's eISCP scale (hex `00`–`64`) |
+| `Volume` | `MVLxx` | Range 0–100, the same fraction as the reported volume: hex `00`–`64` as is, or `00`–`C8` (value × 2) on 0.5 dB-step receivers |
 | `Mute`, `MuteToggle`, `VolumeMute`, `AudioMutingToggle` | `AMTTG` | Toggle |
 | `MuteOn` / `MuteOff`, `AudioMutingOn` / `AudioMutingOff` | `AMT01` / `AMT00` | Discrete |
 | `InputBd/Dvd` | `SLI10` | |
@@ -62,7 +65,8 @@ When the device's state source is `plugin`, the plugin reports, for every receiv
 
 - `available`: whether the TCP connection to the receiver is up;
 - `power`: `on` / `off` from `PWR`, `unknown` until known or while unreachable (never invented);
-- `volume`: 0–1 from `MVL` (the receiver's 0–100 scale divided by 100);
+- `volume`: 0–1 from `MVL` (the receiver's scale: hex `00`–`64` divided by 100, or `00`–`C8`
+  divided by 200 on 0.5 dB-step receivers);
 - `muted`: from `AMT`;
 - `input`: the receiver's `SLI` selector mapped to a name of the device's configured input list
   (matched without case and punctuation, e.g. `TV/CD`, `Game`); omitted when the list has no
@@ -89,6 +93,8 @@ or through `scripts/run_host_tests.sh`.
 ## Limits
 
 - Zone 2 is not controlled (Zone 1 only).
-- The receiver's own volume scale is reported as a 0–1 fraction (hex `00`–`64` ÷ 100).
+- The receiver's own volume scale is reported as a 0–1 fraction (hex `00`–`64` ÷ 100, or
+  `00`–`C8` ÷ 200). Until a 0.5 dB-step receiver reports a value above `64` hex, it is read on the
+  0–100 scale unless **Volume Scale** is set to `200`.
 - Power on over the network needs Network Control / Network Standby enabled on the receiver; if
   the receiver drops off the network in standby, the plugin reports it unavailable (`unknown`).

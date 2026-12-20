@@ -26,6 +26,12 @@
         "label": "eISCP Port",
         "type": "number",
         "default": 60128
+      },
+      {
+        "key": "volume_scale",
+        "label": "Volume Scale (200 for 0.5 dB steps, MVL 00-C8)",
+        "type": "number",
+        "default": 100
       }
     ],
     "default_commands": [

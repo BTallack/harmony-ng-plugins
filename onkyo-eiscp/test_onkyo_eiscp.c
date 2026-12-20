@@ -109,6 +109,45 @@ static void test_parser_and_state(void) {
     printf("  PASS eISCP stream parser and state\n");
 }
 
+static void test_volume_scale(void) {
+    onkyo_dev_t d;
+    memset(&d, 0, sizeof(d));
+    d.sock = -1;
+    dev_reset_state(&d);
+    /* 1 dB-step models: MVL 00-64, Volume 0-100 sent as is */
+    apply_message(&d, "MVL50");
+    assert(d.volume == 0x50 && dev_volume_scale(&d) == 100);
+    assert(volume_to_mvl(&d, 42) == 42 && volume_to_mvl(&d, 100) == 100 && volume_to_mvl(&d, 150) == 100);
+    /* 0.5 dB-step models: a value above 100 switches to 0-200, kept after a reconnect */
+    apply_message(&d, "MVL90");
+    assert(d.volume == 144 && dev_volume_scale(&d) == 200);
+    assert(volume_to_mvl(&d, 50) == 100 && volume_to_mvl(&d, 100) == 200);
+    apply_message(&d, "MVLC8");
+    assert(d.volume == 200);
+    dev_reset_state(&d);
+    apply_message(&d, "MVL20");
+    assert(d.volume == 0x20 && dev_volume_scale(&d) == 200);
+    /* above C8 is out of range: logged and read as the top */
+    apply_message(&d, "MVLFF");
+    assert(d.volume == 200);
+    /* configured before any value above 100 is seen */
+    memset(&d, 0, sizeof(d));
+    d.volume_scale_cfg = parse_volume_scale(200);
+    assert(dev_volume_scale(&d) == 200 && volume_to_mvl(&d, 25) == 50);
+    assert(parse_volume_scale(100) == 100 && parse_volume_scale(0) == 0 && parse_volume_scale(-5) == 0);
+
+    /* reported as 0-1 on the receiver's own scale */
+    memset(&d, 0, sizeof(d));
+    d.volume = 0x38;
+    assert(volume_milli(&d) == 560);
+    d.volume = 0x90;
+    d.volume_max_seen = 0x90;
+    assert(volume_milli(&d) == 720);
+    d.volume = 85;
+    assert(volume_milli(&d) == 425);
+    printf("  PASS volume scale 0-100 and 0-200 (0.5 dB steps)\n");
+}
+
 /* the eISCP message the plugin sent on sv, "" if none */
 static void sent_msg(int fd, char *out, size_t out_sz) {
     char pkt[128];
@@ -326,6 +365,7 @@ int main(void) {
     test_large_devices_file();
     test_packets();
     test_parser_and_state();
+    test_volume_scale();
     test_power_toggle();
     test_inputs();
     test_devices_json();
