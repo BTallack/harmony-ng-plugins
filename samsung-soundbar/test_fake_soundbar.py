@@ -149,6 +149,21 @@ try:
     check('PowerOff drops the wanted input: only the state read follows',
           requests(events(3)) == ['POST %s mode=hdmi2' % MODE, 'POST %s value=false' % SWITCH] + STATE)
 
+    reports(0.1)
+    fake.send_signal(signal.SIGVTALRM)
+    p.send('InputHDMI1', id='7', device_id='4', config=cfg)
+    ev = requests(events(1.5))
+    check('a refused input: the Hub is told, and it is not sent again',
+          [e for e in ev if e.startswith('POST')] == ['POST %s refused' % MODE]
+          and {'id': '7', 'ok': False, 'reason': 'device refused the write'} in reports(0.1))
+    late = int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000) - 4000
+    p.send('VolumeUp', id='8', ts=late, device_id='4', config=cfg)
+    p.send('PowerOff', ts=late, device_id='4', config=cfg)
+    ev = requests(events(3))
+    check('a volume press that waited 4 s is dropped and the Hub told; PowerOff still runs',
+          [e for e in ev if e.startswith('POST')] == ['POST %s value=false' % SWITCH]
+          and {'id': '8', 'ok': False, 'reason': 'waited too long'} in reports(0.1))
+
     fake.send_signal(signal.SIGALRM)   # the bar takes the step, its answer is lost
     p.send('VolumeDown', device_id='4', config=cfg)
     ev = requests(events(1.4))         # past the 1 s retransmit of other requests
@@ -181,6 +196,9 @@ try:
     check('a wrong PSK: the bar refuses it, nothing applied',
           'bad record MAC in handshake' in ev and requests(ev) == [])
     check('wrong PSK: logged as such', wait_for(lambda: p.logged('wrong PSK')))
+    p.send('PowerOn', config=dict(cfg, host='h' * 70))
+    check('a host name too long for its buffer is refused, not cut',
+          requests(events()) == [] and wait_for(lambda: p.logged('host name too long')))
     p.send('PowerOn', config=dict(cfg, psk=''))
     check('no PSK: refused before any traffic',
           requests(events()) == [] and wait_for(lambda: p.logged('set Identity')))

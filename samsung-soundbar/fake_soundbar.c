@@ -7,7 +7,7 @@
  *   fake_soundbar <udp port> <psk hex>
  * Logs one line per event on stdout. SIGUSR1 forgets the session without a word (a reboot),
  * SIGHUP answers the next input write without switching (just powered on), SIGALRM loses the
- * answer to the next write. */
+ * answer to the next write, SIGVTALRM refuses the next write. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -32,7 +32,8 @@ static char s_mode[64] = "hdmi1", s_smode[64] = "adaptive sound";   /* as big as
 static void on_usr1(int sig) { (void)sig; s_forget = 1; }
 static volatile sig_atomic_t s_slow;   /* SIGUSR2 toggles: answer after 300 ms, as the real bar */
 static void on_usr2(int sig) { (void)sig; s_slow = !s_slow; }
-static volatile sig_atomic_t s_deaf, s_lose;
+static volatile sig_atomic_t s_deaf, s_lose, s_refuse;
+static void on_vtalrm(int sig) { (void)sig; s_refuse = 1; }
 static void on_hup(int sig) { (void)sig; s_deaf = 1; }
 static void on_alrm(int sig) { (void)sig; s_lose = 1; }
 
@@ -199,7 +200,10 @@ static void on_coap(const unsigned char *d, size_t n) {
         const unsigned char *v;
         long x;
         int ok = 0;
-        if (!strcmp(path, SB_SWITCH) && (x = ocf_cbor_bool(ocf_cbor_get(pl, (size_t)(end - pl), "value"))) >= 0) {
+        if (s_refuse) {
+            s_refuse = 0;
+            printf("POST %s refused\n", path);
+        } else if (!strcmp(path, SB_SWITCH) && (x = ocf_cbor_bool(ocf_cbor_get(pl, (size_t)(end - pl), "value"))) >= 0) {
             s_power = (int)x;
             ok = printf("POST %s value=%s\n", path, x ? "true" : "false");
         } else if (!strcmp(path, SB_AUDIO) && (x = ocf_cbor_bool(ocf_cbor_get(pl, (size_t)(end - pl), "mute"))) >= 0) {
@@ -257,6 +261,7 @@ int main(int argc, char **argv) {
     signal(SIGUSR2, on_usr2);
     signal(SIGHUP, on_hup);
     signal(SIGALRM, on_alrm);
+    signal(SIGVTALRM, on_vtalrm);
     s_fd = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;

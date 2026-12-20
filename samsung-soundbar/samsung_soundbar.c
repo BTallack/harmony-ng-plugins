@@ -21,6 +21,7 @@
 #define SB_SOON_MS 1500    /* a command's effect is read this long after the last one */
 #endif
 #define SB_SOON_VOL_MS 5000   /* later after a volume key: the next tap would wait for the read */
+#define SB_LATE_MS 3000       /* a volume press that waited longer is dropped: no jump later */
 #ifndef SB_INPUT_MS
 #define SB_INPUT_MS 1000   /* between checks of a wanted input */
 #endif
@@ -65,6 +66,8 @@ static int configure(const char *buf, const plg_msg_t *m, const char **reason) {
     memset(psk, 0, sizeof psk);
     if (il != 16 || (kl != 16 && kl != 32)) {
         *reason = "set Identity (the OCF UUID) and PSK (32 or 64 hex digits)";
+    } else if (strlen(m->host) >= sizeof m->host - 1) {   /* plg_parse may have cut it */
+        *reason = "host name too long";
     } else if (port < 1 || port > 65535) {
         *reason = "bad port";
     } else if (!plg_streq(m->host, s_host) || port != s_sb.port || il != s_sb.idlen || kl != s_sb.psklen
@@ -129,6 +132,7 @@ static void note_input(const char *cmd) {
 static void handle(int fd, const char *buf) {
     plg_msg_t m;
     const char *reason = NULL;
+    char ts[24];
     int rc, repeating, steps = 1;
     uint64_t t0;
 
@@ -140,6 +144,13 @@ static void handle(int fd, const char *buf) {
     }
     repeating = plg_streq(m.command, "VolumeUp") || plg_streq(m.command, "VolumeDown");
     if (m.is_release || (!repeating && !plg_once(&m))) return;
+    plg_json_str(buf, "ts", ts, sizeof ts);
+    t0 = strtoull(ts, NULL, 10);
+    if (repeating && t0 && plg_mono_ms() > t0 + SB_LATE_MS) {
+        printf("[-] " ID ": %s waited too long, dropped\n", m.command);
+        plg_reply(fd, &m, 0, "waited too long");
+        return;
+    }
     if (configure(buf, &m, &reason)) {
         printf("[-] " ID ": %s\n", reason);
         plg_reply(fd, &m, 0, reason);
@@ -169,7 +180,8 @@ static void handle(int fd, const char *buf) {
 }
 
 /* Tells the Hub the bar's state (docs/API.md 13.4); it uses it for a device whose stateSource is
- * "plugin". The input is named as its command without "Input": HDMI1, Bluetooth. */
+ * "plugin". The input is named as its command without "Input": HDMI1, Bluetooth. Never an empty
+ * list: before the first command there is no device to report, so nothing is sent. */
 static void report(int fd, int available, int vol, int mute) {
     char dev[2 * sizeof s_dev], input[32] = "null", st[320];
     int i;
