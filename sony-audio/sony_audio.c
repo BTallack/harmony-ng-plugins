@@ -206,6 +206,13 @@ static const char *lookup_cmd_for_uri(const char *uri) {
     return NULL;
 }
 
+static const char *lookup_uri_for_cmd(const char *cmd) {
+    for (const input_map_t *m = s_inputs; m->cmd; m++) {
+        if (plg_streq(cmd, m->cmd)) return m->uri;
+    }
+    return NULL;
+}
+
 static const char *lookup_soundfield(const char *cmd) {
     for (const sf_map_t *m = s_soundfields; m->cmd; m++) {
         if (plg_streq(cmd, m->cmd)) return m->value;
@@ -229,11 +236,155 @@ static void map_input_name(const avr_dev_t *d, const char *uri, char *out, size_
                 snprintf(out, sz, "%s", d->inputs[i].name);
                 return;
             }
+            /* Also match via plugin keyCode target stored in inputs[i].command */
+            if (d->inputs[i].command[0]) {
+                const char *u2 = lookup_uri_for_cmd(d->inputs[i].command);
+                if (u2 && plg_streq(u2, uri)) {
+                    snprintf(out, sz, "%s", d->inputs[i].name);
+                    return;
+                }
+            }
         }
         return; /* unmatched against configured list: send null */
     }
     if (cmd_name) snprintf(out, sz, "%s", cmd_name);
     else snprintf(out, sz, "%s", uri);
+}
+
+/* Extract the JSON object span [obj_start, obj_end] starting at '{' with brace balancing. */
+static const char *find_obj_end(const char *start) {
+    int depth = 0, in_str = 0;
+    for (const char *p = start; *p; p++) {
+        if (in_str) {
+            if (*p == '\\' && p[1]) { p++; continue; }
+            if (*p == '"') in_str = 0;
+            continue;
+        }
+        if (*p == '"') in_str = 1;
+        else if (*p == '{') depth++;
+        else if (*p == '}') {
+            if (--depth == 0) return p;
+        }
+    }
+    return NULL;
+}
+
+/* Auto-discover devices owned by sony-audio and their configured inputs from loopback /api/inventory.
+ * Reads in a heap buffer so large Hub inventories never truncate mid-device. */
+static void refresh_inventory(void) {
+    int fd = plg_tcp_connect("127.0.0.1", HUB_API_PORT, 1000);
+    if (fd < 0) return;
+    const char *req = "GET /api/inventory HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    if (plg_send_all(fd, req, strlen(req)) != 0) { close(fd); return; }
+
+    size_t cap = 65536, len = 0;
+    char *buf = malloc(cap);
+    if (!buf) { close(fd); return; }
+    for (;;) {
+        if (len + 4096 >= cap) {
+            if (cap >= 262144) break;
+            cap *= 2;
+            char *nb = realloc(buf, cap);
+            if (!nb) break;
+            buf = nb;
+        }
+        ssize_t r = recv(fd, buf + len, cap - 1 - len, 0);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        len += (size_t)r;
+    }
+    close(fd);
+    buf[len] = '\0';
+    char *body = strstr(buf, "\r\n\r\n");
+    if (!body) { free(buf); return; }
+    body += 4;
+
+    const char *p = strstr(body, "\"devices\":");
+    if (!p) { free(buf); return; }
+    p = strchr(p, '[');
+    if (!p) { free(buf); return; }
+    p++;
+
+    while (*p) {
+        const char *os = strchr(p, '{');
+        if (!os) break;
+        const char *oe = find_obj_end(os);
+        if (!oe) break;
+        size_t olen = (size_t)(oe - os + 1);
+        char *obj = malloc(olen + 1);
+        if (!obj) break;
+        memcpy(obj, os, olen);
+        obj[olen] = '\0';
+
+        char plug[48];
+        plg_json_str(obj, "plugin", plug, sizeof(plug));
+        if (strcmp(plug, ID) == 0) {
+            char dev_id[32], host[64];
+            plg_json_str(obj, "id", dev_id, sizeof(dev_id));
+            plg_json_str(obj, "host", host, sizeof(host));
+            int port = SONY_AUDIO_PORT, zone = 1;
+            const char *cfg = strstr(obj, "\"config\":");
+            if (cfg) {
+                long cp = plg_json_int(cfg, "port", SONY_AUDIO_PORT);
+                long cz = plg_json_int(cfg, "zone", 1);
+                if (cp >= 1 && cp <= 65535) port = (int)cp;
+                if (cz >= 1 && cz <= 3) zone = (int)cz;
+            }
+            if (dev_id[0] && host[0]) {
+                avr_dev_t *d = NULL;
+                for (int i = 0; i < s_n_devs; i++) {
+                    if (strcmp(s_devs[i].id, dev_id) == 0) { d = &s_devs[i]; break; }
+                }
+                if (!d && s_n_devs < MAX_DEVS) {
+                    d = &s_devs[s_n_devs++];
+                    memset(d, 0, sizeof(*d));
+                    snprintf(d->id, sizeof(d->id), "%s", dev_id);
+                    d->max_volume = 74;
+                    d->volume = -1;
+                    snprintf(d->power, sizeof(d->power), "unknown");
+                }
+                if (d) {
+                    snprintf(d->host, sizeof(d->host), "%s", host);
+                    d->port = port;
+                    d->zone = zone;
+                    /* Parse inputs array: [{"name":"GAME","command":"InputGame"}, ...] */
+                    const char *ins = strstr(obj, "\"inputs\":");
+                    if (ins) {
+                        const char *ia = strchr(ins, '[');
+                        const char *ie = ia ? strchr(ia, ']') : NULL;
+                        if (ia && ie) {
+                            d->n_inputs = 0;
+                            const char *ip = ia + 1;
+                            while (ip < ie && d->n_inputs < MAX_INPUTS) {
+                                const char *io = strchr(ip, '{');
+                                if (!io || io >= ie) break;
+                                const char *ioe = strchr(io, '}');
+                                if (!ioe || ioe > ie) break;
+                                size_t ilen = (size_t)(ioe - io + 1);
+                                char ibuf[256];
+                                if (ilen >= sizeof(ibuf)) ilen = sizeof(ibuf) - 1;
+                                memcpy(ibuf, io, ilen);
+                                ibuf[ilen] = '\0';
+                                char iname[64], icmd[64];
+                                plg_json_str(ibuf, "name", iname, sizeof(iname));
+                                plg_json_str(ibuf, "command", icmd, sizeof(icmd));
+                                if (iname[0]) {
+                                    snprintf(d->inputs[d->n_inputs].name, sizeof(d->inputs[0].name), "%s", iname);
+                                    snprintf(d->inputs[d->n_inputs].command, sizeof(d->inputs[0].command), "%s", icmd);
+                                    d->n_inputs++;
+                                }
+                                ip = ioe + 1;
+                            }
+                        }
+                    }
+                    /* Build uri->command mapping for renamed commands like InputGame -> InputGAME */
+                }
+            }
+        }
+        free(obj);
+        p = oe + 1;
+    }
+    free(buf);
 }
 
 static void report_all_states(int force) {
@@ -502,17 +653,26 @@ int main(int argc, char **argv) {
     if (s_session == 0) s_session = 1;
 
     char buf[4096];
+    refresh_inventory();
+    s_last_inv_ms = plg_mono_ms();
+    if (s_n_devs > 0) {
+        report_all_states(1);
+        s_last_poll_ms = plg_mono_ms();
+    }
     while (plg_running) {
         int r = plg_recv(fd, buf, sizeof(buf), 500);
         if (r > 0) {
             handle_dgram(buf);
         }
         uint64_t now = plg_mono_ms();
+        if (now - s_last_inv_ms >= INV_REFRESH_MS) {
+            s_last_inv_ms = now;
+            refresh_inventory();
+        }
         if (s_n_devs > 0 && now - s_last_poll_ms >= POLL_INTERVAL_MS) {
             s_last_poll_ms = now;
             report_all_states(0);
         }
-        (void)s_last_inv_ms;
     }
     close(fd);
     unlink(sock_path);
