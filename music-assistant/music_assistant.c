@@ -41,6 +41,7 @@
 #define MAX_DEVS 16
 #define MAX_PLAYERS 16
 #define QUEUE_LEN 16
+#define NO_PLAYER "Music Assistant has no such player"
 
 /* ---- The server, the players and the Hub's devices ---- */
 
@@ -63,6 +64,7 @@ typedef struct {
     int look_msg, vol_msg, seek_msg; /* message id on its way, 0 none */
     uint64_t play_at;      /* the last Play or PlayPause, 0 after a Pause or Stop */
     uint64_t step_at, vol_at, skip_at, seek_at; /* *_at of the last key, of the last message */
+    plg_msg_t held;        /* a command whose answer waits for the lookup; no id: none */
 } player_t;
 
 typedef struct {
@@ -96,6 +98,7 @@ static int s_auth_msg;
 static char s_version[24];
 static char s_in[131072];    /* one message; a longer one is cut, and what was cut is not used */
 
+static int s_sock = -1;      /* the plugin's datagram socket, for the answers to commands */
 static int s_state_on, s_dirty;
 static uint64_t s_reported;
 static uint64_t s_pair_until; /* the Check connection button waits for an answer */
@@ -163,6 +166,12 @@ static void drop_jobs(const char *why) {
     }
 }
 
+/* Answers the command that waited for this player's lookup: why not, or NULL for ok */
+static void held_reply(player_t *p, const char *why) {
+    plg_reply(s_sock, &p->held, !why, why);
+    p->held.id[0] = '\0';
+}
+
 static void disconnect(const char *why) {
     if (s_st != ST_OFF) printf("[-] " ID ": %s\n", why);
     ws_close(&s_ws);
@@ -173,6 +182,7 @@ static void disconnect(const char *why) {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         s_p[i].asked = s_p[i].available = 0;
         s_p[i].vol_msg = s_p[i].seek_msg = 0; /* no result will come */
+        held_reply(&s_p[i], NULL); /* the command itself waits for the next connection */
     }
     s_dirty = 1;
 }
@@ -363,6 +373,7 @@ static void player_found(int i, const char *obj) {
         p->pid[0] = '\0';
         printf("[-] " ID ": Music Assistant has no player '%s' (or this user may not use it)\n", p->want);
         drop_player_jobs(i);
+        held_reply(p, NO_PLAYER);
         pair_players();
         return;
     }
@@ -370,6 +381,7 @@ static void player_found(int i, const char *obj) {
     player_update(p, obj);
     s_dirty = 1;
     printf("[+] " ID ": player '%s' is %s\n", p->want, pid);
+    held_reply(p, NULL);
     pair_players();
 }
 
@@ -489,34 +501,31 @@ static void flush_out(void) {
     }
 }
 
-static void push(int player, const char *cmd, const char *args) {
-    if (s_qlen == QUEUE_LEN) {
-        printf("[-] " ID ": too many commands waiting, %s dropped\n", cmd);
-        return;
-    }
+/* This and the functions below that take a command: NULL when it was taken, else why not */
+static const char *push(int player, const char *cmd, const char *args) {
+    if (s_qlen == QUEUE_LEN) return "too many commands waiting";
     job_t *j = &s_q[s_qlen++];
     snprintf(j->cmd, sizeof(j->cmd), "players/cmd/%s", cmd);
     snprintf(j->args, sizeof(j->args), "%s", args);
     j->player = player;
     j->at = plg_mono_ms();
+    return NULL;
 }
 
 /* A volume step: from the last target while the steps go on, else from the player's volume.
  * Steps before the volume is known have nothing to start from. */
-static void volume_step(player_t *p, int group, long step, int max) {
+static const char *volume_step(player_t *p, int group, long step, int max) {
     uint64_t now = plg_mono_ms();
     int going = p->step_at && now - p->step_at < TARGET_MS && p->group == group;
     int base = going ? p->target : p->vol[group];
-    if (base < 0) {
-        printf("[-] " ID ": the volume of '%s' is not known\n", p->want);
-        return;
-    }
+    if (base < 0) return "the player's volume is not known";
     long t = base + step;
     if (step > 0 && t > max) t = base > max ? base : max; /* louder than max already: up never lowers it */
     p->target = t < 0 ? 0 : (int)t;
     p->group = group;
     p->dirty = 1;
     p->step_at = now;
+    return NULL;
 }
 
 /* ---- Settings ---- */
@@ -579,11 +588,104 @@ static void seek_step(player_t *p, long seconds) {
     p->skip_at = plg_mono_ms();
 }
 
-static void scan_end(void) {
-    if (s_scan.active && !s_scan.scanned) push(s_scan.player, s_scan.fwd ? "next" : "previous", "");
+static const char *scan_end(void) {
+    int skip = s_scan.active && !s_scan.scanned;
     s_scan.active = 0;
+    return skip ? push(s_scan.player, s_scan.fwd ? "next" : "previous", "") : NULL;
 }
 
+/* *player: whose command it is, once known */
+static const char *run_command(const char *buf, const plg_msg_t *m, player_t **player) {
+    if (m->stale) return "the repeat waited too long";
+    if (!m->command[0]) return "no command";
+    server_t srv;
+    char want[96];
+    plg_json_str(buf, "player", want, sizeof(want));
+    if (cfg_server(buf, &srv) != 0 || !want[0]) return "the device needs a server address, a token and a player";
+    if (!same_server(&srv, &s_srv)) s_inv.next = 0; /* the settings changed: the reports need them too */
+    use_server(&srv);
+    int i = player_get(want);
+    if (i < 0) return "more players than the plugin has room for";
+    player_t *p = *player = &s_p[i];
+    int group = plg_json_true(buf, "group_volume");
+    int max = (int)plg_json_num(buf, "max_volume", 100, 1, 100);
+    long seek = plg_json_num(buf, "seek_step", 10, 1, 3600);
+    if (s_refused) return "Music Assistant refused the token";
+    if (s_st == ST_OFF && plg_once(m)) { /* a key does not wait for the next try */
+        uint64_t soon = plg_mono_ms() + 1000;
+        if (s_retry_at > soon) s_retry_at = soon;
+    }
+    if (s_st == ST_READY && p->asked == 3 && !p->pid[0]) {
+        if (!plg_once(m)) return NO_PLAYER;
+        p->asked = 0; /* looked up again: perhaps it is there now */
+    }
+
+    int up = plg_streq(m->command, "VolumeUp");
+    if (up || plg_streq(m->command, "VolumeDown")) {
+        if (m->is_release) return NULL;
+        long st = plg_json_num(buf, m->is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
+        return volume_step(p, group, up ? st : -st, max);
+    }
+    int fwd = plg_streq(m->command, "SeekForward");
+    if (fwd || plg_streq(m->command, "SeekBack")) {
+        if (!m->is_release) seek_step(p, fwd ? seek : -seek);
+        return NULL;
+    }
+    fwd = plg_streq(m->command, "FastForward");
+    if (fwd || plg_streq(m->command, "Rewind")) { /* tapped: next or previous. Held: seek */
+        if (m->is_tap) return push(i, fwd ? "next" : "previous", "");
+        if (m->is_release) return scan_end();
+        if (m->is_press || !s_scan.active) { /* a repeat with no press: its press was lost */
+            scan_end();
+            s_scan.player = i;
+            s_scan.fwd = fwd;
+            s_scan.active = 1;
+            s_scan.scanned = 0;
+        }
+        if (m->is_repeat) {
+            s_scan.scanned = 1;
+            seek_step(p, fwd ? seek : -seek);
+        }
+        s_scan.last = plg_mono_ms();
+        return NULL;
+    }
+    if (!plg_once(m)) return NULL; /* everything else acts once per button */
+    if (plg_streq(m->command, "SetVolume")) {
+        p->target = m->value < 0 ? 0 : m->value > max ? max : (int)m->value;
+        p->group = group;
+        p->dirty = 1;
+        p->step_at = plg_mono_ms();
+        return NULL;
+    }
+    const char *why;
+    int toggle = plg_streq(m->command, "MuteToggle"), on = plg_streq(m->command, "MuteOn");
+    if (toggle || on || plg_streq(m->command, "MuteOff")) {
+        if (toggle) on = p->muted[group] != 1;
+        why = push(i, group ? "group_volume_mute" : "volume_mute", on ? ",\"muted\":true" : ",\"muted\":false");
+        if (!why) set_int(&p->muted[group], on); /* so that a second press at once turns it back */
+        return why;
+    }
+    if (plg_streq(m->command, "PowerOff")) { /* for activities that end */
+        int played = p->play_at && plg_mono_ms() - p->play_at < PLAY_SEEN_MS;
+        if (s_st == ST_READY && p->playing[0] && strcmp(p->playing, "playing") != 0 && !played) return NULL;
+        why = push(i, "pause", "");
+        if (!why) p->play_at = 0;
+        return why;
+    }
+    static const char *const names[][2] = {{"PlayPause", "play_pause"}, {"Play", "play"}, {"Pause", "pause"},
+                                           {"Stop", "stop"}, {"Next", "next"}, {"Previous", "previous"}};
+    for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
+        if (!plg_streq(m->command, names[k][0])) continue;
+        why = push(i, names[k][1], "");
+        if (!why && k < 2) p->play_at = plg_mono_ms(); /* PlayPause, Play */
+        else if (!why && k < 4) p->play_at = 0;        /* Pause, Stop */
+        return why;
+    }
+    return "unknown command";
+}
+
+/* One datagram. Every command is answered, for a sequence step with stopOnError: ok once it is
+ * queued, after the player's lookup when that is on its way. */
 static void handle(const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
@@ -593,101 +695,11 @@ static void handle(const char *buf) {
         s_inv.next = 0;
         return;
     }
-    if (m.stale || !m.command[0]) return;
-    server_t srv;
-    char want[96];
-    plg_json_str(buf, "player", want, sizeof(want));
-    if (cfg_server(buf, &srv) != 0 || !want[0]) {
-        if (plg_once(&m)) printf("[-] " ID ": the device needs a server address, a token and a player\n");
-        return;
-    }
-    if (!same_server(&srv, &s_srv)) s_inv.next = 0; /* the settings changed: the reports need them too */
-    use_server(&srv);
-    int i = player_get(want);
-    if (i < 0) {
-        printf("[-] " ID ": more than %d players\n", MAX_PLAYERS);
-        return;
-    }
-    player_t *p = &s_p[i];
-    int group = plg_json_true(buf, "group_volume");
-    int max = (int)plg_json_num(buf, "max_volume", 100, 1, 100);
-    long seek = plg_json_num(buf, "seek_step", 10, 1, 3600);
-    if (s_refused) {
-        if (plg_once(&m)) printf("[-] " ID ": not signed in: Music Assistant refused the token\n");
-        return;
-    }
-    if (s_st == ST_OFF && plg_once(&m)) { /* a key does not wait for the next try */
-        uint64_t soon = plg_mono_ms() + 1000;
-        if (s_retry_at > soon) s_retry_at = soon;
-    }
-    if (s_st == ST_READY && p->asked == 3 && !p->pid[0] && plg_once(&m)) p->asked = 0; /* perhaps it is there now */
-
-    int up = plg_streq(m.command, "VolumeUp");
-    if (up || plg_streq(m.command, "VolumeDown")) {
-        if (m.is_release) return;
-        long st = plg_json_num(buf, m.is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
-        volume_step(p, group, up ? st : -st, max);
-        return;
-    }
-    int fwd = plg_streq(m.command, "SeekForward");
-    if (fwd || plg_streq(m.command, "SeekBack")) {
-        if (!m.is_release) seek_step(p, fwd ? seek : -seek);
-        return;
-    }
-    fwd = plg_streq(m.command, "FastForward");
-    if (fwd || plg_streq(m.command, "Rewind")) { /* tapped: next or previous. Held: seek */
-        if (m.is_tap) {
-            push(i, fwd ? "next" : "previous", "");
-        } else if (m.is_release) {
-            scan_end();
-        } else {
-            if (m.is_press || !s_scan.active) { /* a repeat with no press: its press was lost */
-                scan_end();
-                s_scan.player = i;
-                s_scan.fwd = fwd;
-                s_scan.active = 1;
-                s_scan.scanned = 0;
-            }
-            if (m.is_repeat) {
-                s_scan.scanned = 1;
-                seek_step(p, fwd ? seek : -seek);
-            }
-            s_scan.last = plg_mono_ms();
-        }
-        return;
-    }
-    if (!plg_once(&m)) return; /* everything else acts once per button */
-    if (plg_streq(m.command, "SetVolume")) {
-        p->target = m.value < 0 ? 0 : m.value > max ? max : (int)m.value;
-        p->group = group;
-        p->dirty = 1;
-        p->step_at = plg_mono_ms();
-        return;
-    }
-    int toggle = plg_streq(m.command, "MuteToggle"), on = plg_streq(m.command, "MuteOn");
-    if (toggle || on || plg_streq(m.command, "MuteOff")) {
-        if (toggle) on = p->muted[group] != 1;
-        set_int(&p->muted[group], on); /* so that a second press at once turns it back */
-        push(i, group ? "group_volume_mute" : "volume_mute", on ? ",\"muted\":true" : ",\"muted\":false");
-        return;
-    }
-    if (plg_streq(m.command, "PowerOff")) { /* for activities that end */
-        int played = p->play_at && plg_mono_ms() - p->play_at < PLAY_SEEN_MS;
-        if (s_st == ST_READY && p->playing[0] && strcmp(p->playing, "playing") != 0 && !played) return;
-        p->play_at = 0;
-        push(i, "pause", "");
-        return;
-    }
-    static const char *const names[][2] = {{"PlayPause", "play_pause"}, {"Play", "play"}, {"Pause", "pause"},
-                                           {"Stop", "stop"}, {"Next", "next"}, {"Previous", "previous"}};
-    for (size_t k = 0; k < sizeof(names) / sizeof(names[0]); k++) {
-        if (!plg_streq(m.command, names[k][0])) continue;
-        if (k < 2) p->play_at = plg_mono_ms(); /* PlayPause, Play */
-        else if (k < 4) p->play_at = 0;        /* Pause, Stop */
-        push(i, names[k][1], "");
-        return;
-    }
-    printf("[-] " ID ": unknown command '%s'\n", m.command);
+    player_t *p = NULL;
+    const char *why = run_command(buf, &m, &p);
+    if (why && plg_once(&m)) printf("[-] " ID ": %s refused: %s\n", m.command, why);
+    if (!why && s_st == ST_READY && p->asked != 3 && plg_once(&m) && !p->held.id[0]) p->held = m;
+    else plg_reply(s_sock, &m, !why, why);
 }
 
 /* ---- State reports ---- */
@@ -761,6 +773,7 @@ int main(int argc, char **argv) {
     char path[128];
     int fd = plg_open(argc, argv, ID, path, sizeof(path));
     if (fd < 0) return 1;
+    s_sock = fd;
     static char buf[8192];
     const char *hub = getenv("HARMONY_HUB_SOCKET"); /* older firmware takes no reports */
     s_state_on = hub && hub[0];

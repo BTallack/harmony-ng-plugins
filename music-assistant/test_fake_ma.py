@@ -124,12 +124,16 @@ if os.path.exists(hub_sock):
     os.unlink(hub_sock)
 rx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 rx.bind(hub_sock)
-reports, report_at = [], []
+reports, report_at, replies = [], [], {}
 
 
 def listen():
     while True:
-        reports.append(json.loads(rx.recv(8192)))
+        d = json.loads(rx.recv(8192))
+        if 'id' in d:
+            replies.setdefault(d['id'], []).append(d)
+            continue
+        reports.append(d)
         report_at.append(time.time())
 
 
@@ -150,6 +154,20 @@ p = Plugin(BIN, WORK, 'music-assistant', {'HARMONY_HUB_SOCKET': hub_sock})
 def key(command, action='tap', cfg=None, **f):
     p.send(command, action, config=dict({'host': '127.0.0.1', 'port': MA_PORT, 'token': TOKEN,
                                          'player': 'living room'}, **(cfg or {})), **f)
+
+
+def answer(command, action='tap', ok=True, reason='', cfg=None):
+    """The plugin's one answer to a command with an id is this one"""
+    answer.n += 1
+    i = 'r%d' % answer.n
+    key(command, action, cfg, id=i)
+    wait_for(lambda: i in replies)
+    time.sleep(0.05)
+    got = replies.get(i, [])
+    return len(got) == 1 and got[0]['ok'] is ok and reason in got[0].get('reason', '') and bool(got[0].get('reason')) != ok
+
+
+answer.n = 0
 
 
 def pair():
@@ -222,6 +240,22 @@ key('MuteToggle')
 check('unmute', wait_for(lambda: ma.got('volume_mute')[-1]['muted'] is False))
 key('MuteOn', cfg={'player': 'up_b', 'group_volume': True})
 check('mute of the group', wait_for(lambda: ma.got('group_volume_mute') == [{'player_id': 'up_b', 'muted': True}]))
+
+print('[*] answers')
+n = len(replies)
+key('MuteOff')
+time.sleep(0.2)
+check('no answer to a command without an id', len(replies) == n)
+for k in ('Next', 'SetVolume', 'VolumeUp', 'SeekForward', 'MuteOff', 'PowerOff', 'Rewind'):
+    check('%s is accepted' % k, answer(k))
+check('so are press, repeat and release', all(answer('FastForward', a) for a in ('press', 'repeat', 'release')))
+check('an unknown command is refused', answer('Dance', ok=False, reason='unknown command'))
+for k in ('host', 'token', 'player'):
+    check('a device without its %s is refused' % k, answer('Play', ok=False, reason='needs a server', cfg={k: ''}))
+ma.players['RINCON_A'].update(volume_level=30, volume_muted=False)
+ma.event('RINCON_A')
+time.sleep(3.2)  # the volume steps start from the player's volume again
+ma.cmds.clear()
 
 print('[*] volume')
 ma.volume_delay = 0.4
@@ -322,7 +356,10 @@ n, v = len(ma.auths), len(ma.got('skip'))
 check('a server that is not ready is tried again', wait_for(lambda: len(ma.auths) >= n + 2, 5))
 check('the Hub sees it away', wait_for(lambda: state('8', available=False, power='unknown', volume=None), 4))
 key('SeekForward')
-key('Next')
+check('a command that waits for the connection is accepted', answer('Next'))
+check('until too many wait', [answer('Next') for _ in range(15)] == [True] * 15 and
+      answer('Next', ok=False, reason='too many commands'))
+check('a mute that finds no room is refused', answer('MuteOn', ok=False, reason='too many commands'))
 n = len(ma.got('next'))
 time.sleep(3)
 ma.auth_error = None
@@ -332,9 +369,14 @@ check('keys from long before are dropped', len(ma.got('next')) == n and len(ma.g
 
 print('[*] wrong settings')
 n = len(ma.cmds)
-key('Play', cfg={'player': 'Nowhere'})
+check('the first command for an unknown player is refused', answer('Play', ok=False, reason='no such player', cfg={'player': 'Nowhere'}))
 check('an unknown player is looked up by name and by ID, then logged', wait_for(lambda: p.logged("no player 'Nowhere'")))
+check('and so is the next one', answer('Play', ok=False, reason='no such player', cfg={'player': 'Nowhere'}))
 check('and gets no command', not [1 for _, c, _ in ma.cmds[n:] if c == 'players/cmd/play'])
+ma.players['up_b']['name'] = 'Nowhere'
+n = len(ma.got('next'))
+check('a player that has the name by now gets the first key', answer('Next', cfg={'player': 'Nowhere'}) and
+      wait_for(lambda: len(ma.got('next')) == n + 1) and ma.got('next')[-1] == {'player_id': 'up_b'})
 for i in range(20):
     key('Play', cfg={'player': 'Old name %d' % i})
     time.sleep(0.05)
@@ -348,6 +390,7 @@ n = len(ma.auths)
 key('Play')
 time.sleep(2)
 check('and not tried again', len(ma.auths) == n)
+check('its commands are refused', answer('Play', ok=False, reason='refused the token'))
 s = pair()
 check('Check connection says so', s.get('ok') is False and 'refused the token' in s['message'])
 ma.token = 'new'

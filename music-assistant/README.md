@@ -70,6 +70,9 @@ out when the key is released.
 - **Groups.** Music Assistant sends play, pause, skip and seek for a grouped player to its group.
 - The plugin reads the Hub's device list once a minute to know which server to connect to, so a
   changed setting takes up to a minute to count, or until the next key press.
+- **Sequences.** The plugin answers every command, so a sequence step with `stopOnError` stops when
+  a setting is missing, the token was refused, the player is not known, too many commands wait, or
+  the command is unknown. A command that waits for the connection counts as accepted.
 - Log: `/tmp/plugins/music-assistant.log`.
 
 ## Device state
