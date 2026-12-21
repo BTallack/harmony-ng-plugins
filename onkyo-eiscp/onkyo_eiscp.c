@@ -691,7 +691,7 @@ PLG_FN int j_int(jcur *j, int *out) {
  * device, and a field left null (in any of them) must read as absent, not as malformed */
 PLG_FN int j_null(jcur *j) {
     j_ws(j);
-    if (strncmp(j->p, "null", 4) != 0) return 0;
+    if (strncmp(j->p, "null", 4) != 0 || (j->p[4] && !strchr(",}] \t\r\n", j->p[4]))) return 0;
     j->p += 4;
     return 1;
 }

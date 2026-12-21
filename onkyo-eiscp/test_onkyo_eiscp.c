@@ -347,6 +347,17 @@ static void test_devices_json(void) {
     assert(out[0].port == DEFAULT_PORT && out[0].ninputs == 1 && strcmp(out[0].inputs[0], "TV/CD") == 0);
     assert(strcmp(out[1].device_id, "8") == 0 && out[1].host[0] == '\0' && out[1].ninputs == 0);
 
+    /* null only as a whole token: "nullx" is no null, and malformed */
+    jcur jn = {"null}"};
+    assert(j_null(&jn) == 1 && *jn.p == '}');
+    jn.p = "null";
+    assert(j_null(&jn) == 1 && !*jn.p);
+    jn.p = "nullx";
+    assert(j_null(&jn) == 0 && *jn.p == 'n');
+    assert(parse_devices_json("{\"devices\": [{\"id\": \"5\", \"plugin\": \"onkyo-eiscp\", \"config\": nullx}]}",
+                              out, MAX_DEVS, &n) != 0);
+    assert(parse_devices_json("{\"devices\": [{\"id\": \"5\", \"plugin\": \"onkyo-eiscp\", \"inputs\": [nullx]}]}",
+                              out, MAX_DEVS, &n) != 0);
     assert(parse_devices_json("not json", out, MAX_DEVS, &n) != 0);
     assert(parse_devices_json("{\"devices\": [{\"id\": \"1\", \"plugin\": \"onkyo-eiscp\", \"config\": {\"host\": \"a\"}}", out, MAX_DEVS, &n) != 0);
     printf("  PASS devices.json reader\n");
