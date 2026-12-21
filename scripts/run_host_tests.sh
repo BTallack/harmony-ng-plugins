@@ -71,6 +71,12 @@ timeout 60 python3 "$ROOT/switch2-wake/test_fake_btstack.py" "$WORK/switch2_wake
 echo "[*] onkyo-eiscp self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/onkyo-eiscp/test_onkyo_eiscp.c" -o "$WORK/onkyo_eiscp_selfcheck"
 "$WORK/onkyo_eiscp_selfcheck"
+echo "[*] yamaha-musiccast self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/yamaha-musiccast/test_yamaha_musiccast.c" -o "$WORK/yamaha_musiccast_selfcheck"
+"$WORK/yamaha_musiccast_selfcheck"
+echo "[*] denon-avr self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/denon-avr/test_denon_avr.c" -o "$WORK/denon_avr_selfcheck"
+"$WORK/denon_avr_selfcheck"
 
 echo "[*] wol"
 gcc -Wall -Werror -I"$ROOT/common" "$ROOT/wol/wol.c" -o "$WORK/wol"
@@ -136,5 +142,7 @@ build_tv template my_plugin.c test_my_plugin.py
 build_tv onkyo-eiscp onkyo_eiscp.c test_fake_onkyo.py
 build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 \
     -DHEARTBEAT_MS=3000 -DOFFLINE_POLL_MS=700 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000
+build_tv yamaha-musiccast yamaha_musiccast.c test_fake_yamaha.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DPOLL_ACTIVE_MS=30000 -DPOLL_IDLE_MS=30000 -DOFFLINE_RETRY_MS=1500
+build_tv denon-avr denon_avr.c test_fake_denon.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DREPORT_SETTLE_MS=50 -DHTTP_POLL_ACTIVE_MS=300 -DHTTP_POLL_IDLE_MS=1000 -DCMD_ONLY_IDLE_MS=400
 
 echo "[+] Host tests passed"
