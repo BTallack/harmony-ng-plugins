@@ -18,8 +18,8 @@ The Hub makes its 2048-bit RSA key once, at the plugin's first start. This can t
 | Commands | Notes |
 | :--- | :--- |
 | `DirectionUp` `DirectionDown` `DirectionLeft` `DirectionRight` `VolumeUp` `VolumeDown` `Rewind` `FastForward` | A held button repeats. |
-| `Select` `Back` `Home` `Menu` `Mute` `Play` `PlayPause` `Stop` `Next` `Previous` | Once per press. Held on the virtual remote: a long press. |
-| `Pause` `0` to `9` | Once per press, through `input keyevent`. |
+| `Select` `Back` `Home` `Menu` `Mute` `Play` `Pause` `PlayPause` `Stop` `Next` `Previous` | Once per press. Held on the virtual remote: a long press. |
+| `0` to `9` | Once per press, through `input keyevent`. |
 | `longpress:<key>` | A long press, for example `longpress:Home`. |
 | `PowerOn` | Wakes the device over ADB, else with Wake-on-LAN. |
 | `PowerOff` (`Sleep`) `PowerToggle` `Reboot` `WakeOnLan` | |
@@ -42,7 +42,11 @@ quick presses fall behind.
 - A key from the virtual remote may wake a sleeping device, which `input keyevent` does not.
 - A device without the tool, or where it fails (some Fire OS and vendor builds), gets
   `input keyevent`. The plugin tries the virtual remote again after 10 minutes.
-- `longpress:`, `text:`, `Pause`, the digits and the power keys always use `input`.
+- `longpress:`, `text:`, the digits and the power keys always use `input`.
+- Each registration gets a name of its own (`Harmony-NG Remote` and four hex digits), so a remote
+  that an earlier connection left on the device is not taken for the new one.
+- The remote uses USB ID `1209:0001`, the [pid.codes](https://pid.codes) test ID. Android has no
+  key layout file for it, so its generic layout maps the keys. It is not a product ID of its own.
 
 ## Behavior
 

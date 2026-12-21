@@ -40,15 +40,16 @@
 
 /* The virtual remote: one Consumer Control collection with a single 16-bit usage, so the device
  * sees a remote (a keyboard without letters: the on-screen keyboard stays). vid 0x1209 has no key
- * layout file on Android, so Generic.kl maps the keys. */
+ * layout file on Android, so Generic.kl maps the keys. 0x1209:0x0001 is the pid.codes test ID:
+ * no product of its own, chosen for having no key layout file (see the README). */
 #define HID_NAME "Harmony-NG Remote"
 #define HID_SVC "shell:hid -"
-#define HID_REGISTER "{\"id\":1,\"command\":\"register\",\"name\":\"" HID_NAME "\",\"vid\":4617,\"pid\":1," \
+#define HID_REGISTER_FMT "{\"id\":1,\"command\":\"register\",\"name\":\"%s\",\"vid\":4617,\"pid\":1," \
     "\"bus\":\"usb\",\"descriptor\":[5,12,9,1,161,1,21,0,38,255,3,25,0,42,255,3,117,16,149,1,129,0,192]}\n"
 #define HID_REPORT "{\"id\":1,\"command\":\"report\",\"report\":[%d,%d]}\n"
 /* The remote is usable once Android's input reader lists it (0.3-0.9 s after registering).
  * The last test sets the exit status. */
-#define HID_LISTED "n=0; until dumpsys input | grep -q '" HID_NAME "'; do n=$((n+1)); " \
+#define HID_LISTED_FMT "n=0; until dumpsys input | grep -q '%s'; do n=$((n+1)); " \
     "[ $n -lt 10 ] || break; sleep 0.2; done; [ $n -lt 10 ]"
 
 static const char *data_dir;
@@ -310,8 +311,9 @@ static int adb_map_keycode(const char *cmd, int *repeat) {
     return cmd[0] >= '0' && cmd[0] <= '9' && !cmd[1] ? 7 + (cmd[0] - '0') : -1;
 }
 
-/* The Consumer page usage of a key on the virtual remote, 0 for none: Pause is BREAK in
- * Generic.kl, and power, wake, sleep and digits have no usage that maps to them. */
+/* The Consumer page usage of a key on the virtual remote, 0 for none. Linux maps Pause (0xB1) to
+ * KEY_PAUSECD, MEDIA_PAUSE in Generic.kl. Digits have no usage; the power keys stay on input
+ * keyevent, so that PowerOn can tell a device that did not answer (Wake-on-LAN) from one that did. */
 static int adb_map_usage(const char *cmd) {
     static const struct { const char *name; int usage; } usages[] = {
         {"Menu", 0x40},        {"Select", 0x41},      {"Enter", 0x41},       {"OK", 0x41},
@@ -319,6 +321,7 @@ static int adb_map_usage(const char *cmd) {
         {"Left", 0x44},        {"DirectionLeft", 0x44}, {"Right", 0x45},     {"DirectionRight", 0x45},
         {"Play", 0xB0},        {"FastForward", 0xB3}, {"Rewind", 0xB4},      {"Next", 0xB5},
         {"Previous", 0xB6},    {"Stop", 0xB7},        {"PlayPause", 0xCD},   {"Mute", 0xE2},
+        {"Pause", 0xB1},
         {"VolumeUp", 0xE9},    {"VolumeDown", 0xEA},  {"Home", 0x223},       {"Back", 0x224},
     };
     for (size_t i = 0; i < sizeof(usages) / sizeof(usages[0]); i++)
@@ -389,6 +392,14 @@ static int hid_unusable(const char *host, int port, const char *why) {
     return 0;
 }
 
+/* A name of its own for each registration: a remote an earlier connection left listed on the
+ * device (it has not noticed yet that the connection is gone) must not pass for this one */
+static void hid_name_new(uint32_t id, char *out, size_t sz) {
+    unsigned char r[2] = {0, 0};
+    plg_random(r, sizeof(r));
+    snprintf(out, sz, HID_NAME " %04x", (unsigned)((r[0] << 8 | r[1]) ^ (id & 0xFFFF)));
+}
+
 /* The virtual remote on the device: 1 ready, 0 not usable there (keys go through input keyevent),
  * -1 no connection to the device (g_err says why) */
 static int hid_start(const char *host, int port) {
@@ -406,8 +417,12 @@ static int hid_start(const char *host, int port) {
         return fail("connection lost");
     }
     if (hid_await() != 0) return g_fd < 0 ? -1 : hid_unusable(host, port, "refused");
-    if (hid_write(HID_REGISTER) != 0) return g_fd < 0 ? -1 : hid_unusable(host, port, "no hid tool");
-    if (adb_shell(host, port, HID_LISTED) != 0) {
+    char name[40], reg[256], listed[160];
+    hid_name_new(id, name, sizeof(name));
+    snprintf(reg, sizeof(reg), HID_REGISTER_FMT, name);
+    snprintf(listed, sizeof(listed), HID_LISTED_FMT, name);
+    if (hid_write(reg) != 0) return g_fd < 0 ? -1 : hid_unusable(host, port, "no hid tool");
+    if (adb_shell(host, port, listed) != 0) {
         /* a check that ran too long closed the connection: input keyevent opens a new one */
         int slow = plg_streq(g_err, "still running: stopped");
         if (g_fd < 0 && !slow) return -1;
@@ -557,13 +572,14 @@ int main(int argc, char **argv) {
         int conn = g_fd >= 0;
         int pr = poll(pfd, conn ? 2 : 1, g_hid.down ? 100 : 500);
         if (pr < 0 && errno != EINTR) break;
-        hid_hold_check();
         if (pr > 0 && conn && g_fd == pfd[1].fd && (pfd[1].revents & (POLLIN | POLLERR | POLLHUP))) adb_idle_read();
         if (pr > 0 && (pfd[0].revents & POLLIN)) {
             int r = plg_recv(sock, buf, sizeof(buf), 0);
             if (r < 0) break;
             if (r > 0) handle(sock, buf);
         }
+        /* after the datagram: a repeat that came right at the deadline keeps the key down */
+        hid_hold_check();
     }
     adb_close_conn();
     close(sock);

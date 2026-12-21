@@ -24,6 +24,7 @@ MARK = '\necho HNG_EXIT=$?'
 ran, auths, conns = [], [], []
 hid_log, keys = [], []  # the virtual remote: its stream and checks; usages reported (0: all up)
 hid_now = {}            # the open remote stream: c, local, remote
+names_seen = set()      # every registered name: each registration takes a new one
 trusted = False   # the user chose Always allow
 accept = True     # what the user answers
 
@@ -54,8 +55,10 @@ def hid_write(c, local, remote, data, registered):
         obj = json.loads(line)
         assert obj['id'] == 1
         if obj['command'] == 'register':
-            assert obj['name'] == 'Harmony-NG Remote' and obj['descriptor'][:2] == [5, 12]
-            registered.add(local)
+            assert obj['name'].startswith('Harmony-NG Remote ') and obj['descriptor'][:2] == [5, 12]
+            assert obj['name'] not in names_seen, 'a name of its own per registration'
+            names_seen.add(obj['name'])
+            registered[local] = obj['name']
             hid_log.append('register')
         else:
             assert obj['command'] == 'report' and local in registered and len(obj['report']) == 2
@@ -65,7 +68,7 @@ def hid_write(c, local, remote, data, registered):
 
 def device(c, mode):
     global trusted
-    streams, registered = {}, set()  # the remote's streams on this connection
+    streams, registered = {}, {}  # the remote's streams on this connection, and their names
     try:
         cmd, _, maxdata, _ = recv(c)
         assert cmd == CNXN
@@ -92,7 +95,7 @@ def device(c, mode):
             if cmd == CLSE and local in streams:
                 hid_log.append('closed')
                 del streams[local]
-                registered.discard(local)
+                registered.pop(local, None)
                 continue
             if cmd != OPEN:
                 continue
@@ -130,7 +133,8 @@ def device(c, mode):
             if 'slow' in svc:
                 time.sleep(2)
             out = b'x' * 20000 if 'big' in svc else b'ok\r\n'
-            listed = mode == 'ok' and registered
+            # the check must look for the name of a remote registered on this connection
+            listed = mode == 'ok' and any("'%s'" % n in svc for n in registered.values())
             out += b'HNG_EXIT=%d\r\n' % (253 if 'missing' in svc else 1 if check and not listed else 0)
             while out:
                 # a packet over the agreed size too: it must not break the connection
@@ -287,7 +291,8 @@ try:
     runs('Select', at=ok)
     runs('VolumeUp', at=ok)
     keys_are(0x41, 0, 0xE9, 0)
-    runs('Pause', 'shell:input keyevent 127', at=ok)  # BREAK on a consumer remote
+    runs('Pause', at=ok)
+    keys_are(0xB1, 0)
     runs('longpress:Home', 'shell:input keyevent --longpress 3', at=ok)
     runs('5', 'shell:input keyevent 12', at=ok)
     runs('text:hi', "shell:input text 'hi'", at=ok)
@@ -321,7 +326,7 @@ try:
     # the remote ended on the device: the next key registers it again
     hid_log.clear()
     del hid_now['streams'][hid_now['local']]  # the plugin's CLSE in answer is not the plugin closing it
-    hid_now['registered'].discard(hid_now['local'])
+    hid_now['registered'].pop(hid_now['local'], None)
     send(hid_now['c'], CLSE, hid_now['remote'], hid_now['local'])
     time.sleep(.2)
     runs('Back', at=ok)
