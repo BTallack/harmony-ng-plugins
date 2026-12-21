@@ -199,12 +199,14 @@
       "manufacturer": "Yamaha",
       "model": "MusicCast receiver / speaker",
       "category": "receiver",
-      "description": "Yamaha MusicCast receivers, soundbars and speakers over the Extended Control HTTP API.",
+      "description": "Yamaha MusicCast receivers, soundbars and speakers with the two-way yamaha-musiccast plugin (YXC REST + native UDP push events + WoL), HTTP, or infrared.",
       "transports": [
+        "plugin",
         "http",
         "ir"
       ],
-      "file": "devices/yamaha-musiccast.json"
+      "file": "devices/yamaha-musiccast.json",
+      "plugin": "yamaha-musiccast"
     }
   ]
 }

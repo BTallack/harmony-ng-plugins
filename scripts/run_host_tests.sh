@@ -71,6 +71,10 @@ timeout 60 python3 "$ROOT/switch2-wake/test_fake_btstack.py" "$WORK/switch2_wake
 echo "[*] onkyo-eiscp self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/onkyo-eiscp/test_onkyo_eiscp.c" -o "$WORK/onkyo_eiscp_selfcheck"
 "$WORK/onkyo_eiscp_selfcheck"
+echo "[*] yamaha-musiccast self-check"
+gcc -Wall -Werror -Wno-unused-function -Wno-stringop-truncation -I"$ROOT/common" "$ROOT/yamaha-musiccast/test_yamaha_musiccast.c" -o "$WORK/yamaha_musiccast_selfcheck"
+"$WORK/yamaha_musiccast_selfcheck"
+build_tv yamaha-musiccast yamaha_musiccast.c test_fake_yamaha.py -Wno-stringop-truncation -DHUB_API_PORT=18089 -DINV_REFRESH_MS=400 -DREPORT_MIN_GAP_MS=100 -DPOLL_ACTIVE_MS=30000 -DPOLL_IDLE_MS=30000
 
 echo "[*] wol"
 gcc -Wall -Werror -I"$ROOT/common" "$ROOT/wol/wol.c" -o "$WORK/wol"
