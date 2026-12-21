@@ -15,6 +15,8 @@
 #define MAX_DEVS 8
 #define MAX_INPUTS 32
 #define RX_BUF 2048
+#define TX_BUF 1024               /* packets the receiver has not taken yet (about 40) */
+#define SEND_STALL_MS 2000        /* a receiver that takes none of them for this long is dropped */
 #define CONNECT_TIMEOUT_MS 1200
 #define CONNECT_RETRY_MS 3000
 #define CONNECT_BACKOFF_MAX_MS 60000
@@ -61,6 +63,9 @@ typedef struct {
     int power_seen;           /* the last PWR answer during that hold */
     char rx[RX_BUF];
     size_t rx_len;
+    char tx[TX_BUF];          /* the part of the packets sent that the socket did not take yet */
+    size_t tx_len;
+    uint64_t tx_since_ms;     /* when the receiver last took some of it */
     uint64_t last_rx_ms;
     uint64_t last_poll_ms;
     uint64_t last_connect_try_ms;
@@ -93,6 +98,7 @@ PLG_FN void dev_reset_state(onkyo_dev_t *d) {
     d->power_hold_until_ms = 0;
     d->power_seen = -1;
     d->rx_len = 0;
+    d->tx_len = 0;
 }
 
 static int s_hub_fd = -1;
@@ -139,14 +145,55 @@ PLG_FN size_t eiscp_packet(char *out, size_t out_sz, const char *msg) {
     return (size_t)dn + 16;
 }
 
+/* Write without waiting (the socket is non-blocking): what the socket takes now. 0 or the
+ * bytes taken, -1 when the connection failed. */
+PLG_FN ssize_t sock_write(int fd, const char *p, size_t len) {
+    for (;;) {
+        ssize_t n = send(fd, p, len, MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (n >= 0) return n;
+        if (errno == EINTR) continue;
+        return errno == EAGAIN || errno == EWOULDBLOCK ? 0 : -1;
+    }
+}
+
+/* Send what waits in d->tx, as much as the socket takes (the poll loop calls it when the
+ * socket is writable). -1 and closed when the connection failed. */
+PLG_FN int dev_flush_tx(onkyo_dev_t *d) {
+    if (d->sock < 0) return -1;
+    if (!d->tx_len) return 0;
+    ssize_t n = sock_write(d->sock, d->tx, d->tx_len);
+    if (n < 0) {
+        printf("[-] " ID ": %s:%d closed while sending\n", d->host, d->port);
+        dev_close(d, 1);
+        return -1;
+    }
+    if (n > 0) {
+        memmove(d->tx, d->tx + n, d->tx_len - (size_t)n);
+        d->tx_len -= (size_t)n;
+        d->tx_since_ms = plg_mono_ms();
+    }
+    return 0;
+}
+
+/* A packet goes out at once when the socket takes it, else waits in d->tx for the poll
+ * loop: a receiver that stops reading never blocks the loop. One whose waiting packets do
+ * not fit, or that takes none of them for SEND_STALL_MS (tick_devices), is dropped. */
 PLG_FN int dev_send(onkyo_dev_t *d, const char *msg) {
     if (d->sock < 0) return -1;
     char pkt[128];
     size_t n = eiscp_packet(pkt, sizeof(pkt), msg);
-    if (!n || plg_send_all(d->sock, pkt, n) != 0) {
-        printf("[-] " ID ": %s:%d closed while sending %s\n", d->host, d->port, msg);
+    ssize_t sent = 0;
+    if (n && !d->tx_len) sent = sock_write(d->sock, pkt, n);
+    if (!n || sent < 0 || d->tx_len + (n - (size_t)sent) > sizeof(d->tx)) {
+        printf("[-] " ID ": %s:%d %s while sending %s\n", d->host, d->port,
+               n && sent >= 0 ? "stopped reading" : "closed", msg);
         dev_close(d, 1);
         return -1;
+    }
+    if ((size_t)sent < n) {
+        if (!d->tx_len) d->tx_since_ms = plg_mono_ms();
+        memcpy(d->tx + d->tx_len, pkt + sent, n - (size_t)sent);
+        d->tx_len += n - (size_t)sent;
     }
     if (strcasecmp(msg, "PWR00") == 0 || strcasecmp(msg, "PWR01") == 0) {
         /* the power it was turned to, at once: a PowerToggle right after this one turns it
@@ -189,14 +236,9 @@ PLG_FN void dev_connect_failed(onkyo_dev_t *d) {
     dev_refuse_pending(d);
 }
 
-/* Connected: reads and writes bounded as plg_tcp_connect() does, the state asked, then
+/* Connected (the socket stays non-blocking: dev_send never waits): the state asked, then
  * the commands that waited for it */
 PLG_FN void dev_connected(onkyo_dev_t *d, int fd) {
-    int flags = fcntl(fd, F_GETFL, 0);
-    fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
-    struct timeval tv = { .tv_sec = CONNECT_TIMEOUT_MS / 1000, .tv_usec = (CONNECT_TIMEOUT_MS % 1000) * 1000 };
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
     uint64_t now = plg_mono_ms();
     d->sock = fd;
     d->connect_fails = 0;
@@ -1279,6 +1321,11 @@ PLG_FN void tick_devices(void) {
                 dev_connect_start(d);
             }
         } else {
+            if (d->tx_len && now - d->tx_since_ms >= SEND_STALL_MS) {
+                printf("[-] " ID ": %s:%d stopped reading\n", d->host, d->port);
+                dev_close(d, 1);
+                continue;
+            }
             dev_settle_power(d, now);
             if (now - d->last_poll_ms >= POLL_MS) {
                 d->last_poll_ms = now;
@@ -1317,7 +1364,7 @@ int main(int argc, char **argv) {
             /* a connection under way is watched for writable (made) or error */
             if (s_devs[i].sock < 0 && !s_devs[i].connecting) continue;
             pfds[nfds].fd = s_devs[i].sock >= 0 ? s_devs[i].sock : s_devs[i].cfd;
-            pfds[nfds].events = s_devs[i].sock >= 0 ? POLLIN : POLLOUT;
+            pfds[nfds].events = s_devs[i].sock < 0 ? POLLOUT : s_devs[i].tx_len ? POLLIN | POLLOUT : POLLIN;
             pfds[nfds].revents = 0;
             fd_to_dev[nfds] = i;
             nfds++;
@@ -1341,6 +1388,8 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (d->sock != pfds[k].fd) continue;
+                if ((pfds[k].revents & POLLOUT) && dev_flush_tx(d) != 0) continue;
+                if (!(pfds[k].revents & (POLLIN | POLLHUP | POLLERR))) continue;
                 char chunk[1024];
                 ssize_t n = recv(d->sock, chunk, sizeof(chunk), 0);
                 if (n <= 0) {

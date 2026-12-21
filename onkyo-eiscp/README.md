@@ -105,3 +105,5 @@ or through `scripts/run_host_tests.sh`.
   another one; it is retried every 3 s, then less often (up to once a minute) while it keeps
   failing, and at once when a command is sent to it (the command waits up to 1.2 s for the
   connection). A host name is resolved when connecting; an IP address needs no lookup.
+- Sending never waits either: a receiver that stops reading (a half-open connection) keeps its
+  unsent packets for up to 2 s, then the connection is closed and made again.

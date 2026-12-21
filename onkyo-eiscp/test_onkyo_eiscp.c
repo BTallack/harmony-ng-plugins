@@ -457,6 +457,81 @@ static void test_large_devices_file(void) {
     printf("  PASS large devices.json, unchanged file, unreadable file\n");
 }
 
+/* fill the socket until it takes nothing more: a receiver that stopped reading */
+static void fill_socket(int fd) {
+    char junk[4096];
+    memset(junk, 'x', sizeof(junk));
+    while (send(fd, junk, sizeof(junk), MSG_DONTWAIT) > 0) {}
+    assert(errno == EAGAIN || errno == EWOULDBLOCK);
+}
+
+/* read what the peer has, up to and including the last "ISCP" packet; returns its message */
+static void drain_last_msg(int fd, char *out, size_t out_sz) {
+    static char all[1 << 20];
+    size_t len = 0;
+    ssize_t n;
+    while ((n = recv(fd, all + len, sizeof(all) - len, MSG_DONTWAIT)) > 0) len += (size_t)n;
+    out[0] = '\0';
+    for (size_t i = len; i-- > 0;) {
+        if (i + 16 < len && memcmp(all + i, "ISCP", 4) == 0) {
+            size_t dn = (size_t)(unsigned char)all[i + 11];
+            assert(i + 16 + dn == len && dn >= 3 && dn - 3 < out_sz);
+            memcpy(out, all + i + 18, dn - 3);
+            out[dn - 3] = '\0';
+            return;
+        }
+    }
+}
+
+static void test_send_never_blocks(void) {
+    int sv[2];
+    char got[64];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    s_ndevs = 0;
+    s_last_reload_ms = plg_mono_ms(); /* tick_devices: no devices.json read */
+    onkyo_dev_t *d = dev_add();
+    snprintf(d->host, sizeof(d->host), "192.0.2.10");
+    d->sock = sv[0];
+    dev_reset_state(d);
+
+    /* a receiver that does not read: the packet waits, the call returns at once */
+    fill_socket(sv[0]);
+    uint64_t t0 = plg_mono_ms();
+    assert(dev_send(d, "MVLUP") == 0 && d->sock == sv[0] && d->tx_len == 24);
+    assert(dev_send(d, "AMT01") == 0 && d->tx_len == 48);
+    assert(plg_mono_ms() - t0 < 100);
+    /* it reads again: the waiting packets go out in order once the socket is writable */
+    drain_last_msg(sv[1], got, sizeof(got));
+    assert(dev_flush_tx(d) == 0 && d->tx_len == 0);
+    drain_last_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "AMT01") == 0);
+    assert(dev_send(d, "SLI02") == 0 && d->tx_len == 0);
+    drain_last_msg(sv[1], got, sizeof(got));
+    assert(strcmp(got, "SLI02") == 0);
+
+    /* more waiting than the buffer holds: dropped, not blocked */
+    fill_socket(sv[0]);
+    int i = 0;
+    while (dev_send(d, "MVLUP") == 0) i++;
+    assert(i == TX_BUF / 24 && d->sock == -1 && d->tx_len == 0);
+
+    /* nothing taken for SEND_STALL_MS: tick_devices drops it */
+    close(sv[1]);
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    d->sock = sv[0];
+    d->last_rx_ms = d->last_poll_ms = plg_mono_ms();
+    fill_socket(sv[0]);
+    assert(dev_send(d, "MVLUP") == 0 && d->tx_len == 24);
+    tick_devices();
+    assert(d->sock == sv[0]);
+    d->tx_since_ms = plg_mono_ms() - SEND_STALL_MS;
+    tick_devices();
+    assert(d->sock == -1 && d->tx_len == 0);
+    close(sv[1]);
+    s_ndevs = 0;
+    printf("  PASS sends never block on a receiver that stopped reading\n");
+}
+
 static void test_connect_backoff(void) {
     assert(connect_backoff_ms(0) == 3000 && connect_backoff_ms(1) == 3000);
     assert(connect_backoff_ms(2) == 6000 && connect_backoff_ms(3) == 12000 && connect_backoff_ms(5) == 48000);
@@ -482,6 +557,7 @@ int main(void) {
     test_upsert();
     test_file_host_wins();
     test_connect_backoff();
+    test_send_never_blocks();
     test_large_devices_file();
     test_packets();
     test_parser_and_state();
