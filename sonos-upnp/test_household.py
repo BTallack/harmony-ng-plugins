@@ -272,6 +272,9 @@ try:
     check('max_volume 25 at 24 -> up by 1 only', c == {'Kitchen': ['SetRelativeVolume']} and KL.volume == 25)
     p.send('VolumeUp', config=cap)
     check('max_volume reached -> nothing sent', settle() == {})
+    p.send('VolumeUp', config=dict(cap, group_volume=True))
+    check('max_volume: the room\'s volume is not taken for the group\'s',
+          settle().get('Living Room', [])[:2] == ['SnapshotGroupVolume', 'SetRelativeGroupVolume'])
     p.send('SetVolume', value=30, config=room)
     settle()
     KL.volume = 33  # changed in the Sonos app: the plugin's last known volume is out of date
@@ -334,6 +337,10 @@ try:
     check('favourite 40 of 12 -> logged', not settle().get('Living Room') and p.logged('no favourite 40'))
     p.send('Favorite:Nope', config=room)
     check('unknown favourite name -> logged', not settle().get('Living Room') and p.logged("no favourite named 'Nope'"))
+    p.send('Favorite:', config=room)
+    check('Favorite: with no name -> logged, no Browse', settle() == {} and p.logged('needs a name'))
+    p.send('Join:', config=room)
+    check('Join: with no room -> logged, nothing sent', settle() == {} and p.logged('Join: needs a name'))
     p.send("Favorite:sam's mix", config=room)
     check('favourite typed with a plain apostrophe -> found', settle().get('Living Room') == ['SetAVTransportURI', 'Play'])
     p.send('Favorite:Long One', config=room)

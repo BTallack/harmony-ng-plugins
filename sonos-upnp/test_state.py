@@ -170,6 +170,11 @@ try:
     devices.pop()
     pretty[0] = False
     wait_for(lambda: not state('11'))
+    big = dict({'notes': 'n' * 5000}, **dev('13', B.port))  # its own fields alone fill the buffer
+    devices.insert(2, big)
+    check('a device too large to read -> logged and skipped, the others still read',
+          wait_for(lambda: p.logged('too large to read'), 5) and not state('13') and bool(state('7')) and bool(state('9')))
+    devices.remove(big)
 
     # A state read must not hold up a key, here with a speaker that answers reads slowly
     B.delay = 0.9
