@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "hisense-m2se-pro",
+  "name": "Hisense M2SE Pro projector",
+  "manufacturer": "Hisense",
+  "model": "M2SE Pro",
+  "category": "tv",
+  "icon": "tv",
+  "description": "Hisense M2SE Pro laser projector over Bluetooth, with the Hisense remote identity the projector accepts for direct keyboard input: Home, navigation, volume and app keys.",
+  "transports": {
+    "bt": {
+      "label": "Bluetooth (Hisense identity)",
+      "default": true,
+      "settings": {
+        "vendor_id": "0x000D",
+        "product_id": "0x3838",
+        "name": "Hisense"
+      }
+    }
+  },
+  "setup": {
+    "message": "Save the device, then pair the projector with the Hub: open Settings > Bluetooth, choose Pair a new host, pick this device, start pairing and select the Hub on the projector. The projector only accepts the Hub while it announces the Hisense name and identity; after changing them, pair it again. Keys go over Bluetooth once the projector is connected; the projector's own remote can keep its keys."
+  },
+  "commands": [
+    { "name": "Home", "transport": "bt", "keyCode": "HID:0C:0223" },
+    { "name": "Back", "transport": "bt", "keyCode": "HID:0C:0224" },
+    { "name": "DirectionUp", "transport": "bt", "keyCode": "HID:07:0052" },
+    { "name": "DirectionDown", "transport": "bt", "keyCode": "HID:07:0051" },
+    { "name": "DirectionLeft", "transport": "bt", "keyCode": "HID:07:0050" },
+    { "name": "DirectionRight", "transport": "bt", "keyCode": "HID:07:004F" },
+    { "name": "Select", "transport": "bt", "keyCode": "HID:07:0028" },
+    { "name": "VolumeUp", "transport": "bt", "keyCode": "HID:0C:00E9" },
+    { "name": "VolumeDown", "transport": "bt", "keyCode": "HID:0C:00EA" },
+    { "name": "Mute", "transport": "bt", "keyCode": "HID:0C:00E2" },
+    { "name": "YouTube", "transport": "bt", "keyCode": "HID:0C:00AB" },
+    { "name": "Netflix", "transport": "bt", "keyCode": "HID:0C:00A9" },
+    { "name": "PrimeVideo", "transport": "bt", "keyCode": "HID:0C:00D6" },
+    { "name": "DisneyPlus", "transport": "bt", "keyCode": "HID:0C:00FD" },
+    { "name": "Input", "transport": "bt", "keyCode": "HID:0C:01FD" },
+    { "name": "Focus", "transport": "bt", "keyCode": "HID:0C:002D" },
+    { "name": "LaserPlus", "transport": "bt", "keyCode": "HID:0C:010F" },
+    { "name": "LaserMinus", "transport": "bt", "keyCode": "HID:0C:010E" }
+  ]
+}

@@ -20,11 +20,15 @@ This repository contains official reference plugins, curated device templates, p
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung TVs from 2016: every key with holds, apps, text, power state, Wake-on-LAN. Allow-on-TV pairing. | `samsungtv` |
 | **LG webOS TV** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
 | **Sony Bravia TV** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
+| **Sony Audio Receiver (AVR)** | `sony-audio` | Sony AV receivers (STR-AN1000, STR-AZ, STR-DN) over the Audio Control API (TCP 10000): discrete power, volume, mute, slider, inputs, sound fields, multi-zone, and live two-way state. | `sonyaudio` |
+| **Onkyo / Pioneer / Integra AV Receiver (eISCP)** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state. | `onkyo` |
 | **Wake-on-LAN** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
 | **Apple TV (Companion Link)** | `apple-tv` | Apple TV HD & 4K (tvOS 13+): remote keys with holds, apps, power, Wake-on-LAN. 4-digit PIN pairing & mDNS port discovery. | `appletv` |
 | **Sonos (UPnP)** | `sonos-upnp` | Sonos speakers (S1 and S2) over local UPnP: volume that ramps while the key is held, rooms by name with group routing, My Sonos favourites, line-in and TV, grouping, play modes, sleep timer, sound settings. | `sonos` |
 | **[Amazon Fire TV Remote](fire-tv/)** | `fire-tv` | Fire TV sticks, cubes and Fire TV Edition sets (Insignia, Toshiba, ...) over the local remote service: 4-digit PIN pairing, navigation, playback, apps, text, wake (experimental; replaces `insignia-fire-tv`, see [`fire-tv/README.md`](fire-tv/README.md) to move). | `firetv` |
 | **[Android ADB Remote](android-adb/)** | `android-adb` | Android TV, Google TV, Fire TV and other Android devices over ADB (TCP port 5555): keys, long presses, apps, text, shell, Wake-on-LAN. Allow-on-device pairing (experimental). | `androidadb` |
+| **[Sky Q](sky-q/)** | `sky-q` | Sky Q receivers (DE/UK) over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006), power state for the Hub. | `sky_q` |
+| **[WiiM / LinkPlay](wiim/)** | `wiim` | WiiM streamers and speakers and other LinkPlay devices over the local HTTP API (HTTPS): play, pause, skip, volume that steps while the key is held, mute, presets 1-12, inputs, state for the Hub (playing, volume, mute, source). | `wiim` |
 
 ---
 
@@ -43,6 +47,7 @@ Ready-made combined device configurations for Harmony-NG ([`devices/index.json`]
 | **Insignia Fire TV** | `insignia-fire-tv` | Insignia Fire TV Edition sets with the `fire-tv` plugin and learned infrared power, volume and inputs. | Plugin, IR | `tv` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung Tizen TVs with the `samsung-tv` plugin over the network, with IR fallback for HDMI 1-4 inputs. | IR, Plugin | `tv` |
 | **Sonos Speaker** | `sonos` | Sonos speakers (S1 and S2) with the `sonos-upnp` plugin (rooms by name, groups, favourites), or plain HTTP commands. | Plugin, HTTP | `speaker` |
+| **Sony Audio Receiver / Soundbar** | `sony-audio` | Two-way network control of Sony Audio Control API receivers, soundbars, and speakers with SSDP auto-discovery, API v1.0 fallback, and Wake-on-LAN. | Plugin, IR | `receiver` |
 | **Sony Bravia TV** | `sony-bravia-ircc` | Sony Bravia TVs over IP control (IRCC remote codes and power with PSK), or with the `sony-bravia` plugin. | Plugin, HTTP, IR | `tv` |
 | **Yamaha MusicCast** | `yamaha-musiccast` | Yamaha MusicCast receivers, soundbars, and speakers over the Extended Control HTTP API. | HTTP, IR | `receiver` |
 
@@ -66,6 +71,8 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
 ├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
+├── sky-q/                       # Sky Q network remote, discrete power, mock box test
+├── wiim/                        # WiiM / LinkPlay HTTP API plugin, test against a fake WiiM
 ├── wol/                         # Wake-on-LAN plugin
 ├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
@@ -100,29 +107,29 @@ writes `repository.json`, where each `v4-time64` archive becomes a release block
 the entry's `next`.
 
 For [harmony-ng-linux](https://github.com/dwglazer/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
-`linux-x86_64`) builds the plugins with the host's own gcc, which must target that architecture, into
-`build/<platform>/` and `dist/<id>-plugin-<platform>.tar.gz`. No MIPS toolchain is needed, only BearSSL
-built for the host (`BEARSSL_DIR`). CI builds them on Debian 12, so they run on glibc 2.36 and newer
-(Raspberry Pi OS Bookworm and Trixie), and fails a binary that needs more. These archives are not
-published in `repository.json` yet.
-
-On Linux the plugins keep the Hub's file layout and libraries: harmony-ng-linux installs the same
-`/data/harmony` tree and core's `libbearssl.so.0` (built from the export list in
-`scripts/bearssl_exports.txt`, which CI keeps equal to core's) in `/data/harmony/lib`, where
-hub_daemon points the plugins' `LD_LIBRARY_PATH`. One plugin part is Hub-only: `ps5-wake`'s cold
-wake (`ps5_wake_helper.sh`) drives the Hub's CSR8811 radio and is skipped elsewhere.
+`linux-x86_64`) builds the plugins into `build/<platform>/` and `dist/<id>-plugin-<platform>.tar.gz`.
+`build_plugins.sh` auto-selects a musl cross-compiler, GNU cross-compiler, or native `gcc` matching
+the target architecture (override with `TOOLCHAIN_BIN`, `CROSS_PREFIX`, or `CC`/`AR`/`STRIP`/`READELF`),
+and only needs BearSSL sources (`BEARSSL_DIR`). BearSSL is linked statically and `requires_libs` is
+omitted from the packaged `manifest.json`, so Linux plugins do not require `libbearssl.so.0` on the
+target host. With a musl toolchain, `-static` is enabled by default (`STATIC=1`) so the binaries run
+on any Linux distribution with zero runtime shared-library dependencies (override with `STATIC=0|1`).
 
 **CI** (`ci.yml`) runs the same on every push and pull request. It fetches the Bootlin MIPS
-uClibc toolchains of both platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads the archives as
-the `plugin-archives` artifact. It fails when the committed `*/bin/` files differ from its
-build (content or executable bit): a change to a plugin's source, a shared header in `common/`
-or `build_plugins.sh` comes with the binaries `./build_plugins.sh` rebuilt (commit them, not
-`repository.json`).
+uClibc toolchains of both Hub platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads
+the Hub archives as the `plugin-archives` artifact. Its `build-linux` job cross-compiles
+`linux-arm64`, `linux-armhf`, and `linux-x86_64` with pinned Bootlin `2026.08-1` musl toolchains,
+verifies every binary is statically linked for its architecture, and uploads
+`plugin-archives-linux-{arm64,armhf,x86_64}`. It fails when the committed `*/bin/` files differ from
+its Hub build (content or executable bit): a change to a plugin's source, a shared header in
+`common/` or `build_plugins.sh` comes with the binaries `./build_plugins.sh` rebuilt (commit them,
+not `repository.json`).
 
 **Releases** (`release.yml`): bump `version` in a plugin's `manifest.json` and push to `main`
 (or run the workflow by hand). For each plugin version without a release, the workflow
-creates the release `<id>-v<version>` with the CI-built `<id>-plugin.tar.gz` and
-`<id>-plugin-v4-time64.tar.gz` (a release without the second archive gets it added). It then rewrites
+creates the release `<id>-v<version>` with the CI-built `<id>-plugin.tar.gz`,
+`<id>-plugin-v4-time64.tar.gz`, and `<id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz` (an existing
+release missing any of those extra platform archives gets them added). It then rewrites
 `repository.json` from the published assets (download URL and SHA-256, which the Hub checks
 before it installs) and commits it to `main`. A released version is never rebuilt: change the
 version to publish a change.

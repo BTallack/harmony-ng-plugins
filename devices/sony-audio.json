@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "id": "sony-audio",
+  "name": "Sony Audio Receiver / Soundbar",
+  "manufacturer": "Sony",
+  "model": "STR-AN1000 / TA-AN1000 / STR-AZ / STR-DN / HT- / SRS-",
+  "category": "receiver",
+  "icon": "receiver",
+  "description": "Two-way network control of Sony Audio Control API receivers, soundbars, and speakers with SSDP auto-discovery, API v1.0 fallback, and Wake-on-LAN.",
+  "transports": {
+    "plugin": {
+      "label": "sony-audio plugin (discrete power, inputs, live state, WoL)",
+      "id": "sony-audio",
+      "default": true,
+      "config": {
+        "host": "{{host}}",
+        "port": "{{port}}",
+        "zone": "{{zone}}",
+        "mac": "{{mac}}"
+      },
+      "default_commands": true
+    },
+    "ir": {
+      "label": "Infrared (learn the codes later)"
+    }
+  },
+  "setup": {
+    "message": "Enter the device's IP address (or use Auto-discover on LAN inside the plugin). Enable System > Network / Bluetooth Standby on the receiver so it stays reachable for network Power On.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "IP address",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.50"
+      },
+      {
+        "key": "port",
+        "label": "Audio Control API port",
+        "type": "number",
+        "default": 10000
+      },
+      {
+        "key": "zone",
+        "label": "Zone (1 = Main Zone, 2, 3)",
+        "type": "number",
+        "default": 1
+      },
+      {
+        "key": "mac",
+        "label": "MAC address for Wake-on-LAN (optional, auto-learned)",
+        "type": "string",
+        "placeholder": "AA:BB:CC:DD:EE:FF"
+      }
+    ]
+  },
+  "commands": []
+}

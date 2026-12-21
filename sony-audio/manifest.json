@@ -1,0 +1,109 @@
+{
+  "id": "sony-audio",
+  "name": "Sony Audio Receiver (AVR)",
+  "version": "1.0.0",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Two-way local network control, Wake-on-LAN, and SSDP auto-discovery for Sony Audio Control API receivers, soundbars, and speakers (STR-AN1000, TA-AN1000, STR-AZ, STR-DN, HT-A, HT-ST, HT-Z, HT-G, SRS).",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-audio",
+  "entrypoint": "bin/sony_audio",
+  "files": [
+    "manifest.json",
+    "bin/sony_audio"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 10,
+    "title": "Discover Sony Audio Device",
+    "button_label": "Auto-discover on LAN",
+    "description": "Finds Sony AV receivers, soundbars, and speakers on your network using SSDP (ScalarWebAPI).",
+    "instructions": "Make sure the device is on your local network and Network / Bluetooth Standby is enabled."
+  },
+  "device_definition": {
+    "device_type": "sonyaudio",
+    "display_name": "Sony Audio Receiver / Soundbar",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Hostname / IP Address",
+        "type": "string",
+        "placeholder": "192.168.1.50"
+      },
+      {
+        "key": "port",
+        "label": "Audio Control API Port",
+        "type": "number",
+        "default": 10000
+      },
+      {
+        "key": "zone",
+        "label": "Zone (1 = Main Zone, 2, 3)",
+        "type": "number",
+        "default": 1
+      },
+      {
+        "key": "mac",
+        "label": "MAC Address for Wake-on-LAN (optional, auto-learned)",
+        "type": "string",
+        "placeholder": "AA:BB:CC:DD:EE:FF"
+      }
+    ],
+    "default_commands": [
+      { "name": "PowerOn", "keyCode": "PLUGIN:sony-audio:PowerOn" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:sony-audio:PowerOff" },
+      { "name": "PowerToggle", "keyCode": "PLUGIN:sony-audio:PowerToggle" },
+      { "name": "VolumeUp", "keyCode": "PLUGIN:sony-audio:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:sony-audio:VolumeDown" },
+      { "name": "VolumeMute", "keyCode": "PLUGIN:sony-audio:VolumeMute" },
+      { "name": "MuteOn", "keyCode": "PLUGIN:sony-audio:MuteOn" },
+      { "name": "MuteOff", "keyCode": "PLUGIN:sony-audio:MuteOff" },
+      { "name": "Volume", "keyCode": "PLUGIN:sony-audio:Volume", "range": [0, 100] },
+      { "name": "InputGAME", "keyCode": "PLUGIN:sony-audio:InputGAME" },
+      { "name": "InputMEDIABOX", "keyCode": "PLUGIN:sony-audio:InputMEDIABOX" },
+      { "name": "InputBDDVD", "keyCode": "PLUGIN:sony-audio:InputBDDVD" },
+      { "name": "InputSATCATV", "keyCode": "PLUGIN:sony-audio:InputSATCATV" },
+      { "name": "InputVIDEO", "keyCode": "PLUGIN:sony-audio:InputVIDEO" },
+      { "name": "InputAUX", "keyCode": "PLUGIN:sony-audio:InputAUX" },
+      { "name": "InputSACDCD", "keyCode": "PLUGIN:sony-audio:InputSACDCD" },
+      { "name": "InputBT", "keyCode": "PLUGIN:sony-audio:InputBT" },
+      { "name": "InputTV", "keyCode": "PLUGIN:sony-audio:InputTV" },
+      { "name": "InputHDMI1", "keyCode": "PLUGIN:sony-audio:InputHDMI1" },
+      { "name": "InputHDMI2", "keyCode": "PLUGIN:sony-audio:InputHDMI2" },
+      { "name": "InputHDMI3", "keyCode": "PLUGIN:sony-audio:InputHDMI3" },
+      { "name": "InputHDMI4", "keyCode": "PLUGIN:sony-audio:InputHDMI4" },
+      { "name": "InputOptical", "keyCode": "PLUGIN:sony-audio:InputOptical" },
+      { "name": "InputCoax", "keyCode": "PLUGIN:sony-audio:InputCoax" },
+      { "name": "InputAirPlay", "keyCode": "PLUGIN:sony-audio:InputAirPlay" },
+      { "name": "Sound2chStereo", "keyCode": "PLUGIN:sony-audio:Sound2chStereo" },
+      { "name": "SoundDirect", "keyCode": "PLUGIN:sony-audio:SoundDirect" },
+      { "name": "SoundAFD", "keyCode": "PLUGIN:sony-audio:SoundAFD" },
+      { "name": "SoundMultiStereo", "keyCode": "PLUGIN:sony-audio:SoundMultiStereo" },
+      { "name": "SoundMovie", "keyCode": "PLUGIN:sony-audio:SoundMovie" },
+      { "name": "SoundDolby", "keyCode": "PLUGIN:sony-audio:SoundDolby" },
+      { "name": "SoundDTSX", "keyCode": "PLUGIN:sony-audio:SoundDTSX" },
+      { "name": "SoundAudioEnhancer", "keyCode": "PLUGIN:sony-audio:SoundAudioEnhancer" }
+    ],
+    "optional_commands": [
+      { "name": "WakeOnLan", "keyCode": "PLUGIN:sony-audio:WakeOnLan" },
+      { "name": "InputVIDEO1", "keyCode": "PLUGIN:sony-audio:InputVIDEO1" },
+      { "name": "InputVIDEO2", "keyCode": "PLUGIN:sony-audio:InputVIDEO2" },
+      { "name": "InputHDMI5", "keyCode": "PLUGIN:sony-audio:InputHDMI5" },
+      { "name": "InputHDMI6", "keyCode": "PLUGIN:sony-audio:InputHDMI6" },
+      { "name": "InputSource", "keyCode": "PLUGIN:sony-audio:InputSource" },
+      { "name": "InputCast", "keyCode": "PLUGIN:sony-audio:InputCast" },
+      { "name": "InputSpotify", "keyCode": "PLUGIN:sony-audio:InputSpotify" },
+      { "name": "InputUSB", "keyCode": "PLUGIN:sony-audio:InputUSB" },
+      { "name": "InputPHONO", "keyCode": "PLUGIN:sony-audio:InputPHONO" },
+      { "name": "InputFM", "keyCode": "PLUGIN:sony-audio:InputFM" },
+      { "name": "InputAM", "keyCode": "PLUGIN:sony-audio:InputAM" },
+      { "name": "InputLINE", "keyCode": "PLUGIN:sony-audio:InputLINE" },
+      { "name": "SoundMusic", "keyCode": "PLUGIN:sony-audio:SoundMusic" },
+      { "name": "SoundSports", "keyCode": "PLUGIN:sony-audio:SoundSports" },
+      { "name": "SoundGame", "keyCode": "PLUGIN:sony-audio:SoundGame" },
+      { "name": "SoundNight", "keyCode": "PLUGIN:sony-audio:SoundNight" },
+      { "name": "SoundClearAudio", "keyCode": "PLUGIN:sony-audio:SoundClearAudio" }
+    ]
+  }
+}

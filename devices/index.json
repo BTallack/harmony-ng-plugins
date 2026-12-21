@@ -57,6 +57,18 @@
       "plugin": "fire-tv"
     },
     {
+      "id": "hisense-m2se-pro",
+      "name": "Hisense M2SE Pro projector",
+      "manufacturer": "Hisense",
+      "model": "M2SE Pro",
+      "category": "tv",
+      "description": "Hisense M2SE Pro laser projector over Bluetooth, with the Hisense remote identity the projector accepts for direct keyboard input: Home, navigation, volume and app keys.",
+      "transports": [
+        "bt"
+      ],
+      "file": "devices/hisense-m2se-pro.json"
+    },
+    {
       "id": "insignia-fire-tv",
       "name": "Insignia Fire TV",
       "manufacturer": "Insignia",
@@ -89,12 +101,14 @@
       "manufacturer": "Onkyo",
       "model": "Network receiver (eISCP)",
       "category": "receiver",
-      "description": "Onkyo, Pioneer (2016 and later) and Integra network receivers over eISCP (TCP port 60128).",
+      "description": "Onkyo, Pioneer (2016 and later) and Integra network receivers over eISCP (TCP port 60128): the onkyo-eiscp plugin (discrete power, volume, mute, inputs and live state), raw eISCP TCP commands, or infrared.",
       "transports": [
+        "plugin",
         "tcp",
         "ir"
       ],
-      "file": "devices/onkyo-eiscp.json"
+      "file": "devices/onkyo-eiscp.json",
+      "plugin": "onkyo-eiscp"
     },
     {
       "id": "ps5-jailbroken",
@@ -149,6 +163,20 @@
       ],
       "file": "devices/sonos.json",
       "plugin": "sonos-upnp"
+    },
+    {
+      "id": "sony-audio",
+      "name": "Sony Audio Receiver / Soundbar",
+      "manufacturer": "Sony",
+      "model": "STR-AN1000 / TA-AN1000 / STR-AZ / STR-DN / HT- / SRS-",
+      "category": "receiver",
+      "description": "Two-way network control of Sony Audio Control API receivers, soundbars, and speakers with SSDP auto-discovery, API v1.0 fallback, and Wake-on-LAN.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/sony-audio.json",
+      "plugin": "sony-audio"
     },
     {
       "id": "sony-bravia-ircc",
