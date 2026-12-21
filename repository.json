@@ -134,6 +134,51 @@
       }
     },
     {
+      "id": "denon-avr",
+      "name": "Denon / Marantz AV Receiver",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Two-way local network control for Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/denon-avr",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin.tar.gz",
+      "sha256": "f3e02b76490ad8796eef37eb115e83238bbbc13bcc3d083a681d4866b2b59127",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-v4-time64.tar.gz",
+          "sha256": "773b6fd365199fe83e908ded252e53597480183a417b131a7feeb63a4b7ad9c4",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-linux-arm64.tar.gz",
+          "sha256": "97d97fd365da16a7a6a975aee2d578fdf69c1a20317d47135e8978b7d79f6aab",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-linux-armhf.tar.gz",
+          "sha256": "e7272d4564fb2d6f758e40eb4786ad58a69a6b49b34a62997aad36d195b51ccc",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-linux-x86_64.tar.gz",
+          "sha256": "d5e7651e53f9e4a6c5359505fe74ecfd75286a2db35795770d6f1f52c81b397d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "denonavr",
+        "display_name": "Denon / Marantz AV Receiver"
+      }
+    },
+    {
       "id": "fire-tv",
       "name": "Amazon Fire TV Remote",
       "version": "1.0.0",
