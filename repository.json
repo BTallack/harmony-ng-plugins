@@ -479,6 +479,51 @@
       }
     },
     {
+      "id": "sonos-upnp",
+      "name": "Sonos (UPnP)",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Sonos speakers (S1 and S2) over their local UPnP control: volume that ramps while the key is held, play, pause, skip and seek, My Sonos favourites, line-in and TV, grouping, shuffle, repeat, sleep timer, bass, treble, loudness, night mode and speech enhancement. Finds a room by name and sends each command to the right speaker of its group.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sonos-upnp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin.tar.gz",
+      "sha256": "82644dd2154b6214053ec0152ddbfa2d309017d57bea82d1308d1ee42d0ad498",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-v4-time64.tar.gz",
+          "sha256": "09db40c4630df0ba3e0b9b12d6d69c7d4ea3ff8395e1636fe1e46b32379b3d7f",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-arm64.tar.gz",
+          "sha256": "c9a00f502ab9893c7e4c37c4ff6bc059e50cd7972146d5fb121c16bd29296331",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-armhf.tar.gz",
+          "sha256": "01bf12b2d87de2695c6886ef5e934b27a83350e62756849108ffc4ebc47084d2",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-x86_64.tar.gz",
+          "sha256": "32fd997058d5100903c6f02088922d876d240b8b685ff6adb2fc317d4516ad20",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "sonos",
+        "display_name": "Sonos Speaker"
+      }
+    },
+    {
       "id": "sony-bravia",
       "name": "Sony Bravia TV",
       "version": "1.0.1",
