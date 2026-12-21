@@ -56,8 +56,8 @@ refused by the Hub, or when the index is out of date.
   accepted. Without it the Hub uses its defaults (`0x046D`, `0xC52B`, `Harmony Keyboard`). The host
   usually keeps what it read while pairing: pair it again after changing the identity. A value may
   be a whole `{{key}}` placeholder for a setup field, like the other template strings. The block is
-  read only by Hub versions that include harmony-ng#932 (not yet released at the time of writing;
-  older Hubs ignore `bt.settings`). Example: `"bt": { "label": "Bluetooth (Hisense identity)",
+  read only by Hub releases after v4.0.1 (harmony-ng#932); v4.0.1 and older ignore
+  `bt.settings`. Example: `"bt": { "label": "Bluetooth (Hisense identity)",
   "default": true, "settings": { "vendor_id": "0x000D", "product_id": "0x3838", "name": "Hisense" }
   }`.
 - `setup.fields` have the types `string`, `password` and `number`, plus optional `default`,
