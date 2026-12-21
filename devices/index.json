@@ -153,6 +153,20 @@
       "plugin": "sonos-upnp"
     },
     {
+      "id": "sony-audio",
+      "name": "Sony Audio Receiver / Soundbar",
+      "manufacturer": "Sony",
+      "model": "STR-AN1000 / TA-AN1000 / STR-AZ / STR-DN / HT- / SRS-",
+      "category": "receiver",
+      "description": "Two-way network control of Sony Audio Control API receivers, soundbars, and speakers with SSDP auto-discovery, API v1.0 fallback, and Wake-on-LAN.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/sony-audio.json",
+      "plugin": "sony-audio"
+    },
+    {
       "id": "sony-bravia-ircc",
       "name": "Sony Bravia TV",
       "manufacturer": "Sony",
