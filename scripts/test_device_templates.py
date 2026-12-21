@@ -26,9 +26,35 @@ bad_cases = {
     'command transport not listed': lambda t: t['commands'].append({'name': 'W', 'transport': 'mqtt'}),
     'unknown plugin': lambda t: t['transports'].update({'plugin': {'id': 'nope'}}),
     'duplicate name and transport': lambda t: t['commands'].append(dict(t['commands'][0])),
+    'bt settings not an object': lambda t: t['transports'].update(
+        {'bt': {'settings': ['0x000D']}}),
+    'unknown bt setting': lambda t: t['transports'].update(
+        {'bt': {'settings': {'vendor_id': '0x000D', 'consumer_map': {}}}}),
+    'bt vendor id too large': lambda t: t['transports'].update(
+        {'bt': {'settings': {'vendor_id': '0x10000'}}}),
+    'bt product id negative': lambda t: t['transports'].update(
+        {'bt': {'settings': {'product_id': -1}}}),
+    'bt product id bad text': lambda t: t['transports'].update(
+        {'bt': {'settings': {'product_id': '0xZZ'}}}),
+    'bt name empty': lambda t: t['transports'].update(
+        {'bt': {'settings': {'name': '   '}}}),
+    'bt name control character': lambda t: t['transports'].update(
+        {'bt': {'settings': {'name': 'a\nb'}}}),
+    'bt name over 63 bytes': lambda t: t['transports'].update(
+        {'bt': {'settings': {'name': 'x' * 64}}}),
+    'settings on another transport': lambda t: t['transports']['tcp'].update(
+        {'settings': {'name': 'x'}}),
 }
 for what, mutate in bad_cases.items():
     t = copy.deepcopy(good)
     mutate(t)
     assert dt.check(path, t, {'sony-bravia'}), 'not refused: ' + what
+
+# a bt transport with a valid identity passes
+bt = copy.deepcopy(good)
+bt['transports']['bt'] = {'label': 'Bluetooth', 'settings': {
+    'vendor_id': '0x000D', 'product_id': 0x3838, 'name': 'Hisense'}}
+assert dt.check(path, bt, {'sony-bravia'}) == [], 'valid bt settings pass'
+bt['transports']['bt']['settings'] = {'vendor_id': '0x000D', 'product_id': '14392', 'name': 'é' * 31}
+assert dt.check(path, bt, {'sony-bravia'}) == [], 'decimal id and 63-byte UTF-8 name pass'
 print('device template checks ok (%d refusals)' % len(bad_cases))
