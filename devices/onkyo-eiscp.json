@@ -20,7 +20,6 @@
     },
     "tcp": {
       "label": "eISCP raw packets (TCP 60128)",
-      "default": true,
       "connection": {
         "netHost": "{{host}}",
         "netPort": "{{port}}"
