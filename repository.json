@@ -479,6 +479,51 @@
       }
     },
     {
+      "id": "sky-q",
+      "name": "Sky Q",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "derFrink",
+      "description": "Sky Q receivers over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sky-q",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin.tar.gz",
+      "sha256": "8faeb745cc9cc6d69d7fad17f05c61107e64f673f1dad821e4eb6cc90639f328",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-v4-time64.tar.gz",
+          "sha256": "8a9a90db8508a956861fcf93b1974319b0bcb3899e9d007378a184f086244325",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-linux-arm64.tar.gz",
+          "sha256": "ac89ca52b5d3d6ad07c68f4a3b4adb08ac47cc032ad4c8713228894eb964a826",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-linux-armhf.tar.gz",
+          "sha256": "3a7f2180b7d4fadf64c561a0b15111d0f45083b3c162f43f2352840c0fff4e2b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-linux-x86_64.tar.gz",
+          "sha256": "055b4e17d6a6ca8fc4912bbb14ef21d634e4f558c6a024e845a0caaaa001cc5b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "sky_q",
+        "display_name": "Sky Q Receiver"
+      }
+    },
+    {
       "id": "sonos-upnp",
       "name": "Sonos (UPnP)",
       "version": "0.1.0",
