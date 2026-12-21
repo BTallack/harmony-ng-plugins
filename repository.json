@@ -264,6 +264,51 @@
       }
     },
     {
+      "id": "music-assistant",
+      "name": "Music Assistant",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control any Music Assistant player: play, pause, skip, seek and volume that ramps while the key is held. Play goes on where the music stopped, also after a long pause. Reports what the player does to the Hub.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/music-assistant",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin.tar.gz",
+      "sha256": "c8131254329d3fc3772ce7e105da87e59153d26c7208e4bf78f330f494878cc8",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-v4-time64.tar.gz",
+          "sha256": "228c27947264f0dec8de0b5a003eba0d33bcaa0ef2a6e1d6aa1d4102e782d900",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-linux-arm64.tar.gz",
+          "sha256": "f3bf86343735faa97e8ecc5106d4ee76ef11b767fbcddd9e4077b4a4ab3d428c",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-linux-armhf.tar.gz",
+          "sha256": "8e8e02d335269df2b9ae89bc7ad8cdf5ab81249b6e8ce4e10592a38c914f1321",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-linux-x86_64.tar.gz",
+          "sha256": "c52e4ee004c972887ddc850b143e43de0fffdab84bbcb6468895de7f18c38d71",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "musicassistant",
+        "display_name": "Music Assistant Player"
+      }
+    },
+    {
       "id": "onkyo-eiscp",
       "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
       "version": "1.0.0",
