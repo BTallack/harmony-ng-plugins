@@ -184,6 +184,17 @@ try:
     check('a session lost while idle is reopened without a key press',
           'established' in ev and 'GET %s' % AUDIO in ev)
     reports(0.1)
+    fake.send_signal(signal.SIGHUP)    # the input is answered but not switched...
+    p.send('InputHDMI1', device_id='4', config=cfg)
+    events(0.3)
+    fake.send_signal(signal.SIGSTOP)   # ...and then the bar is unplugged
+    rep = reports(8)
+    fake.send_signal(signal.SIGCONT)
+    check('a bar lost while its input is checked is reported unavailable at once, not after 15 s',
+          {'device': '4', 'available': False, 'power': 'unknown'} in [s for r in rep for s in r['states']])
+    events(3)
+
+    reports(0.1)
     fake.send_signal(signal.SIGSTOP)   # the bar is unplugged
     rep = reports(13)
     fake.send_signal(signal.SIGCONT)

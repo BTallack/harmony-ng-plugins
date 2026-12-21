@@ -5,7 +5,7 @@
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Samsung soundbars (HW-Q900T and other Tizen models) over their local OCF API with the bar's pre-shared key: power, volume, mute, inputs and sound modes, without the cloud.",
-  "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-soundbar",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-soundbar",
   "entrypoint": "bin/samsung_soundbar",
   "requires_libs": [
     "libbearssl.so.0"

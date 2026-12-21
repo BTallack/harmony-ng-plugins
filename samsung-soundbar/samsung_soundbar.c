@@ -200,7 +200,7 @@ static void report(int fd, int available, int vol, int mute) {
 }
 
 /* The bar answers an input write that comes too soon after power on, and does not switch */
-static void check_input(void) {
+static void check_input(int fd) {
     char mode[sizeof s_mode];
     uint64_t now = plg_mono_ms();
     if (now > s_want_until) {
@@ -209,7 +209,15 @@ static void check_input(void) {
         return;
     }
     s_want_at = now + SB_INPUT_MS;
-    if (sb_get_text(&s_sb, SB_MODE, "mode", mode, sizeof mode)) return;
+    if (sb_get_text(&s_sb, SB_MODE, "mode", mode, sizeof mode)) {   /* the bar is gone: as idle() */
+        printf("[-] " ID ": input %s: %s:%d: %s\n", s_want, s_host, s_sb.port, ERR);
+        s_want[0] = 0;
+        s_step = 0;
+        sb_close(&s_sb);
+        s_due = s_retry_at = plg_mono_ms() + SB_RETRY_MS;
+        report(fd, 0, 0, 0);
+        return;
+    }
     if (strcmp(mode, s_want)) {
         printf("[*] " ID ": input is %s, sending %s again\n", mode, s_want);
         s_seen = 0;
@@ -228,7 +236,7 @@ static void idle(int fd) {
     int vol = 0, mute = 0, rc;
     if (!s_have) return;
     if (s_want[0]) {
-        if (now >= s_want_at) check_input();
+        if (now >= s_want_at) check_input(fd);
         return;
     }
     if (now < s_retry_at || (!s_step && now < s_due)) return;

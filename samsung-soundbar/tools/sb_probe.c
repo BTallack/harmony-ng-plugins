@@ -99,6 +99,7 @@ static void self_check(void) {
     assert(ocf_cbor_uint(ocf_cbor_get(b, n, "volume"), b + n) == 300);
     n = ocf_cbor_map_bool(b, "mute", 1);
     assert(ocf_cbor_bool(ocf_cbor_get(b, n, "mute")) == 1 && !ocf_cbor_get(b, n, "mut"));
+    assert(!ocf_cbor_get((const unsigned char *)"\xA1\x64mute", 6, "mute"));   /* key at the end, no value */
     {   /* indefinite map, as the device sends: {_ "rt": [_ "x"], "volume": 11} */
         static const unsigned char d[] = {0xBF, 0x62, 'r', 't', 0x9F, 0x61, 'x', 0xFF,
                                           0x66, 'v', 'o', 'l', 'u', 'm', 'e', 0x0B, 0xFF};

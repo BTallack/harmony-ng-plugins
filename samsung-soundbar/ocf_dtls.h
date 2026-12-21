@@ -628,7 +628,8 @@ PLG_FN int ocf_cbor_skip(const unsigned char **p, const unsigned char *end, int 
     return 0;
 }
 
-/* The value of text key in a top-level map, or NULL */
+/* The value of text key in a top-level map, or NULL; never the end of b, so a reader of the
+ * value's first byte stays inside it */
 PLG_FN const unsigned char *ocf_cbor_get(const unsigned char *b, size_t n, const char *key) {
     const unsigned char *p = b, *end = b + n, *k;
     uint64_t cnt, l;
@@ -636,7 +637,7 @@ PLG_FN const unsigned char *ocf_cbor_get(const unsigned char *b, size_t n, const
     if (ocf_cbor_head(&p, end, &cnt) != 5) return NULL;
     while (cnt == OCF_CBOR_INDEF ? p < end && *p != 0xFF : cnt-- > 0) {
         k = p;
-        if (ocf_cbor_head(&p, end, &l) == 3 && l == kl && (uint64_t)(end - p) >= l && !memcmp(p, key, kl))
+        if (ocf_cbor_head(&p, end, &l) == 3 && l == kl && (uint64_t)(end - p) > l && !memcmp(p, key, kl))
             return p + kl;
         p = k;
         if (ocf_cbor_skip(&p, end, 0) || ocf_cbor_skip(&p, end, 0)) return NULL;
