@@ -16,6 +16,7 @@ import sys
 TRANSPORTS = ('ir', 'bt', 'http', 'tcp', 'mqtt', 'plugin')
 METHODS = ('GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD')
 FIELD_TYPES = ('string', 'number', 'password')
+BT_SETTING_KEYS = ('vendor_id', 'product_id', 'name')
 MAX_HEADERS = 8
 BODY_MAX = 2048
 TOKEN = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$")
@@ -49,6 +50,45 @@ def check_headers(where, hdrs, errs):
     return len(hdrs)
 
 
+def check_bt_identity(where, settings, errs):
+    """The Bluetooth host identity a template's bt transport may set (harmony-ng docs/API.md 3.2):
+    vendor_id and product_id (0 to 0xFFFF, a number or a 0x... hex string) and name (1 to 63 bytes
+    of printable text). No other key, so a typo is not silently dropped by the Hub."""
+    if not isinstance(settings, dict):
+        errs.append(f'{where}: bt settings must be an object')
+        return
+    for key in settings:
+        if key not in BT_SETTING_KEYS:
+            errs.append(f'{where}: unknown bt setting "{key}" (allowed: {", ".join(BT_SETTING_KEYS)})')
+    for key in ('vendor_id', 'product_id'):
+        if key not in settings:
+            continue
+        v = settings[key]
+        if isinstance(v, str) and PLACEHOLDER.fullmatch(v):
+            continue  # setup value filled by the UI, checked by the placeholder pass below
+        if isinstance(v, bool) or not isinstance(v, (int, str)):
+            errs.append(f'{where}: bt setting "{key}" must be a number 0 to 65535 or a hex string')
+            continue
+        if isinstance(v, int):
+            ok = 0 <= v <= 0xffff
+        else:
+            s = v.strip()
+            if re.fullmatch(r'0[xX][0-9A-Fa-f]{1,4}', s):
+                ok = True
+            else:
+                ok = bool(re.fullmatch(r'[0-9]{1,5}', s)) and int(s) <= 0xffff
+        if not ok:
+            errs.append(f'{where}: bt setting "{key}" must be 0 to 65535, as a number or "0x000D"')
+    if 'name' in settings:
+        v = settings['name']
+        placeholder = isinstance(v, str) and PLACEHOLDER.fullmatch(v)
+        # a whole name from a setup field is checked by the placeholder pass below
+        ok = bool(placeholder) or (isinstance(v, str) and 1 <= len(v.strip(' \t').encode('utf-8')) <= 63
+                                   and not any(ord(c) < 0x20 or ord(c) == 0x7f for c in v.strip(' \t')))
+        if not ok:
+            errs.append(f'{where}: bt setting "name" must be 1 to 63 printable characters')
+
+
 def check(path, t, plugin_ids):
     errs = []
     tid = t.get('id', '')
@@ -68,6 +108,12 @@ def check(path, t, plugin_ids):
             errs.append(f'unknown transport "{k}"')
         if not isinstance(v, dict):
             errs.append(f'transport "{k}" must be an object')
+            continue
+        if 'settings' in v:
+            if k == 'bt':
+                check_bt_identity(f'transport "bt"', v['settings'], errs)
+            else:
+                errs.append(f'transport "{k}": settings is only for the bt transport')
     if not any(isinstance(v, dict) and v.get('default') for v in trs.values()):
         errs.append('one transport must be "default": true')
     plug = trs.get('plugin')

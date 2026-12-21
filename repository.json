@@ -6,39 +6,39 @@
     {
       "id": "android-adb",
       "name": "Android ADB Remote",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB (TCP port 5555): keys, long presses, text, app launch, shell commands and Wake-on-LAN. Allow-on-device pairing.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-adb",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin.tar.gz",
-      "sha256": "0987c2dbc776646b83c92d503fa96c31b24303ecbb3c5cf948f9c38a813a342f",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin.tar.gz",
+      "sha256": "673c492b9f922395bddbbbffc8d9f1c50e73c49a3cb24f2c030aca93b2899f3f",
       "next": [
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-v4-time64.tar.gz",
-          "sha256": "7eb7fb1cfe8ab3e2ef9e744350fdd227dd084926ce25d5fd7f9c950d0a85bb29",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-v4-time64.tar.gz",
+          "sha256": "fb153840cca9ecd800d7849ad565902a02303cc15d85a9aa341963b5cfad1af7",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-linux-arm64.tar.gz",
-          "sha256": "8c772204ebe81e2575fb86b1647f2e08c1d8ab80bb28062f1c482a57bf2b6668",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-arm64.tar.gz",
+          "sha256": "cce51a58add4bdc45ef413300f6d9b9ef9a6942ee4a5cd1d1aa583f92fb2d17f",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-linux-armhf.tar.gz",
-          "sha256": "7b031e9db7e703f6329a00abb089c84055e8281566d5340bfa17ed4944d82b03",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-armhf.tar.gz",
+          "sha256": "5463f4afd04a9c389850586607262f860d072296a3f8d590e4395bed6e5ba4e0",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-linux-x86_64.tar.gz",
-          "sha256": "cdce9a42ea6ddc94c422f631d6030cf106ccd11c5baab28a74eafb8b3f56eac4",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-x86_64.tar.gz",
+          "sha256": "d39b97c110d2ba15a48bbdff77c4e4cf0c2b90f9760c04e861c2ff213891d377",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -404,36 +404,36 @@
       "sha256": "eb4ed07078a77f0cd6bc782811cad05980d1122b49c3c4c7f3a6ee33d764a3c1",
       "next": [
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
-          "sha256": "27c9b306337e6b17662b416534e75bb69f145b02a3eec14f16f2302ee517ce88",
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin.tar.gz",
+          "sha256": "68b74231db5cefad219e8b4a3c0c8e37b38fb76b8b9988300936278c5718aee6",
           "min_harmony_version": "4.0.0"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
-          "sha256": "21fcb29362633c064d1d689f118c11d372491553fa83faee19d63401e2ea0ce7",
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-v4-time64.tar.gz",
+          "sha256": "c98c4589b44791622ff34b20b0e31681e97d4bbd4995a8a6e491946b59eb53ea",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-linux-arm64.tar.gz",
-          "sha256": "0d357af30f3a9dde2343143bc11640acd60bd31c67596eb296f1ada9b5922351",
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-linux-arm64.tar.gz",
+          "sha256": "65eadb784a96a71da8d4527466211ac0b1c3232ad986516bab45d64100edd312",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-linux-armhf.tar.gz",
-          "sha256": "d21b262b1651c7957d36a45c2e2673349fefd730cc0f11a3eeee31dff00ba70f",
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-linux-armhf.tar.gz",
+          "sha256": "4e90a2e7658e1968f46a4c0dcd3e6489e0c39531a6e21094197adb9f2815f13b",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-linux-x86_64.tar.gz",
-          "sha256": "b04ecf10c9f2839122e70cb6b7293eea36b0a26e650ac97d30cceb6ed168cfbd",
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-linux-x86_64.tar.gz",
+          "sha256": "c26c3d6636c7ef954ea2d1e5f94fc90c172efcab921bc7739cd53a8108008a3b",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -614,6 +614,51 @@
       }
     },
     {
+      "id": "sony-audio",
+      "name": "Sony Audio Receiver (AVR)",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Two-way local network control, Wake-on-LAN, and SSDP auto-discovery for Sony Audio Control API receivers, soundbars, and speakers (STR-AN1000, TA-AN1000, STR-AZ, STR-DN, HT-A, HT-ST, HT-Z, HT-G, SRS).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-audio",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin.tar.gz",
+      "sha256": "da5484f252c1e6ff8f0ad7fe9dab0cae62138bafc44b12fbf3fd148244946f2a",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-v4-time64.tar.gz",
+          "sha256": "3699b5c699c34d7493e8a1b756ad8a2290b108a27f553700e294a351be471d41",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-arm64.tar.gz",
+          "sha256": "4726b8f98b357060704796e3326c526dff64b92f2d877a5bdcfc8667a6832735",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-armhf.tar.gz",
+          "sha256": "a81e026a38a0a2c128eef7d69bc1fd1c5e57d33f639bd9cad9ae7c3346e9bc70",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-x86_64.tar.gz",
+          "sha256": "acc51bb2ef3e589a2e114a4ee573d164d460814a0f3fc1a89dbabd6b7f87301d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "sonyaudio",
+        "display_name": "Sony Audio Receiver / Soundbar"
+      }
+    },
+    {
       "id": "sony-bravia",
       "name": "Sony Bravia TV",
       "version": "1.0.1",
@@ -704,6 +749,51 @@
       }
     },
     {
+      "id": "wiim",
+      "name": "WiiM / LinkPlay",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "derFrink",
+      "description": "WiiM streamers and speakers (Mini, Pro, Amp, Ultra, Sound, ...) and other LinkPlay devices over their local HTTP API: play, pause, skip, volume that steps while a key is held, mute, presets 1-12, inputs, and the device's state (playing, volume, mute, source).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wiim",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin.tar.gz",
+      "sha256": "a6d56ce37dd16059894633e4d6314890268a1fe44c912e29a4df247fb51d8e42",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-v4-time64.tar.gz",
+          "sha256": "ef595a88933a51b3a6b2fe0c2dc4acfa13254406ef692a15dab434ebdd396e90",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-linux-arm64.tar.gz",
+          "sha256": "f886c3daa88aa227dc0588b2cb1b0e25bf11085a7e5fd2c130400b920aa1705a",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-linux-armhf.tar.gz",
+          "sha256": "c659cfe7e5e7e44edf4875db09598d013574cf85bac5a8db01c74c460ddacde8",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-linux-x86_64.tar.gz",
+          "sha256": "fa53bc3b919b013f5e548661cb735907078c7b1b7d6bcaae0cf1ab75a2befa5d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "wiim",
+        "display_name": "WiiM / LinkPlay Streamer"
+      }
+    },
+    {
       "id": "wol",
       "name": "Wake-on-LAN",
       "version": "1.0.1",
@@ -741,6 +831,51 @@
       "device_definition": {
         "device_type": "wol",
         "display_name": "Wake-on-LAN Device"
+      }
+    },
+    {
+      "id": "yamaha-musiccast",
+      "name": "Yamaha MusicCast Receiver",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Two-way local network control for Yamaha MusicCast receivers, soundbars, and speakers (RX-V, RX-A Aventage, TSR, WXA/WXC): YXC JSON REST with native UDP push events, NetUSB playback state, multi-zone, Wake-on-LAN, and SSDP discovery.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/yamaha-musiccast",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin.tar.gz",
+      "sha256": "27cdba8d214ec4e0d0fd678e5dece7abe36d7687f91aae20d66721ed8180c80a",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-v4-time64.tar.gz",
+          "sha256": "5fd34c122e3bfce69791e58383cd41199f28656ac78ddec6953d53cf2132f85d",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-arm64.tar.gz",
+          "sha256": "51ca21ade2acb49b88016de54696a1c8337f3e58d0a57907d8cb0723221446bd",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-armhf.tar.gz",
+          "sha256": "0287ef4ecd8a487efff8505304fd95fe0b27cecf1a8baafa04c4489ef1c69a6f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-x86_64.tar.gz",
+          "sha256": "aef54b3225390595c55fb08c0dac6fbfe5337f1cf8efb62d10ba55beec0cf91f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "yamahamusiccast",
+        "display_name": "Yamaha MusicCast Receiver / Soundbar"
       }
     }
   ]

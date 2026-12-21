@@ -34,13 +34,14 @@
       "manufacturer": "Denon",
       "model": "AVR-X / SR / NR (2016 and later)",
       "category": "receiver",
-      "description": "Network control of Denon and Marantz AV receivers over Telnet (port 23) or HTTP (port 8080).",
+      "description": "Network control of Denon and Marantz AV receivers with the two-way denon-avr plugin (Telnet push + HTTP XML fallback + WoL), HTTP (port 8080), or infrared.",
       "transports": [
-        "tcp",
+        "plugin",
         "http",
         "ir"
       ],
-      "file": "devices/denon-avr.json"
+      "file": "devices/denon-avr.json",
+      "plugin": "denon-avr"
     },
     {
       "id": "fire-tv",
@@ -55,6 +56,18 @@
       ],
       "file": "devices/fire-tv.json",
       "plugin": "fire-tv"
+    },
+    {
+      "id": "hisense-m2se-pro",
+      "name": "Hisense M2SE Pro projector",
+      "manufacturer": "Hisense",
+      "model": "M2SE Pro",
+      "category": "tv",
+      "description": "Hisense M2SE Pro laser projector over Bluetooth, with the Hisense remote identity the projector accepts for direct keyboard input: Home, navigation, volume and app keys.",
+      "transports": [
+        "bt"
+      ],
+      "file": "devices/hisense-m2se-pro.json"
     },
     {
       "id": "insignia-fire-tv",
@@ -153,6 +166,20 @@
       "plugin": "sonos-upnp"
     },
     {
+      "id": "sony-audio",
+      "name": "Sony Audio Receiver / Soundbar",
+      "manufacturer": "Sony",
+      "model": "STR-AN1000 / TA-AN1000 / STR-AZ / STR-DN / HT- / SRS-",
+      "category": "receiver",
+      "description": "Two-way network control of Sony Audio Control API receivers, soundbars, and speakers with SSDP auto-discovery, API v1.0 fallback, and Wake-on-LAN.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/sony-audio.json",
+      "plugin": "sony-audio"
+    },
+    {
       "id": "sony-bravia-ircc",
       "name": "Sony Bravia TV",
       "manufacturer": "Sony",
@@ -173,12 +200,14 @@
       "manufacturer": "Yamaha",
       "model": "MusicCast receiver / speaker",
       "category": "receiver",
-      "description": "Yamaha MusicCast receivers, soundbars and speakers over the Extended Control HTTP API.",
+      "description": "Yamaha MusicCast receivers, soundbars and speakers with the two-way yamaha-musiccast plugin (YXC REST + native UDP push events + WoL), HTTP, or infrared.",
       "transports": [
+        "plugin",
         "http",
         "ir"
       ],
-      "file": "devices/yamaha-musiccast.json"
+      "file": "devices/yamaha-musiccast.json",
+      "plugin": "yamaha-musiccast"
     }
   ]
 }
