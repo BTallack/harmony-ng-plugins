@@ -17,6 +17,7 @@
  * absolute volume write does */
 #define SB_VOLSTEP "/sec/networkaudio/volumeUpDown"
 #define SB_VOLSTEP_KEY "x.com.samsung.networkaudio.volumeUpDown"
+#define SB_RTO_MS 600          /* the bar answers in 150-400 ms */
 #define SB_VOL_CACHE_MS 2000   /* a held volume key steps from the volume it last wrote */
 
 /* shortcut: the HW-Q900T's advertised lists; read supportedModes and
@@ -48,6 +49,7 @@ typedef struct {
     unsigned char id[64], psk[32];
     size_t idlen, psklen;
     int timeout_ms;          /* per request; the handshake gets one more second */
+    uint64_t until;          /* no wait goes past this time (ocf_ms), 0 for no limit */
     int vol;                 /* volume cache, -1 unknown */
     uint64_t vol_at;         /* when vol was read or written */
 } sb_t;
@@ -121,11 +123,19 @@ PLG_FN void sb_close(sb_t *s) {
     s->vol = -1;
 }
 
+/* ms, or less when s->until comes sooner; 0 when it has passed */
+PLG_FN int sb_wait(const sb_t *s, int ms) {
+    uint64_t now = ocf_ms();
+    if (!s->until) return ms;
+    return now >= s->until ? 0 : s->until - now < (uint64_t)ms ? (int)(s->until - now) : ms;
+}
+
 /* Opens the session unless it is up; 0, or -1 with s->c.err set */
 PLG_FN int sb_open(sb_t *s) {
+    int wait = sb_wait(s, s->timeout_ms + 1000);
     if (s->c.up) return 0;
-    return ocf_connect(&s->c, s->ip, s->port, s->src, s->id, s->idlen, s->psk, s->psklen,
-                       s->timeout_ms + 1000);
+    if (!wait) { s->c.err = "the bar did not answer in time"; return -1; }
+    return ocf_connect(&s->c, s->ip, s->port, s->src, s->id, s->idlen, s->psk, s->psklen, wait);
 }
 
 /* One request on the kept session. When it gets no answer the session is reopened and the
@@ -135,7 +145,7 @@ PLG_FN int sb_open(sb_t *s) {
 PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t blen,
                   unsigned char *out, size_t cap, size_t *olen) {
     int tries, code = -1, was_up = s->c.up, max = strcmp(path, SB_VOLSTEP) ? 2 : 1;
-    int wait = max == 1 && s->timeout_ms > 1000 ? 1000 : s->timeout_ms;   /* ocf_request retransmits after 1 s */
+    int wait;
     for (tries = 0; tries < max && code < 0; tries++) {
         if (tries) {
             if (!was_up) break;   /* a fresh session that failed: retrying adds nothing */
@@ -144,7 +154,8 @@ PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t b
             s->c.err = why;
         }
         if (sb_open(s)) return -1;
-        code = ocf_request(&s->c, path, body, blen, out, cap, olen, wait);
+        if (!(wait = sb_wait(s, s->timeout_ms))) { s->c.err = "the bar did not answer in time"; break; }
+        code = ocf_request(&s->c, path, body, blen, out, cap, olen, wait, max == 1 ? wait : SB_RTO_MS);
     }
     if (code < 0 && max == 1) {   /* the next request opens a new session */
         const char *why = s->c.err;

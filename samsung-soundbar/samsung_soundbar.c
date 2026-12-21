@@ -1,12 +1,15 @@
 /* Samsung soundbar (HW-Q900T and other Tizen "NetworkAudio" bars) over the local OCF API:
  * CoAP over DTLS 1.2 with the bar's pre-shared key (ocf_dtls.h), the commands in soundbar.h.
- * One session is kept open. Between keys, every SB_IDLE_MS and soon after a command, the bar's
- * state is read and reported to the Hub; that also finds a dead session before the next key press
- * does, and reopens it. An input command is checked, and sent again until the bar shows it.
+ * One session per bar is kept open. Between keys, every SB_IDLE_MS and soon after a command, the
+ * bar's state is read and reported to the Hub; that also finds a dead session before the next key
+ * press does, and reopens it. An input command is checked, and sent again until the bar shows it.
+ * The bars are those of the Hub's device list (hub_devices.h), and any a command names.
  *
  * The identity and PSK are the bar's OCF credentials (the ones LocalThings uses); they are
  * never logged. */
 #include "plugin.h"
+#define INV_INPUTS
+#include "hub_devices.h"
 #include "soundbar.h"
 
 #define ID "samsung-soundbar"
@@ -30,30 +33,85 @@
 #ifndef SB_RETRY_MS
 #define SB_RETRY_MS 30000   /* the idle check's wait after it could not open a session */
 #endif
-#ifndef SB_RPC_MS
-#define SB_RPC_MS 2500
-#endif
+#define SB_RPC_MS 900           /* one request; leaves time to reopen a lost session and ask again */
+/* The Hub waits 2 s for the reply to a command (docs/PLUGINS.md, stopOnError), from its ts on. One
+ * that waited behind a state read still gets SB_REPLY_MIN_MS, and a bar that is down costs a
+ * waiting command at most SB_OPEN_MS. */
+#define SB_REPLY_MS 1800
+#define SB_REPLY_MIN_MS 800
+#define SB_OPEN_MS 1000
+#define SB_REPORT_GAP_MS 1000   /* the Hub takes one report a second */
+#define MAX_BARS 4
+#define N_INPUTS (sizeof sb_inputs / sizeof sb_inputs[0] - 1)
 
-static sb_t s_sb;
-#define ERR (s_sb.c.err ? s_sb.c.err : "failed")
-static char s_host[64];       /* as configured; s_sb.ip is its address */
-static int s_have;            /* a usable configuration has arrived */
-static uint64_t s_retry_at;
+typedef struct {
+    char dev[64];                /* the Hub's device id, "" for a free slot */
+    sb_t sb;
+    char host[64];               /* as configured; sb.ip is its address */
+    int have;                    /* a usable configuration has arrived */
+    int seen, report;            /* in the Hub's list being read; its state is wanted */
+    char names[N_INPUTS][64];    /* what the Hub calls each of sb_inputs, "" for no name */
+    uint64_t due, retry_at;      /* when to read the state next, and not before */
+    int step;                    /* the state is read one resource per pass, so a key waits for one */
+    int avail;                   /* what is reported: -1 not read yet, 0 no answer, 1 the rest is known */
+    int power, vol, mute;
+    char mode[32];
+    char want[32];               /* the input the bar should show, "" for none */
+    int shown;                   /* it showed it once */
+    uint64_t want_at, want_until;
+} bar_t;
+
+static bar_t s_bar[MAX_BARS];
+static inv_t s_inv = {.fd = -1};
+static uint64_t s_session, s_seq, s_sent_at;
+static int s_dirty;           /* a report is due */
 static char s_pend[4096];     /* a datagram queued_repeats() read past, handled next */
 static int s_npend;
 
-static char s_dev[64];        /* shortcut: the last commanded Hub device is the one reported, for one
-                               * bar; keep a list if a Hub gets two */
-static uint64_t s_session, s_seq;
-static uint64_t s_due;        /* when to read the state next */
-static int s_step, s_power;   /* the state is read one resource per pass, so a key waits for one */
-static char s_mode[32];
-static char s_want[32];       /* the input the bar should show, "" for none */
-static int s_seen;            /* it showed it once */
-static uint64_t s_want_at, s_want_until;
+static const char *bar_err(const bar_t *b) { return b->sb.c.err ? b->sb.c.err : "failed"; }
 
-/* Takes the config fields of a datagram; a change closes the session. 0, or -1 with reason. */
-static int configure(const char *buf, const plg_msg_t *m, const char **reason) {
+/* The command that selects sb_inputs[i], as "InputHDMI1" */
+static const char *input_cmd(size_t i) {
+    int k;
+    for (k = 0; sb_fixed[k][0]; k++)
+        if (!strcmp(sb_fixed[k][1], "input") && !strcmp(sb_fixed[k][2], sb_inputs[i])) return sb_fixed[k][0];
+    return "Input";
+}
+
+static void bar_free(bar_t *b) {
+    sb_close(&b->sb);
+    memset(b, 0, sizeof *b);
+    sb_init(&b->sb);
+    b->sb.timeout_ms = SB_RPC_MS;
+}
+
+/* The slot of a Hub device, a new one if it has none; NULL when all are taken */
+static bar_t *bar_of(const char *dev, int add) {
+    bar_t *b, *free_slot = NULL;
+    size_t i;
+    for (b = s_bar; b < s_bar + MAX_BARS; b++) {
+        if (dev[0] && !strcmp(b->dev, dev)) return b;
+        if (!b->dev[0] && !free_slot) free_slot = b;
+    }
+    if (!add || !dev[0] || !free_slot) return NULL;
+    b = free_slot;
+    bar_free(b);
+    snprintf(b->dev, sizeof b->dev, "%s", dev);
+    b->avail = -1;
+    b->report = 1;
+    for (i = 0; i < N_INPUTS; i++) snprintf(b->names[i], sizeof b->names[i], "%s", input_cmd(i) + strlen("Input"));
+    return b;
+}
+
+/* Two Hub devices for one bar share its source port: only one session at a time */
+static void bar_use(const bar_t *b) {
+    bar_t *o;
+    for (o = s_bar; o < s_bar + MAX_BARS; o++)
+        if (o != b && o->sb.c.up && !strcmp(o->sb.ip, b->sb.ip)) sb_close(&o->sb);
+}
+
+/* Takes the config fields of a datagram or of the Hub's list; a change closes the session. 0, or -1 with reason. */
+static int configure(bar_t *b, const char *buf, const plg_msg_t *m, const char **reason) {
     char ident[96], psk[160], ip[16];
     unsigned char id[64], key[32];
     size_t il, kl;
@@ -70,25 +128,27 @@ static int configure(const char *buf, const plg_msg_t *m, const char **reason) {
         *reason = "host name too long";
     } else if (port < 1 || port > 65535) {
         *reason = "bad port";
-    } else if (!plg_streq(m->host, s_host) || port != s_sb.port || il != s_sb.idlen || kl != s_sb.psklen
-               || memcmp(id, s_sb.id, il) || memcmp(key, s_sb.psk, kl)) {
+    } else if (!plg_streq(m->host, b->host) || port != b->sb.port || il != b->sb.idlen || kl != b->sb.psklen
+               || memcmp(id, b->sb.id, il) || memcmp(key, b->sb.psk, kl)) {
         if (plg_resolve_ipv4_text(m->host, ip) != 0) {
             *reason = "cannot resolve the host";
         } else {
             struct in_addr a;
-            sb_close(&s_sb);
-            s_want[0] = 0;
+            sb_close(&b->sb);
+            b->want[0] = 0;
+            b->step = 0;
+            b->avail = -1;
             inet_pton(AF_INET, ip, &a);
-            snprintf(s_host, sizeof s_host, "%s", m->host);
-            snprintf(s_sb.ip, sizeof s_sb.ip, "%s", ip);
-            s_sb.port = port;
-            s_sb.src = SB_SRC_BASE + (int)(ntohl(a.s_addr) & 0xFF);
-            memcpy(s_sb.id, id, il);
-            memcpy(s_sb.psk, key, kl);
-            s_sb.idlen = il;
-            s_sb.psklen = kl;
-            s_have = 1;
-            s_retry_at = 0;
+            snprintf(b->host, sizeof b->host, "%s", m->host);
+            snprintf(b->sb.ip, sizeof b->sb.ip, "%s", ip);
+            b->sb.port = port;
+            b->sb.src = SB_SRC_BASE + (int)(ntohl(a.s_addr) & 0xFF);
+            memcpy(b->sb.id, id, il);
+            memcpy(b->sb.psk, key, kl);
+            b->sb.idlen = il;
+            b->sb.psklen = kl;
+            b->have = 1;
+            b->due = b->retry_at = 0;
             rc = 0;
         }
     } else {
@@ -117,24 +177,25 @@ static int queued_repeats(int fd, const plg_msg_t *m) {
 }
 
 /* Notes what a command that was sent means for the wanted input */
-static void note_input(const char *cmd) {
+static void note_input(bar_t *b, const char *cmd) {
     int i;
-    if (plg_streq(cmd, "PowerOff") || plg_streq(cmd, "PowerToggle")) s_want[0] = 0;
+    if (plg_streq(cmd, "PowerOff") || plg_streq(cmd, "PowerToggle")) b->want[0] = 0;
     for (i = 0; sb_fixed[i][0]; i++) {
         if (strcmp(cmd, sb_fixed[i][0]) || strcmp(sb_fixed[i][1], "input")) continue;
-        snprintf(s_want, sizeof s_want, "%s", sb_fixed[i][2]);
-        s_seen = 0;
-        s_want_at = plg_mono_ms() + SB_INPUT_MS;
-        s_want_until = plg_mono_ms() + SB_INPUT_TRY_MS;
+        snprintf(b->want, sizeof b->want, "%s", sb_fixed[i][2]);
+        b->shown = 0;
+        b->want_at = plg_mono_ms() + SB_INPUT_MS;
+        b->want_until = plg_mono_ms() + SB_INPUT_TRY_MS;
     }
 }
 
 static void handle(int fd, const char *buf) {
     plg_msg_t m;
+    bar_t *b;
     const char *reason = NULL;
     char ts[24];
     int rc, repeating, steps = 1;
-    uint64_t t0;
+    uint64_t t0, now;
 
     plg_parse(buf, &m);
     if (m.stale || !m.command[0]) return;
@@ -151,127 +212,242 @@ static void handle(int fd, const char *buf) {
         plg_reply(fd, &m, 0, "waited too long");
         return;
     }
-    if (configure(buf, &m, &reason)) {
+    now = plg_mono_ms();
+    b = bar_of(m.device_id, 1);
+    if (!b) reason = m.device_id[0] ? "too many soundbars" : "no device id";
+    if (!b || configure(b, buf, &m, &reason)) {
         printf("[-] " ID ": %s\n", reason);
         plg_reply(fd, &m, 0, reason);
         return;
     }
-    if (m.device_id[0]) snprintf(s_dev, sizeof s_dev, "%s", m.device_id);
+    b->seen = 1;
+    bar_use(b);
+    b->sb.until = (t0 && t0 < now ? t0 : now) + SB_REPLY_MS;
+    if (b->sb.until < now + SB_REPLY_MIN_MS) b->sb.until = now + SB_REPLY_MIN_MS;
     t0 = plg_mono_ms();
     if (repeating) {
         steps += queued_repeats(fd, &m);
-        rc = sb_volume_step(&s_sb, plg_streq(m.command, "VolumeUp") ? steps : -steps);
+        rc = sb_volume_step(&b->sb, plg_streq(m.command, "VolumeUp") ? steps : -steps);
     } else {
-        rc = sb_command(&s_sb, m.command, m.value);
+        rc = sb_command(&b->sb, m.command, m.value);
     }
     if (rc == -2) {
         printf("[-] " ID ": unknown command '%s'\n", m.command);
         plg_reply(fd, &m, 0, "unknown command");
         return;
     }
-    s_step = 0;
-    s_due = plg_mono_ms() + (repeating ? SB_SOON_VOL_MS : SB_SOON_MS);
-    if (!rc) note_input(m.command);
-    if (rc && !s_sb.c.up) s_retry_at = plg_mono_ms() + SB_RETRY_MS;   /* no session: idle() waits */
-    if (rc) printf("[-] " ID ": %s %s:%d: %s\n", m.command, s_host, s_sb.port, ERR);
+    b->step = 0;
+    b->due = plg_mono_ms() + (repeating ? SB_SOON_VOL_MS : SB_SOON_MS);
+    if (!rc) note_input(b, m.command);
+    if (rc && !b->sb.c.up) b->retry_at = plg_mono_ms() + SB_RETRY_MS;   /* no session: idle() waits */
+    if (rc) printf("[-] " ID ": %s %s:%d: %s\n", m.command, b->host, b->sb.port, bar_err(b));
     else if (repeating) printf("[*] " ID ": %s x%d (%llu ms)\n", m.command, steps, (unsigned long long)(plg_mono_ms() - t0));
     else printf("[*] " ID ": %s (%llu ms)\n", m.command, (unsigned long long)(plg_mono_ms() - t0));
-    plg_reply(fd, &m, rc == 0, rc == 0 ? NULL : ERR);
+    plg_reply(fd, &m, rc == 0, rc == 0 ? NULL : bar_err(b));
 }
 
-/* Tells the Hub the bar's state (docs/API.md 13.4); it uses it for a device whose stateSource is
- * "plugin". The input is named as its command without "Input": HDMI1, Bluetooth. Never an empty
- * list: before the first command there is no device to report, so nothing is sent. */
-static void report(int fd, int available, int vol, int mute) {
-    char dev[2 * sizeof s_dev], input[32] = "null", st[320];
-    int i;
-    if (!s_dev[0]) return;
-    plg_json_escape(s_dev, dev, sizeof dev);
-    for (i = 0; sb_fixed[i][0]; i++)
-        if (!strcmp(sb_fixed[i][1], "input") && !strcmp(sb_fixed[i][2], s_mode))
-            snprintf(input, sizeof input, "\"%s\"", sb_fixed[i][0] + strlen("Input"));
-    if (available)
-        snprintf(st, sizeof st, "[{\"device\":\"%s\",\"available\":true,\"power\":\"%s\",\"input\":%s,"
-                 "\"volume\":%d.%02d,\"muted\":%s}]", dev, s_power ? "on" : "off", input,
-                 vol / 100, vol % 100, mute ? "true" : "false");
-    else
-        snprintf(st, sizeof st, "[{\"device\":\"%s\",\"available\":false,\"power\":\"unknown\"}]", dev);
+/* Tells the Hub the state of every bar that was read (docs/API.md 13.4); it takes one left out as
+ * unknown. Never an empty list. */
+static void report(int fd) {
+    char dev[2 * sizeof s_bar[0].dev], esc[2 * sizeof s_bar[0].names[0] + 8], input[sizeof esc + 2], st[MAX_BARS * 420];
+    size_t n = 0, i;
+    const bar_t *b;
+    for (b = s_bar; b < s_bar + MAX_BARS; b++) {
+        if (!b->dev[0] || !b->report || b->avail < 0) continue;
+        plg_json_escape(b->dev, dev, sizeof dev);
+        n += (size_t)snprintf(st + n, sizeof st - n, "%c{\"device\":\"%s\",\"available\":%s,\"power\":\"%s\"", n ? ',' : '[', dev,
+                              b->avail ? "true" : "false", !b->avail ? "unknown" : b->power ? "on" : "off");
+        if (b->avail) {
+            snprintf(input, sizeof input, "null");
+            for (i = 0; i < N_INPUTS; i++) {
+                if (strcmp(b->mode, sb_inputs[i]) || !b->names[i][0]) continue;
+                plg_json_escape(b->names[i], esc, sizeof esc);
+                snprintf(input, sizeof input, "\"%s\"", esc);
+            }
+            n += (size_t)snprintf(st + n, sizeof st - n, ",\"input\":%s,\"volume\":%d.%02d,\"muted\":%s", input,
+                                  b->vol / 100, b->vol % 100, b->mute ? "true" : "false");
+        }
+        n += (size_t)snprintf(st + n, sizeof st - n, "}");
+    }
+    s_dirty = 0;
+    if (!n) return;
+    snprintf(st + n, sizeof st - n, "]");
+    s_sent_at = plg_mono_ms();
     plg_state_send(fd, ID, s_session, ++s_seq, st);
 }
 
+/* No answer from the bar: say so, and leave it alone for a while */
+static void bar_down(bar_t *b) {
+    b->want[0] = 0;
+    b->step = 0;
+    sb_close(&b->sb);
+    b->due = b->retry_at = plg_mono_ms() + SB_RETRY_MS;
+    b->avail = 0;
+    s_dirty = 1;
+}
+
 /* The bar answers an input write that comes too soon after power on, and does not switch */
-static void check_input(int fd) {
-    char mode[sizeof s_mode];
+static void check_input(bar_t *b) {
+    char mode[sizeof b->mode];
     uint64_t now = plg_mono_ms();
-    if (now > s_want_until) {
-        printf("[-] " ID ": input %s: the bar did not switch, giving up\n", s_want);
-        s_want[0] = 0;
+    if (now > b->want_until) {
+        printf("[-] " ID ": input %s: the bar did not switch, giving up\n", b->want);
+        b->want[0] = 0;
         return;
     }
-    s_want_at = now + SB_INPUT_MS;
-    if (sb_get_text(&s_sb, SB_MODE, "mode", mode, sizeof mode)) {   /* the bar is gone: as idle() */
-        printf("[-] " ID ": input %s: %s:%d: %s\n", s_want, s_host, s_sb.port, ERR);
-        s_want[0] = 0;
-        s_step = 0;
-        sb_close(&s_sb);
-        s_due = s_retry_at = plg_mono_ms() + SB_RETRY_MS;
-        report(fd, 0, 0, 0);
+    b->want_at = now + SB_INPUT_MS;
+    if (sb_get_text(&b->sb, SB_MODE, "mode", mode, sizeof mode)) {   /* the bar is gone: as idle() */
+        printf("[-] " ID ": input %s: %s:%d: %s\n", b->want, b->host, b->sb.port, bar_err(b));
+        bar_down(b);
         return;
     }
-    if (strcmp(mode, s_want)) {
-        printf("[*] " ID ": input is %s, sending %s again\n", mode, s_want);
-        s_seen = 0;
-        sb_set(&s_sb, "input", s_want);
-    } else if (s_seen) {
-        s_want[0] = 0;
+    if (strcmp(mode, b->want)) {
+        printf("[*] " ID ": input is %s, sending %s again\n", mode, b->want);
+        b->shown = 0;
+        sb_set(&b->sb, "input", b->want);
+    } else if (b->shown) {
+        b->want[0] = 0;
     } else {
-        s_seen = 1;
-        s_want_at = now + SB_INPUT_SETTLE_MS;
+        b->shown = 1;
+        b->want_at = now + SB_INPUT_SETTLE_MS;
     }
 }
 
-/* Between keys: one request at most, so the next press does not wait long */
-static void idle(int fd) {
+/* Between keys: one request at most, so the next press does not wait long. 1 when one was made. */
+static int idle(bar_t *b) {
     uint64_t now = plg_mono_ms();
-    int vol = 0, mute = 0, rc;
-    if (!s_have) return;
-    if (s_want[0]) {
-        if (now >= s_want_at) check_input(fd);
-        return;
+    int rc;
+    if (!b->have || (b->want[0] ? now < b->want_at : now < b->retry_at || (!b->step && now < b->due))) return 0;
+    bar_use(b);
+    b->sb.until = now + (b->sb.c.up ? SB_REPLY_MS : SB_OPEN_MS);
+    if (b->want[0]) {
+        check_input(b);
+        return 1;
     }
-    if (now < s_retry_at || (!s_step && now < s_due)) return;
-    if (s_step == 0) rc = (s_power = sb_get_bool(&s_sb, SB_SWITCH, "value")) < 0 ? -1 : 0;
-    else if (s_step == 1) rc = sb_get_text(&s_sb, SB_MODE, "mode", s_mode, sizeof s_mode);
-    else rc = sb_read_audio(&s_sb, &vol, &mute);
-    if (!rc && ++s_step < 3) return;
-    s_step = 0;
-    now = plg_mono_ms();
-    s_due = now + SB_IDLE_MS;
+    if (b->step == 0) rc = (b->power = sb_get_bool(&b->sb, SB_SWITCH, "value")) < 0 ? -1 : 0;
+    else if (b->step == 1) rc = sb_get_text(&b->sb, SB_MODE, "mode", b->mode, sizeof b->mode);
+    else rc = sb_read_audio(&b->sb, &b->vol, &b->mute);
     if (rc) {
-        printf("[-] " ID ": %s:%d: %s\n", s_host, s_sb.port, ERR);
-        sb_close(&s_sb);
-        s_due = s_retry_at = now + SB_RETRY_MS;
-        report(fd, 0, 0, 0);
-    } else {
-        report(fd, 1, vol, mute);
+        printf("[-] " ID ": %s:%d: %s\n", b->host, b->sb.port, bar_err(b));
+        bar_down(b);
+    } else if (++b->step == 3) {
+        b->step = 0;
+        b->due = plg_mono_ms() + SB_IDLE_MS;
+        b->avail = 1;
+        s_dirty = 1;
+    }
+    return 1;
+}
+
+/* a and b with the same letters and digits: "HDMI 1" and "HDMI1" */
+static int same_name(const char *a, const char *b) {
+    for (;; a++, b++) {
+        while (*a && !isalnum((unsigned char)*a)) a++;
+        while (*b && !isalnum((unsigned char)*b)) b++;
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
+        if (!*a) return 1;
+    }
+}
+
+/* Names the bar's inputs as the device's list in the Hub does ([{"name", "command"}, ...]), by the
+ * command an entry sends, else by its name. No list: the plugin's own names. */
+static void read_inputs(bar_t *b, const char *p) {
+    char one[512], name[64], cmd[64], names[N_INPUTS][64];
+    int any = 0;
+    size_t i;
+    memset(names, 0, sizeof names);
+    while ((p = strchr(p, '{'))) {
+        int str = 0;
+        size_t n = 0;
+        for (; *p && (str || *p != '}'); p++) {   /* one entry: a name may hold a brace */
+            if (*p == '"') str = !str;
+            if (n + 2 < sizeof one) one[n++] = *p;
+            if (*p == '\\' && p[1] && p++ && n + 2 < sizeof one) one[n++] = *p;
+        }
+        one[n] = 0;
+        any = 1;
+        plg_json_str(one, "name", name, sizeof name);
+        plg_json_str(one, "command", cmd, sizeof cmd);
+        for (i = 0; i < N_INPUTS; i++) {
+            const char *own = input_cmd(i);
+            if (cmd[0] ? same_name(cmd, own) || same_name(cmd, own + strlen("Input")) : same_name(name, own + strlen("Input")))
+                memcpy(names[i], name, sizeof name);
+        }
+    }
+    for (i = 0; i < N_INPUTS; i++)
+        if (!any) snprintf(names[i], sizeof names[i], "%s", input_cmd(i) + strlen("Input"));
+    if (memcmp(names, b->names, sizeof names)) s_dirty = 1;
+    memcpy(b->names, names, sizeof names);
+}
+
+/* One device of the Hub's list. One whose state is wanted gets its session now, any other with
+ * its first command. */
+static void listed(const char *dev, const char *cfg) {
+    char v[64], id[64];
+    const char *reason = NULL;
+    plg_msg_t m;
+    bar_t *b;
+    int want;
+    plg_json_str(dev, "plugin", v, sizeof v);
+    if (strcmp(v, ID)) return;
+    plg_json_str(dev, "stateSource", v, sizeof v);
+    want = !strcmp(v, "plugin");
+    plg_json_str(dev, "id", id, sizeof id);
+    if (!(b = bar_of(id, want))) return;
+    b->seen = 1;
+    b->report = want;
+    read_inputs(b, s_inv.inputs);
+    plg_parse(cfg, &m);
+    if (configure(b, cfg, &m, &reason) && !b->have && b->avail) {   /* said once: the list comes every minute */
+        printf("[-] " ID ": device %s: %s\n", b->dev, reason);
+        b->avail = 0;
+        s_dirty = 1;
     }
 }
 
 int main(int argc, char **argv) {
     char path[128], buf[4096];
-    int fd = plg_open(argc, argv, ID, path, sizeof(path));
+    int fd = plg_open(argc, argv, ID, path, sizeof(path)), turn = 0;
+    bar_t *b;
     if (fd < 0) return 1;
-    sb_init(&s_sb);
-    s_sb.timeout_ms = SB_RPC_MS;
+    for (b = s_bar; b < s_bar + MAX_BARS; b++) bar_free(b);
     s_session = (uint64_t)time(NULL) * 1000 + plg_mono_ms() % 1000;   /* higher at each start */
     while (plg_running) {
-        int r = s_npend ? 1 : plg_recv(fd, buf, sizeof(buf), s_step ? 0 : s_want[0] ? 200 : 1000);
-        if (s_npend) { memcpy(buf, s_pend, sizeof buf); s_npend = 0; }
+        uint64_t now = plg_mono_ms();
+        int wait = s_npend ? 0 : 1000, i, r;
+        if (s_inv.fd < 0 && now >= s_inv.next) {
+            for (b = s_bar; b < s_bar + MAX_BARS; b++) b->seen = 0;
+            inv_start(&s_inv);
+        }
+        for (b = s_bar; b < s_bar + MAX_BARS; b++)
+            if (b->step) wait = 0;
+            else if (b->want[0] && wait > 200) wait = 200;
+        if (s_dirty && wait > 200) wait = 200;
+        struct pollfd pf[2] = {{fd, POLLIN, 0}, {s_inv.fd, s_inv.sent ? POLLIN : POLLOUT, 0}};
+        if (poll(pf, 2, wait) < 0) {
+            if (errno != EINTR) break;
+            continue;
+        }
+        if (s_npend) {
+            memcpy(buf, s_pend, sizeof buf);
+            s_npend = 0;
+            r = 1;
+        } else {
+            r = plg_recv(fd, buf, sizeof(buf), 0);
+        }
         if (r < 0) break;
-        if (r > 0) handle(fd, buf);
-        else idle(fd);
+        if (r > 0) {
+            handle(fd, buf);
+        } else {
+            for (i = 0; i < MAX_BARS; i++)   /* the bars take turns */
+                if (idle(&s_bar[turn = (turn + 1) % MAX_BARS])) break;
+            if (s_dirty && plg_mono_ms() >= s_sent_at + SB_REPORT_GAP_MS) report(fd);
+        }
+        if (s_inv.fd >= 0 && inv_step(&s_inv, pf[1].revents, listed))
+            for (b = s_bar; b < s_bar + MAX_BARS; b++)
+                if (b->dev[0] && !b->seen) bar_free(b);   /* the device is gone */
     }
-    sb_close(&s_sb);   /* close_notify: the bar keeps a peer entry until told */
+    for (b = s_bar; b < s_bar + MAX_BARS; b++) sb_close(&b->sb);   /* close_notify: a bar keeps a peer entry until told */
     close(fd);
     unlink(path);
     printf("[*] " ID ": stopped\n");

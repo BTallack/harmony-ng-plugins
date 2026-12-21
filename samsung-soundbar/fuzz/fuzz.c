@@ -1,4 +1,5 @@
-/* Mutation fuzzer for samsung-soundbar: the Hub's datagrams through handle() and idle(), against a
+/* Mutation fuzzer for samsung-soundbar: the Hub's datagrams and device list through handle(),
+ * listed() and idle(), against a
  * fake bar inside this process that completes the DTLS handshake with mutated messages and answers
  * each request with mutated CoAP and CBOR under a valid MAC, so mutations reach the parsers behind
  * the encryption. Built with ASan+UBSan by run.sh. No network and no waiting: sockets, name lookup
@@ -36,9 +37,9 @@ static int qh, qn;
 static char hubq[4096];                                     /* one waiting datagram from the Hub */
 static long polls;
 static br_aes_ct_cbcenc_keys srv_enc;
-static void bar_answer(const unsigned char *p, size_t n);
+static void bar_answer(int fd, const unsigned char *p, size_t n);
 
-static int f_socket(int d, int t, int p) { (void)d; (void)t; (void)p; return open("/dev/null", O_RDWR); }
+static int f_socket(int d, int t, int p) { (void)d; (void)t; (void)p; qn = 0; return open("/dev/null", O_RDWR); }
 static int f_ok(void) { return 0; }
 static int f_poll(struct pollfd *f, nfds_t n, int ms) {
     (void)n;
@@ -66,10 +67,10 @@ static ssize_t f_recv(int fd, void *b, size_t n, int fl) {
     return (ssize_t)l;
 }
 static ssize_t f_send(int fd, const void *b, size_t n, int fl) {
-    (void)fd; (void)fl;
+    (void)fl;
     now_ms++;
     if (one_in(500)) { errno = ENETDOWN; return -1; }
-    bar_answer(b, n);
+    bar_answer(fd, b, n);
     return (ssize_t)n;
 }
 static ssize_t f_sendto(int fd, const void *b, size_t n, int fl, const struct sockaddr *a, socklen_t l) {
@@ -114,6 +115,8 @@ static void f_prf(void *dst, size_t len, const void *s, size_t sl, const char *l
 #include "samsung_soundbar.c"
 #undef main
 
+static sb_t *cur;   /* the session the fake bar answers */
+
 #define S(s) {(const unsigned char *)(s), sizeof(s) - 1}
 typedef struct { const unsigned char *b; size_t n; } seed_t;
 /* config values are made up */
@@ -133,8 +136,19 @@ static const seed_t cbor[] = {
     S("\xA2\x64mute\xF5\x66volume\x08"), S("\xBF\x64mode\x65hdmi1\x6esupportedModes\x9F\x65hdmi1\x62" "bt\xFF\xFF"),
     S("\xBF\x64mode\x62" "bt\xFF"), S("\xBF\x64mode\x68wifiidle\xFF"),
     S("\xBF\x61x\xBF\x61y\x82\x01\xC1\x1A\x00\x01\x02\x03\xFF\x66volume\x19\x00\x64\x64mute\xF5\xFF")};
+#define DEV(id, h, x) "{\"id\":\"" id "\",\"name\":\"Bar {\\\"\",\"plugin\":\"samsung-soundbar\",\"stateSource\":\"plugin\"," x \
+    "\"config\":{\"host\":\"" h "\",\"identity\":\"00112233-4455-6677-8899-aabbccddeeff\",\"psk\":\"000102030405060708090a0b0c0d0e0f\"}," \
+    "\"commands\":[{\"name\":\"InputHDMI1\",\"keyCode\":\"P:}]\"}]}"
+#define INPUTS "[{\"name\":\"Fire {TV} \\\\\",\"command\":\"InputHDMI1\"},{\"name\":\"Caf\\u00e9 \\\"2\\\"\",\"command\":\"InputHDMI2\"},{\"name\":\"Bluetooth\"}]"
+#define HEAD "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{\"devices\": ["
+static const seed_t lists[] = {
+    S(HEAD DEV("4", "192.0.2.10", "") "]}"), S(HEAD DEV("4", "192.0.2.10", "\"inputs\":" INPUTS ",") "]}"),
+    S(HEAD DEV("4", "192.0.2.10", "") "," DEV("5", "192.0.2.11", "\"inputs\":" INPUTS ",") "," DEV("6", "192.0.2.10", "") "]}"),
+    S(HEAD DEV("5", "192.0.2.12", "") "," DEV("6", "192.0.2.13", "") "," DEV("7", "192.0.2.14", "") "," DEV("8", "192.0.2.15", "") ","
+      DEV("9", "192.0.2.16", "") "]}")};
+static const seed_t inputs[] = {S(INPUTS), S("[]"), S("[{\"name\":\"HDMI 1\"},{\"command\":\"Input WiFi\",\"name\":\"\"}]")};
 static const char *toks[] = {"\"", "\\", "\\u00e9", "\\u2019", "{", "}", ":", ",", "\"host\":\"", "\"device_id\":\"", "\"psk\":\"",
-    "\"value\":", "\"ts\":", "-1", "99999999999999999999", "\"press\"", "\"repeat\"", "%s%n", "\xBF", "\xFF", "\x7F", "\x9F",
+    "\"value\":", "\"ts\":", "[", "]", "\"inputs\":[", "\"name\":\"", "\"command\":\"Input", "\"id\":\"", "-1", "99999999999999999999", "\"press\"", "\"repeat\"", "%s%n", "\xBF", "\xFF", "\x7F", "\x9F",
     "\x5B\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", "\x7B\xFF\xFF\xFF\xFF\xFF\xFF\xFF\xFF", "\xBB\x80", "\x64mode", "\x66volume",
     "\x64mute", "\x65value", "\x78\x20", "\x1B\xFF", "\xC1"};
 
@@ -176,7 +190,7 @@ static size_t bar_record(unsigned char *o, int type, int epoch, const unsigned c
         size_t pad = 15 - (n + 32) % 16;
         memset(o + 13, 0x5A, 16);
         memset(iv, 0x5A, 16);
-        ocf_mac(s_sb.c.smac, o + 3, type, p, n, o + 29 + n);
+        ocf_mac(cur->c.smac, o + 3, type, p, n, o + 29 + n);
         memset(o + 29 + n + 32, (int)pad, pad + 1);
         br_aes_ct_cbcenc_run(&srv_enc, iv, o + 29, n + 32 + pad + 1);
         l = 16 + n + 32 + pad + 1;
@@ -252,10 +266,11 @@ static void bar_handshake(const unsigned char *p, size_t n) {
     }
 }
 
-static void bar_answer(const unsigned char *p, size_t n) {
+static void bar_answer(int fd, const unsigned char *p, size_t n) {
     unsigned char m[1300], d[1500];
     size_t l = 0;
-    if (!s_sb.c.up) { bar_handshake(p, n); return; }
+    for (bar_t *b = s_bar; b < s_bar + MAX_BARS; b++) if (b->sb.c.fd == fd) cur = &b->sb;
+    if (!cur->c.up) { bar_handshake(p, n); return; }
     if (p[0] != 23 || one_in(30)) return;          /* an alert, or the answer is lost */
     if (one_in(60)) {
         unsigned char a[2] = {(unsigned char)(rnd() % 3), (unsigned char)(rnd() % 50)};
@@ -264,14 +279,14 @@ static void bar_answer(const unsigned char *p, size_t n) {
     }
     int separate = one_in(8);
     if (separate) {                                /* an empty ACK, the answer as a CON after it */
-        m[0] = 0x60; m[1] = 0; m[2] = (unsigned char)(s_sb.c.mid >> 8); m[3] = (unsigned char)s_sb.c.mid;
+        m[0] = 0x60; m[1] = 0; m[2] = (unsigned char)(cur->c.mid >> 8); m[3] = (unsigned char)cur->c.mid;
         push(d, bar_record(d, 23, 1, m, 4));
     }
     m[l++] = separate ? 0x44 : 0x64;
     m[l++] = one_in(12) ? (unsigned char)rnd() : one_in(2) ? 0x45 : 0x44;
     if (p && !one_in(8)) m[1] = 0x45;
-    m[l++] = (unsigned char)(s_sb.c.mid >> 8); m[l++] = (unsigned char)s_sb.c.mid;
-    memcpy(m + l, &s_sb.c.token, 4); l += 4;
+    m[l++] = (unsigned char)(cur->c.mid >> 8); m[l++] = (unsigned char)cur->c.mid;
+    memcpy(m + l, &cur->c.token, 4); l += 4;
     if (one_in(3)) { memcpy(m + l, "\xC1\x3C\xD1\xE4\x01\xE1\x01\x00\x07", 9); l += one_in(4) ? rnd() % 10 : 9; }
     if (one_in(20)) l = 8 + mutate(m + 8, l - 8, 100, 3);
     m[l++] = 0xFF;
@@ -283,23 +298,29 @@ static void bar_answer(const unsigned char *p, size_t n) {
 }
 
 /* --- a case --- */
-static sb_t up_sb;             /* a session opened once: each case starts from it */
+static bar_t up_bar;           /* a bar with a session opened once: each case starts from it */
 static br_aes_ct_cbcenc_keys up_enc;
 static uint64_t up_seq;
-static char up_host[sizeof s_host];
 static long opened;
 
 static void reset(void) {
-    if (s_sb.c.fd >= 0) close(s_sb.c.fd);
-    s_sb = up_sb;
+    for (bar_t *b = s_bar; b < s_bar + MAX_BARS; b++) {
+        if (b->sb.c.fd > 0) close(b->sb.c.fd);
+        b->sb.c.fd = -1;
+        b->sb.c.up = 0;
+        bar_free(b);
+    }
+    if (up_bar.dev[0]) {
+        s_bar[0] = up_bar;
+        s_bar[0].sb.c.fd = f_socket(0, 0, 0);
+    }
+    cur = &s_bar[0].sb;
     srv_enc = up_enc;
     srv_seq = up_seq;
-    memcpy(s_host, up_host, sizeof s_host);
-    s_have = s_sb.c.up;
-    if (s_sb.c.up) s_sb.c.fd = f_socket(0, 0, 0);
-    s_npend = s_step = s_power = s_seen = qh = qn = 0;
-    s_want[0] = s_dev[0] = s_mode[0] = hubq[0] = 0;
-    s_retry_at = s_due = s_want_at = s_want_until = s_seq = 0;
+    memset(&s_inv, 0, sizeof s_inv);
+    s_npend = qh = qn = s_dirty = 0;
+    hubq[0] = 0;
+    s_seq = s_sent_at = 0;
     now_ms = 1000000;
     polls = 0;
 }
@@ -320,10 +341,47 @@ static void parsers(void) {
         sink += ocf_cbor_uint(v, x + n);
         if (v) sink += ocf_cbor_head(&v, x + n, &u);
     }
-    if (n >= 1) ocf_unprotect(&s_sb.c, (const unsigned char *)"\x17\xFE\xFD\0\1\0\0\0\0\0\1\0\0", x, n);
+    if (n >= 1) ocf_unprotect(&cur->c, (const unsigned char *)"\x17\xFE\xFD\0\1\0\0\0\0\0\1\0\0", x, n);
     free(x);
     b[n < sizeof b ? n : n - 1] = 0;
     sb_hex((char *)b, out, rnd() % sizeof out);
+}
+
+/* the Hub's device list, mutated */
+static void device_list(void) {
+    unsigned char b[8192];
+    size_t n = pick(lists, N(lists), b, sizeof b, 3), i;
+    memset(&s_inv, 0, sizeof s_inv);
+    for (bar_t *x = s_bar; x < s_bar + MAX_BARS; x++) x->seen = 0;
+    for (i = 0; i < n && !s_inv.ok; i++) inv_char(&s_inv, (char)b[i], listed);
+    if (s_inv.ok)
+        for (bar_t *x = s_bar; x < s_bar + MAX_BARS; x++) if (x->dev[0] && !x->seen) bar_free(x);
+    n = pick(inputs, N(inputs), b, sizeof b, 4);
+    if (one_in(4)) {   /* an entry longer than the plugin keeps, with quotes and escapes in it */
+        size_t at = rnd() % (n + 1), l = 300 + rnd() % 500, k;
+        memmove(b + at + l, b + at, n - at);
+        for (k = 0; k < l; k++) b[at + k] = one_in(40) ? (unsigned char)"\\\"{}"[rnd() % 4] : 'x';
+        n += l;
+    }
+    char *x = malloc(n + 1);
+    memcpy(x, b, n);
+    x[n] = 0;
+    read_inputs(&s_bar[rnd() % MAX_BARS], x);
+    free(x);
+}
+
+/* a report of every slot in any state, with ids and names as long as they get */
+static void any_report(void) {
+    for (bar_t *x = s_bar; x < s_bar + MAX_BARS; x++) {
+        char fill = "a\"\\\x01\xC3"[rnd() % 5];
+        if (!x->dev[0] || one_in(2)) memset(x->dev, fill, 1 + rnd() % (sizeof x->dev - 1));
+        size_t i = rnd() % N_INPUTS;
+        memset(x->names[i], fill, rnd() % sizeof x->names[i]);
+        snprintf(x->mode, sizeof x->mode, "%s", sb_inputs[i]);
+        x->avail = (int)(rnd() % 5) - 1; x->power = one_in(2); x->mute = one_in(2); x->vol = (int)(rnd() % 101);
+        x->report = !one_in(8);
+    }
+    report(HUBFD);
 }
 
 static void run_case(void) {
@@ -333,14 +391,15 @@ static void run_case(void) {
     reset();
     hs_clean = one_in(3);
     parsers();
-    if (one_in(8)) sb_close(&s_sb);                /* this case opens its own session */
+    if (one_in(8)) sb_close(&s_bar[0].sb);         /* this case opens its own session */
     for (int k = 1 + (int)(rnd() % 4); k; k--) {
         if (one_in(4)) {   /* a held key with its next repeat waiting */
             handle(HUBFD, (const char *)json[one_in(2) ? 5 : 6].b);
             memcpy(hubq, json[N(json) - 2].b, json[N(json) - 2].n + 1);
-            if (one_in(2)) s_sb.vol = -1;
+            if (one_in(2)) s_bar[0].sb.vol = -1;
             handle(HUBFD, (const char *)json[5].b);
         }
+        if (one_in(3)) device_list();
         if (one_in(3)) { n = pick(json, N(json), b, sizeof hubq - 1, 2); memcpy(hubq, b, n); hubq[n] = 0; }
         n = pick(json, N(json), b, sizeof b - 1, 3);
         b[n] = 0;
@@ -348,13 +407,15 @@ static void run_case(void) {
         handle(HUBFD, x);
         free(x);
         if (s_npend) { s_npend = 0; handle(HUBFD, s_pend); }
-        for (int i = (int)(rnd() % 12); i; i--) {
+        for (int i = (int)(rnd() % (one_in(8) ? 60 : 12)); i; i--) {   /* long enough to read every bar */
             now_ms += rnd() % 3000;
             if (one_in(6)) now_ms += SB_IDLE_MS;
-            idle(HUBFD);
+            for (bar_t *a = s_bar; a < s_bar + MAX_BARS; a++) idle(a);
+            if (s_dirty) report(HUBFD);
         }
-        if (s_sb.c.up) opened++;
+        if (s_bar[0].sb.c.up) opened++;
     }
+    any_report();
 }
 
 static void on_death(void) { fprintf(stderr, "case state x%llx\n", (unsigned long long)case_rs); }
@@ -365,15 +426,12 @@ int main(int argc, char **argv) {
     __sanitizer_set_death_callback(on_death);
     signal(SIGABRT, SIG_DFL);
     if (!freopen("/dev/null", "w", stdout)) return 2;
-    sb_init(&s_sb);
-    s_sb.timeout_ms = SB_RPC_MS;
-    up_sb = s_sb;
     s_session = 1;
     hs_clean = 1;                                  /* one clean session, the same in every run */
-    while (!s_sb.c.up) { reset(); handle(HUBFD, (const char *)json[0].b); }
-    up_sb = s_sb; up_enc = srv_enc; up_seq = srv_seq;
-    memcpy(up_host, s_host, sizeof s_host);
-    s_sb.c.fd = -1;
+    while (!s_bar[0].sb.c.up) { reset(); handle(HUBFD, (const char *)json[0].b); }
+    up_enc = srv_enc; up_seq = srv_seq;
+    up_bar = s_bar[0];
+    s_bar[0].sb.c.fd = -1;
     if (argv[2][0] == 'x') rs = strtoull(argv[2] + 1, NULL, 16);
     else rs ^= strtoull(argv[2], NULL, 10) * 0x9E3779B97F4A7C15ULL;
     long cases = atol(argv[1]);

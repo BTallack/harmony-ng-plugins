@@ -46,13 +46,21 @@ most 15 s, and checks once more 2 s later. `PowerOff` or another input command r
 
 The plugin reads power, input, volume and mute 1.5 s after the last command (5 s after a volume
 key) and every 25 s, and reports them to the Hub. The Hub uses the reports once the device's
-`stateSource` is `plugin` (`POST /api/device-save`). It reads only between keys, one request at
-a time.
+`stateSource` is `plugin` (`POST /api/device-save`). The plugin reads the Hub's device list when it
+starts and every minute, so the state of such a device is known without a command first. It reads
+the bar only between keys, one request at a time.
 
-- Inputs are reported as `HDMI1`, `HDMI2`, `Optical`, `Bluetooth` and `WiFi`. If you give the
-  device an input list, use these names: the Hub drops others.
-- The plugin knows the bar from its commands, so after a restart the state is unknown until the
-  first one. It reports one bar.
+- Inputs are reported by the names of the device's input list: the entry whose command selects the
+  input (`InputHDMI1`), or one without a command whose own name matches (`HDMI 1`). An input the
+  list does not have is reported as null. Without a list they are `HDMI1`, `HDMI2`, `Optical`,
+  `Bluetooth` and `WiFi`.
+- Up to four soundbars.
+
+## Replies
+
+Every command gets a reply (`stopOnError` in a sequence): ok once the bar has taken it, else the
+reason. A bar that does not answer is given up after 1.8 s, because the Hub waits 2 s. For an input
+command, ok means the bar took it; it may switch a moment later (see above).
 
 ## Development
 

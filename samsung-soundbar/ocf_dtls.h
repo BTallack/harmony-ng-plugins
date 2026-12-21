@@ -521,10 +521,10 @@ PLG_FN size_t ocf_coap_build(ocf_t *c, unsigned char *m, const char *path,
 }
 
 /* Sends ocf_coap_build's request and waits for its answer, retransmitting it with the same
- * message ID. Copies the response payload to out (*outlen) and returns the response code
- * (0x44 = 2.04, 0x45 = 2.05), or -1 with c->err set. */
+ * message ID after rto_ms (then twice that, and so on). Copies the response payload to out
+ * (*outlen) and returns the response code (0x44 = 2.04, 0x45 = 2.05), or -1 with c->err set. */
 PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, size_t blen,
-                       unsigned char *out, size_t cap, size_t *outlen, int timeout_ms) {
+                       unsigned char *out, size_t cap, size_t *outlen, int timeout_ms, int rto_ms) {
     unsigned char m[600], d[OCF_DGRAM];
     size_t n = ocf_coap_build(c, m, path, body, blen);
     int acked = 0;
@@ -535,7 +535,7 @@ PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, si
 
     if (!n) { c->err = "path or body too long"; return -1; }
     if (ocf_send(c, m, n)) return -1;
-    next_tx = ocf_ms() + 1000;   /* LAN: RFC 7252 ACK_TIMEOUT halved */
+    next_tx = ocf_ms() + (uint64_t)rto_ms;
 
     for (;;) {
         uint64_t now = ocf_ms(), until = next_tx < deadline ? next_tx : deadline;
@@ -546,7 +546,7 @@ PLG_FN int ocf_request(ocf_t *c, const char *path, const unsigned char *body, si
         if (now >= deadline) { c->err = "request timed out"; return -1; }
         if (now >= next_tx) {   /* CON retransmit, RFC 7252 4.2 */
             if (!acked && ocf_send(c, m, n)) return -1;
-            next_tx = now + (1000u << ++tries);
+            next_tx = now + ((uint64_t)rto_ms << ++tries);
             continue;
         }
         r = ocf_recv(c, d, sizeof d, (int)(until - now));

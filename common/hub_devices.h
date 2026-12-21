@@ -40,6 +40,11 @@ typedef struct {
     size_t hdr, len, clen;
     uint64_t deadline, next; /* next: when to call inv_start again */
     char head[13], dev[4096], cfg[4096];
+#ifdef INV_INPUTS /* a plugin that names inputs: the device's "inputs" list, "" for none */
+    int in_inputs;
+    size_t ilen;
+    char inputs[2048];
+#endif
 } inv_t;
 
 PLG_FN void inv_start(inv_t *v) {
@@ -80,9 +85,15 @@ PLG_FN void inv_char(inv_t *v, char c, void (*device)(const char *dev, const cha
     } else if (c == '{' || c == '[') {
         v->depth++;
         if (v->depth == 3) v->len = v->clen = 0;
+#ifdef INV_INPUTS
+        if (v->depth == 3) v->ilen = v->in_inputs = 0, v->inputs[0] = '\0';
+#endif
         if (v->depth == 4) {
             size_t n = v->len;
             /* full: the device is dropped at its end anyway, and dev no longer ends in the key */
+#ifdef INV_INPUTS
+            v->in_inputs = c == '[' && n >= 9 && n < sizeof(v->dev) - 1 && memcmp(v->dev + n - 9, "\"inputs\":", 9) == 0;
+#endif
             v->skip = n >= sizeof(v->dev) - 1 || !(c == '{' && n >= 9 && memcmp(v->dev + n - 9, "\"config\":", 9) == 0);
             keep = 1; /* the bracket itself, so that the next key follows a closed value */
         }
@@ -101,6 +112,12 @@ PLG_FN void inv_char(inv_t *v, char c, void (*device)(const char *dev, const cha
     }
     if (keep && v->len < sizeof(v->dev) - 1) v->dev[v->len++] = c;
     if (cfg && v->clen < sizeof(v->cfg) - 1) v->cfg[v->clen++] = c;
+#ifdef INV_INPUTS /* a list too long is cut: the inputs past it have no name */
+    if (v->in_inputs && v->depth >= 4 && v->ilen < sizeof(v->inputs) - 1) {
+        v->inputs[v->ilen++] = c;
+        v->inputs[v->ilen] = '\0';
+    }
+#endif
 }
 
 /* Goes on after poll() (POLLOUT until sent, then POLLIN), calling device for each device. 1 when

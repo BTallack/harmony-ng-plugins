@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """samsung-soundbar against fake_soundbar (DTLS-PSK CoAP on 127.0.0.1:25879). The plugin is built
-with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DSB_RPC_MS=1500; fake_soundbar.c is built next to it.
+with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DHUB_API_PORT=18089 -DINVENTORY_MS=700; fake_soundbar.c
+is built next to it. The Hub's device list is served on 127.0.0.1:18089.
 Usage: test_fake_soundbar.py <plugin bin> <work>"""
-import json, os, queue, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import http.server, json, os, queue, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
@@ -61,12 +62,61 @@ def reports(secs):
     return out
 
 
-p = Plugin(BIN, short + '/w', 'samsung-soundbar', {'HARMONY_HUB_SOCKET': short + '/w/hub.sock'})
+def reply(id, secs=2):
+    """The reply to the command with this id if it came within `secs` seconds, the Hub's limit"""
+    end = time.time() + secs
+    while time.time() < end:
+        for r in reports(min(0.1, max(0.01, end - time.time()))):
+            if r.get('id') == id:
+                return r
+    return None
+
+
+def reported(want, secs=12):
+    """True once a state report is `want`, a list of devices or a test of one"""
+    end = time.time() + secs
+    while time.time() < end:
+        for r in reports(0.1):
+            if 'states' in r and (want(r['states']) if callable(want) else r['states'] == want):
+                return True
+    return False
+
+
+class HubApi(http.server.BaseHTTPRequestHandler):
+    devices = None                 # None: the Hub is not ready
+
+    def do_GET(self):
+        ok = self.path == '/api/inventory' and self.devices is not None
+        body = json.dumps({'devices': self.devices or []}, indent=1).encode()   # with line breaks, as the Hub's
+        self.send_response(200 if ok else 503)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
+
+
+class HubServer(http.server.ThreadingHTTPServer):
+    allow_reuse_address = True
+
+
+api = HubServer(('127.0.0.1', 18089), HubApi)
+threading.Thread(target=api.serve_forever, daemon=True).start()
+
+
+class Bar(Plugin):
+    def send(self, command, action='tap', **fields):
+        super().send(command, action, **dict({'device_id': '4'}, **fields))
+
+
+ENV = {'HARMONY_HUB_SOCKET': short + '/w/hub.sock'}
+p = Bar(BIN, short + '/w', 'samsung-soundbar', ENV)
 cfg = {'host': '127.0.0.1', 'port': PORT, 'identity': IDENTITY, 'psk': PSK}
 
 try:
-    p.send('PowerOn', config=cfg)
+    p.send('PowerOn', id='1', config=cfg)
     ev = events()
+    check('a command the bar took is answered ok', reply('1') == {'id': '1', 'ok': True})
     check('first command opens a session from the fixed source port 60001',
           'handshake from port 60001' in ev and 'established' in ev)
     check('PowerOn -> switch value=true', requests(ev) == ['POST %s value=true' % SWITCH])
@@ -122,7 +172,8 @@ try:
         p.send(cmd, config=cfg)
         got = requests(events())
         check('%s -> %s' % (cmd, want), len(got) == 1 and got[0].endswith(want))
-    p.send('Reboot', config=cfg)
+    p.send('Reboot', id='2', config=cfg)
+    check('unknown command: the Hub is told', reply('2') == {'id': '2', 'ok': False, 'reason': 'unknown command'})
     check('unknown command: nothing written, logged',   # the Bluetooth check may read the input
           not any(e.startswith('POST') for e in events()) and wait_for(lambda: p.logged("unknown command 'Reboot'")))
 
@@ -174,8 +225,9 @@ try:
           'established' in ev and requests(ev) == ['POST %s volumeDown' % STEP])
 
     fake.send_signal(signal.SIGUSR1)   # the bar forgets the session (a reboot)
-    p.send('PowerOff', config=cfg)
-    ev = events(1.9)
+    p.send('PowerOff', id='3', config=cfg)
+    check('a lost session: the command is still done and answered within 2 s', reply('3') == {'id': '3', 'ok': True})
+    ev = events(0.3)
     check('a lost session is reopened and the command still done',
           'established' in ev and requests(ev) == ['POST %s value=false' % SWITCH])
 
@@ -188,29 +240,43 @@ try:
     p.send('InputHDMI1', device_id='4', config=cfg)
     events(0.3)
     fake.send_signal(signal.SIGSTOP)   # ...and then the bar is unplugged
-    rep = reports(8)
+    gone = reported([{'device': '4', 'available': False, 'power': 'unknown'}], 8)
     fake.send_signal(signal.SIGCONT)
-    check('a bar lost while its input is checked is reported unavailable at once, not after 15 s',
-          {'device': '4', 'available': False, 'power': 'unknown'} in [s for r in rep for s in r['states']])
-    events(3)
+    check('a bar lost while its input is checked is reported unavailable at once, not after 15 s', gone)
+    check('and available again once it answers', reported(lambda st: st[0]['available']))
 
     reports(0.1)
     fake.send_signal(signal.SIGSTOP)   # the bar is unplugged
-    rep = reports(13)
+    gone = reported([{'device': '4', 'available': False, 'power': 'unknown'}], 13)
     fake.send_signal(signal.SIGCONT)
-    check('a bar that does not answer is reported unavailable, its power unknown', rep and
-          rep[-1]['states'] == [{'device': '4', 'available': False, 'power': 'unknown'}])
+    check('a bar that does not answer is reported unavailable, its power unknown', gone)
+
+    reported(lambda st: st[0]['available'])   # the session is back
+    fake.send_signal(signal.SIGSTOP)
+    p.send('PowerToggle', id='4', config=cfg)
+    r4 = reply('4')
+    p.send('InputHDMI1', id='5', config=cfg)   # no session now
+    r5 = reply('5')
+    fake.send_signal(signal.SIGCONT)
+    check('a bar that does not answer: refused within the 2 s the Hub waits', r4 and r4['ok'] is False and r4.get('reason'))
+    check('and again without a session', r5 and r5['ok'] is False and r5.get('reason'))
     events(3)
 
-    p.send('PowerOn', config=dict(cfg, psk='ffeeddccbbaa99887766554433221100'))
+    p.send('PowerOn', id='6', config=dict(cfg, psk='ffeeddccbbaa99887766554433221100'))
     ev = events(1.5)
     check('a wrong PSK: the bar refuses it, nothing applied',
           'bad record MAC in handshake' in ev and requests(ev) == [])
+    r6 = reply('6')
+    check('wrong PSK: the Hub is told', r6 and r6['ok'] is False and 'wrong PSK' in r6['reason'])
     check('wrong PSK: logged as such', wait_for(lambda: p.logged('wrong PSK')))
     p.send('PowerOn', config=dict(cfg, host='h' * 70))
     check('a host name too long for its buffer is refused, not cut',
           requests(events()) == [] and wait_for(lambda: p.logged('host name too long')))
-    p.send('PowerOn', config=dict(cfg, psk=''))
+    p.send('PowerOn', id='9', config=dict(cfg, psk=''))
+    r9 = reply('9')
+    check('no PSK: the Hub is told', r9 and r9['ok'] is False and 'set Identity' in r9['reason'])
+    p.send('PowerOn', id='10', config=dict(cfg, host=''))
+    check('no host: the Hub is told', reply('10') == {'id': '10', 'ok': False, 'reason': 'no host configured'})
     check('no PSK: refused before any traffic',
           requests(events()) == [] and wait_for(lambda: p.logged('set Identity')))
 
@@ -222,12 +288,57 @@ try:
         log = f.read().lower()
     check('the identity and PSK never appear in the log',
           PSK not in log and IDENTITY not in log and IDENTITY.replace('-', '') not in log)
-finally:
+
+    # --- the Hub's device list ---
     rc = p.stop()
     ev = events()
+    check('stops on SIGTERM', rc == 0)
+    check('sends close_notify when it stops', 'close_notify' in ev)
+
+    def device(id, inputs=None, source='plugin', **conf):
+        return {'id': id, 'name': 'Bar {"', 'plugin': 'samsung-soundbar', 'stateSource': source, 'config': dict(cfg, **conf),
+                'inputs': inputs, 'commands': [{'name': 'InputHDMI1', 'keyCode': 'PLUGIN:samsung-soundbar:InputHDMI1'}]}
+    other = {'id': '1', 'name': 'TV', 'plugin': 'lg-webos', 'stateSource': 'plugin', 'config': {'host': '127.0.0.1'},
+             'inputs': [{'name': 'Wrong', 'command': 'InputHDMI2'}]}
+    HubApi.devices = [other, device('4')]
+    p = Bar(BIN, short + '/w', 'samsung-soundbar', ENV)
+    p.send('InputHDMI2', device_id='9', config=cfg)      # sets the bar for the checks; not in the list
+    events(0.3)
+    p.stop()
+    events(0.3)
+    reports(0.1)
+    p = Bar(BIN, short + '/w', 'samsung-soundbar', ENV)
+    on = {}
+
+    def first(st):
+        on.update(st[0])
+        return len(st) == 1
+    check('after a start the state is reported without a command, under the plugin\'s own input names',
+          reported(first) and on['device'] == '4' and on['available'] and on['input'] == 'HDMI2')
+
+    def named(inputs, want, what):
+        HubApi.devices = [other, device('4', inputs)]
+        check(what, reported([dict(on, input=want)]))
+    named([{'name': 'Fire {TV} \\', 'command': 'InputHDMI1'}, {'name': 'Caf\u00e9 "2"', 'command': 'InputHDMI2'}],
+          'Caf\u00e9 "2"', 'an input is reported by the name the Hub\'s list gives its command')
+    named([{'name': 'HDMI 2'}], 'HDMI 2', 'or by its own name, spelled as the list does')
+    named([{'name': 'Apple TV', 'command': 'InputHDMI1'}], None, 'an input the list does not have is null')
+
+    HubApi.devices = [device('4'), device('5', host='127.0.0.2'), device('6', source=''), device('7', psk='')]
+    check('each listed soundbar is in every report, one without a stateSource is not; one without a key is unavailable',
+          reported([on, {'device': '5', 'available': False, 'power': 'unknown'},
+                    {'device': '7', 'available': False, 'power': 'unknown'}]))
+    HubApi.devices = [device('5', host='127.0.0.2')]
+    check('a device removed from the Hub is reported no more', reported(lambda st: [d['device'] for d in st] == ['5'])
+          and not reported(lambda st: any(d['device'] == '4' for d in st), 3))
+    check('its session is closed', 'close_notify' in events(0.1, most=1))
+    HubApi.devices = [device('4')]
+    check('and again once it is back', reported([on]))
+    HubApi.devices = [device('4', psk='ffeeddccbbaa99887766554433221100')]
+    check('new settings in the list are used at once', reported([{'device': '4', 'available': False, 'power': 'unknown'}]))
+finally:
+    p.stop()
     fake.kill()
     shutil.rmtree(short)
-check('stops on SIGTERM', rc == 0)
-check('sends close_notify when it stops', 'close_notify' in ev)
 print('samsung-soundbar fake soundbar: %s' % ('all passed' if not failures else '%d FAILED' % len(failures)))
 sys.exit(1 if failures else 0)
