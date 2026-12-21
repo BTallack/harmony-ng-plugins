@@ -109,6 +109,49 @@ static void test_parser_and_state(void) {
     printf("  PASS eISCP stream parser and state\n");
 }
 
+/* a packet of the largest size eISCP allows (data padded with NULs) */
+static size_t packet_padded(const char *msg, char *out) {
+    memset(out, 0, 16 + 1024);
+    memcpy(out, "ISCP", 4);
+    out[7] = 16;
+    out[10] = 4; /* 1024 */
+    out[12] = 1;
+    memcpy(out + 16, msg, strlen(msg));
+    return 16 + 1024;
+}
+
+/* a read that would overflow d->rx keeps the packets in it, whole or split */
+static void test_rx_full_buffer(void) {
+    onkyo_dev_t d;
+    memset(&d, 0, sizeof(d));
+    d.sock = 42; /* not used: these messages send nothing */
+    d.port = DEFAULT_PORT;
+    dev_reset_state(&d);
+    static char stream[4096];
+    size_t len = packet_padded("!1MVL20\x1a\r\n", stream);
+    len += packet_msg("!1PWR01\x1a\r\n", stream + len, sizeof(stream) - len);
+    size_t c_at = len;
+    len += packet_padded("!1AMT01\x1a\r\n", stream + len);
+    /* 1030 bytes of the first packet waiting, then a 1024-byte read: 2054 bytes > RX_BUF */
+    memcpy(d.rx, stream, 1030);
+    d.rx_len = 1030;
+    dev_rx_feed(&d, stream + 1030, 1024);
+    assert(d.volume == 0x20 && d.power == 1 && d.muted == -1);
+    assert(d.rx_len == 1030 + 1024 - c_at && memcmp(d.rx, "ISCP", 4) == 0);
+    dev_rx_feed(&d, stream + 1030 + 1024, len - 1030 - 1024);
+    assert(d.muted == 1 && d.rx_len == 0);
+    /* noise that is no packet at all is dropped, and what follows still parses */
+    static char noise[3000];
+    memset(noise, 'z', sizeof(noise));
+    dev_rx_feed(&d, noise, sizeof(noise));
+    assert(d.rx_len <= 3);
+    char m[64];
+    size_t ml = packet_msg("!1SLI02\x1a\r\n", m, sizeof(m));
+    dev_rx_feed(&d, m, ml);
+    assert(d.selector == 2 && d.rx_len == 0);
+    printf("  PASS packets kept when a read fills the receive buffer\n");
+}
+
 static void test_volume_scale(void) {
     onkyo_dev_t d;
     memset(&d, 0, sizeof(d));
@@ -586,6 +629,7 @@ int main(void) {
     test_large_devices_file();
     test_packets();
     test_parser_and_state();
+    test_rx_full_buffer();
     test_volume_scale();
     test_power_toggle();
     test_power_toggle_known();

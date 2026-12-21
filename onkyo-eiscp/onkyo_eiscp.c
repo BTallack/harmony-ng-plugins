@@ -557,6 +557,24 @@ PLG_FN void process_rx(onkyo_dev_t *d) {
     }
 }
 
+/* Bytes read from the receiver: added to d->rx as room allows, parsed as they come. A
+ * packet is at most 256 + 1024 bytes and process_rx() leaves only an incomplete one, so
+ * there is always room and a packet split across a full buffer is not lost. */
+PLG_FN void dev_rx_feed(onkyo_dev_t *d, const char *data, size_t n) {
+    while (n > 0) {
+        size_t room = sizeof(d->rx) - d->rx_len;
+        size_t take = n < room ? n : room;
+        memcpy(d->rx + d->rx_len, data, take);
+        d->rx_len += take;
+        data += take;
+        n -= take;
+        int open = d->sock >= 0;
+        process_rx(d);
+        if (open && d->sock < 0) return; /* a send made while applying a message failed */
+        if (d->rx_len == sizeof(d->rx)) d->rx_len = 0; /* not a packet: cannot be parsed */
+    }
+}
+
 /* ---------------------------------------------------------------- devices.json */
 
 typedef struct { const char *p; } jcur;
@@ -1408,13 +1426,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 d->last_rx_ms = plg_mono_ms();
-                if (d->rx_len + (size_t)n >= sizeof(d->rx)) {
-                    /* resynchronise: drop the unparseable tail */
-                    d->rx_len = 0;
-                }
-                memcpy(d->rx + d->rx_len, chunk, (size_t)n);
-                d->rx_len += (size_t)n;
-                process_rx(d);
+                dev_rx_feed(d, chunk, (size_t)n);
             }
             /* after the receivers' events: a command may close a socket or start a
              * connection, and a new descriptor can reuse the number of one just polled */
