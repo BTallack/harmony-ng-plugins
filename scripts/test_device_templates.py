@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """device_templates.py refuses what the Hub would drop: run from run_host_tests.sh."""
 import copy
-import json
 import os
 import sys
 
@@ -9,9 +8,28 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import device_templates as dt  # noqa: E402
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-path = os.path.join(root, 'devices', 'denon-avr.json')
-good = json.load(open(path, encoding='utf-8'))
-assert dt.check(path, good, {'sony-bravia'}) == [], 'the shipped template passes'
+# Self-contained fixture so refusal checks stay decoupled from any shipped template.
+path = 'test-fixture.json'
+good = {
+    'schema': 1,
+    'id': 'test-fixture',
+    'name': 'Test Fixture',
+    'manufacturer': 'Test',
+    'model': 'Model 1',
+    'transports': {
+        'tcp': {'label': 'TCP', 'default': True, 'connection': {'netHost': '{{host}}', 'netPort': 23}},
+        'http': {'label': 'HTTP', 'connection': {'netHost': '{{host}}', 'netPort': 8080}},
+        'ir': {'label': 'IR'},
+    },
+    'setup': {
+        'fields': [{'key': 'host', 'label': 'IP address', 'type': 'string', 'required': True}],
+    },
+    'commands': [
+        {'name': 'PowerOn', 'transport': 'tcp', 'tcpPayload': 'PWON\\r'},
+        {'name': 'PowerOn', 'transport': 'http', 'httpPath': '/power/on'},
+    ],
+}
+assert dt.check(path, good, {'sony-bravia'}) == [], 'the fixture passes'
 
 bad_cases = {
     'unknown transport': lambda t: t['transports'].update({'fax': {}}),
