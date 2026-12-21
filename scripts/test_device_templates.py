@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import device_templates as dt  # noqa: E402
 
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Self-contained fixture so refusal checks stay decoupled from any shipped template.
 path = 'test-fixture.json'
 good = {
