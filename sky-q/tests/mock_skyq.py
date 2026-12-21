@@ -8,6 +8,8 @@ REST, REMOTE, SILENT = 19006, 19160, 19007
 os.makedirs(WORK, exist_ok=True)
 box = {'standby': True}
 keys = queue.Queue()
+key_times = []
+silent_conns = []
 failures = []
 
 
@@ -28,7 +30,10 @@ class Rest(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass  # the plugin stops reading once it has "activeStandby"
 
     def log_message(self, *a):
         pass
@@ -56,10 +61,11 @@ def remote_conn(c):
         recv_n(c, 1)
         c.sendall(b'\x00\x00\x00\x00')
         recv_n(c, 1)
-        c.sendall(b'\x00' * 24 + b'SKY-Q')
+        c.sendall(b'\x00' * 20 + (5).to_bytes(4, 'big') + b'SKY-Q')
         down, up = recv_n(c, 8), recv_n(c, 8)
         if down[:2] == b'\x04\x01' and up[:2] == b'\x04\x00' and down[2:] == up[2:]:
             keys.put((down[6] - 224) * 16 + down[7])
+            key_times.append(time.time())
         else:
             keys.put(('bad frame', down.hex(), up.hex()))
     except OSError:
@@ -84,9 +90,8 @@ def silent_server():
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind(('127.0.0.1', SILENT))
     s.listen(8)
-    held = []
     while True:
-        held.append(s.accept()[0])
+        silent_conns.append(s.accept()[0])
 
 
 def key(timeout=2.0):
@@ -209,6 +214,44 @@ try:
     check('heartbeat: unchanged state reported again within 28 s (%d reports), seq rising' % len(beats),
           beats and seqs == sorted(set(seqs)) and all(x['reporter'] == 'sky-q' for x in beats))
     check('reports at most one per second', all(b - a >= 0 for a, b in zip(seqs, seqs[1:])) and len(beats) <= 28)
+
+    # A box whose status port hangs: the background check (every 10 s) must give way to keys
+    send('Status', rest_port=SILENT)
+    time.sleep(2.0)
+    while not keys.empty():
+        keys.get()
+    sent, lat = [], []
+    hung_before = len(silent_conns)
+    t_end = time.time() + 12
+    while time.time() < t_end:
+        n0 = len(key_times)
+        t0 = time.time()
+        send('Up', rest_port=SILENT)
+        k = key(2.0)
+        if k == 16 and len(key_times) > n0:
+            lat.append(key_times[-1] - t0)
+        time.sleep(0.2)
+    hung = len(silent_conns) - hung_before
+    check('keys while the status port hangs: %d keys, slowest %.2f s (< 0.6 s), %d background checks hung meanwhile'
+          % (len(lat), max(lat or [9]), hung), len(lat) >= 20 and max(lat) < 0.6 and hung >= 1)
+
+    hub_msgs()
+    send('PowerToggle', rest_port=SILENT)
+    check('PowerToggle on an offline box -> power key 0', key() == 0)
+    time.sleep(2.5)
+    m = hub_msgs()
+    check('PowerToggle on an offline box leaves its state unknown (no "on")',
+          not any(s.get('power') == 'on' for x in m for s in x.get('states', [])))
+
+    # Ports out of range fall back to the defaults (49160 / 9006, nothing listens there here)
+    send('Up', port=70000)
+    check('remote port 70000 -> not used (nothing at the mock)', key(1.0) is None)
+    send('Status', rid='r9', rest_port=-1)
+    time.sleep(2.5)
+    check('status port -1 -> not used, answer "offline"',
+          any(x.get('id') == 'r9' and x.get('reason') == 'offline' for x in hub_msgs()))
+    send('Up')
+    check('plugin still answers after bad ports', key() == 16)
 
     # SIGTERM in the middle of a status wait on the hanging port
     send('Status', rest_port=SILENT)

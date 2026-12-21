@@ -6,7 +6,9 @@
  * always. Known devices get their power reported to the Hub as state datagrams (docs/API.md
  * 13.4: "on", "off"; an unreachable box is available false, power "unknown"), one device checked
  * per STATE_EVERY_MS. Changes go out coalesced over REPORT_GAP_MS, unchanged ones as a
- * heartbeat every HEARTBEAT_MS (the Hub marks a silent reporter unknown after 90 s). */
+ * heartbeat every HEARTBEAT_MS (the Hub marks a silent reporter unknown after 90 s).
+ * The background check gives way to the Hub: it is given up as soon as a datagram arrives, so an
+ * offline box never holds back keys (and their repeats) for its 1.5 s timeout. */
 #include "plugin.h"
 #include "skyq_protocol.h"
 
@@ -17,6 +19,7 @@
 #define MAX_DEVS 8
 #define REPORT_GAP_MS 2000
 #define HEARTBEAT_MS 25000
+#define RETRY_MS 1000 /* a background check given up for a datagram: again after this */
 
 typedef struct {
     char device_id[64];
@@ -121,6 +124,8 @@ static void handle(int fd, const char *buf) {
     plg_parse(buf, &m);
     int port = (int)plg_json_int(buf, "port", SKYQ_REMOTE_PORT);
     int rest_port = (int)plg_json_int(buf, "rest_port", SKYQ_REST_PORT);
+    if (!skyq_port_ok(port)) port = SKYQ_REMOTE_PORT;
+    if (!skyq_port_ok(rest_port)) rest_port = SKYQ_REST_PORT;
 
     if (plg_streq(m.action, "start_pair")) {
         skyq_power_t st = m.host[0] ? skyq_power_state(m.host, rest_port, STATUS_MS) : SKYQ_OFFLINE;
@@ -153,18 +158,26 @@ static void handle(int fd, const char *buf) {
     }
     if (m.is_release || (m.is_repeat && !repeats(code))) return;
     int ok = key(m.host, port, code, m.command) == 0;
-    if (code == 0 && ok && d && d->known) set_power(fd, d, d->power == SKYQ_ON ? SKYQ_STANDBY : SKYQ_ON);
+    /* a toggle flips a known state only; an unknown one (offline) waits for the next check */
+    if (code == 0 && ok && d && d->known && d->power != SKYQ_OFFLINE)
+        set_power(fd, d, d->power == SKYQ_ON ? SKYQ_STANDBY : SKYQ_ON);
     if (plg_once(&m)) plg_reply(fd, &m, ok, ok ? "" : "no answer on the remote port");
 }
 
-/* One device's power per STATE_EVERY_MS (bounded by STATUS_MS) */
+/* One device's power per STATE_EVERY_MS (bounded by STATUS_MS), given up for a datagram */
 static void poll_state(int fd) {
     if (s_ndevs <= 0) return;
     uint64_t now = plg_mono_ms();
     if (now < s_next_state_ms) return;
-    s_next_state_ms = now + STATE_EVERY_MS / (uint64_t)s_ndevs;
-    dev_t_ *d = &s_devs[s_next_dev++ % s_ndevs];
-    set_power(fd, d, skyq_power_state(d->host, d->rest_port, STATUS_MS));
+    dev_t_ *d = &s_devs[s_next_dev % s_ndevs];
+    skyq_power_t st = skyq_power_state_ex(d->host, d->rest_port, STATUS_MS, fd);
+    if (st == SKYQ_ABORTED) {
+        s_next_state_ms = plg_mono_ms() + RETRY_MS;
+        return;
+    }
+    s_next_dev++;
+    s_next_state_ms = plg_mono_ms() + STATE_EVERY_MS / (uint64_t)s_ndevs;
+    set_power(fd, d, st);
 }
 
 int main(int argc, char **argv) {
