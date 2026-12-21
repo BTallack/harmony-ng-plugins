@@ -99,7 +99,7 @@ echo "[*] android-adb self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-adb/test_android_adb.c" "$LIB" -o "$WORK/adb_selfcheck"
 "$WORK/adb_selfcheck" "$WORK/adb_selfcheck_data"
-build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000
+build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000 -DHID_RETRY_MS=2000
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
 build_tv sonos-upnp sonos_upnp.c test_fake_sonos.py -DSONOS_TIMEOUT_MS=1000
@@ -134,5 +134,7 @@ timeout 60 python3 "$ROOT/ps5-ava/test_fake_ps5_ava.py" "$E2E_PS5_AVA/ps5_ava" "
     echo "--- plugin log ---"; cat "$E2E_PS5_AVA/plugin.log"; exit 1; }
 build_tv template my_plugin.c test_my_plugin.py
 build_tv onkyo-eiscp onkyo_eiscp.c test_fake_onkyo.py
+build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 \
+    -DHEARTBEAT_MS=3000 -DOFFLINE_POLL_MS=700 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000
 
 echo "[+] Host tests passed"

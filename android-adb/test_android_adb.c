@@ -37,6 +37,24 @@ int main(int argc, char **argv) {
     assert(adb_map_keycode("5", &repeat) == 12 && !repeat);
     assert(adb_map_keycode("Unknown", &repeat) == -1);
 
+    /* Every key on the virtual remote is a key of input keyevent too, the fallback */
+    assert(adb_map_usage("Select") == 0x41 && adb_map_usage("Home") == 0x223 && adb_map_usage("Back") == 0x224);
+    assert(adb_map_usage("Pause") == 0); /* KEY_PAUSE: BREAK in Generic.kl */
+    assert(adb_map_usage("PowerToggle") == 0 && adb_map_usage("PowerOn") == 0 && adb_map_usage("5") == 0);
+    const char *names[] = {"Menu", "OK", "DirectionUp", "Down", "Left", "DirectionRight", "Play", "PlayPause",
+                           "Stop", "Rewind", "FastForward", "Next", "Previous", "Mute", "VolumeUp", "VolumeDown"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        assert(adb_map_usage(names[i]) > 0 && adb_map_keycode(names[i], &repeat) > 0);
+    /* a name of its own per registration, so an earlier remote still listed does not pass */
+    char n1[40], n2[40], reg[256], listed[160];
+    hid_name_new(1, n1, sizeof(n1));
+    hid_name_new(1, n2, sizeof(n2));
+    assert(strncmp(n1, HID_NAME " ", sizeof(HID_NAME)) == 0 && strlen(n1) == sizeof(HID_NAME) + 4);
+    for (int i = 0; i < 8 && strcmp(n1, n2) == 0; i++) hid_name_new(1, n2, sizeof(n2));
+    assert(strcmp(n1, n2) != 0);
+    assert((size_t)snprintf(reg, sizeof(reg), HID_REGISTER_FMT, n1) < sizeof(reg) && strlen(reg) < ADB_MAXDATA);
+    assert((size_t)snprintf(listed, sizeof(listed), HID_LISTED_FMT, n1) < sizeof(listed) && strstr(listed, n1));
+
     char q[64], small[8];
     assert(adb_shell_quote("it's ok", q, sizeof(q), 0) == 0 && strcmp(q, "'it'\\''s ok'") == 0);
     assert(adb_shell_quote("a b", q, sizeof(q), 1) == 0 && strcmp(q, "'a%sb'") == 0);
