@@ -50,6 +50,10 @@ gcc -Wall -Werror "$ROOT/roku-ecp/roku_ecp.c" -o "$WORK/roku_ecp"
 timeout 60 python3 "$ROOT/roku-ecp/test_fake_roku.py" "$WORK/roku_ecp" "$WORK/roku_e2e" || {
     echo "--- plugin log ---"; cat "$WORK/roku_e2e/plugin.log"; exit 1; }
 
+echo "[*] sky-q mock box"
+gcc -Wall -Werror -DHUB_API_PORT=18089 -I"$ROOT/common" "$ROOT/sky-q/skyq_plugin.c" "$ROOT/sky-q/skyq_protocol.c" -o "$WORK/skyq"
+timeout 180 python3 "$ROOT/sky-q/tests/mock_skyq.py" "$WORK/skyq" "$WORK/skyq_e2e"
+
 echo "[*] ps5-wake self-check"
 gcc -Wall -Werror -Wno-unused-function "$ROOT/ps5-wake/test_ps5_wake.c" -o "$WORK/ps5_selfcheck"
 "$WORK/ps5_selfcheck"
@@ -63,6 +67,10 @@ echo "[*] switch2-wake fake hub_btstack"
 mkdir -p "$WORK/switch2_e2e"
 gcc -Wall -Werror -DHUB_BTSTACK_SOCK="\"$WORK/switch2_e2e/bt.sock\"" "$ROOT/switch2-wake/switch2_wake.c" -o "$WORK/switch2_wake"
 timeout 60 python3 "$ROOT/switch2-wake/test_fake_btstack.py" "$WORK/switch2_wake" "$WORK/switch2_e2e"
+
+echo "[*] onkyo-eiscp self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/onkyo-eiscp/test_onkyo_eiscp.c" -o "$WORK/onkyo_eiscp_selfcheck"
+"$WORK/onkyo_eiscp_selfcheck"
 
 echo "[*] wol"
 gcc -Wall -Werror -I"$ROOT/common" "$ROOT/wol/wol.c" -o "$WORK/wol"
@@ -93,6 +101,12 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
 build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
+build_tv sonos-upnp sonos_upnp.c test_fake_sonos.py -DSONOS_TIMEOUT_MS=1000
+build_tv sonos-upnp sonos_upnp.c test_household.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
+    -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -DSONOS_ADD_TIMEOUT_MS=5000 -DSTEP_TTL_MS=1200
+build_tv sonos-upnp sonos_upnp.c test_state.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
+    -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -DHUB_API_PORT=18089 -DSTATE_POLL_MS=800 -DSTATE_HEARTBEAT_MS=3000 \
+    -DINVENTORY_MS=1500
 build_tv music-assistant music_assistant.c test_fake_ma.py -DHUB_API_PORT=18090 -DINVENTORY_MS=1500 -DSTATE_HEARTBEAT_MS=3000 \
     -DRETRY_MS=500 -DJOB_TTL_MS=2500 -DRESULT_TIMEOUT_MS=1500
 echo "[*] ps5-remote self-check"
@@ -120,5 +134,6 @@ gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" -I"$ROOT/ps5-ava" \
 timeout 60 python3 "$ROOT/ps5-ava/test_fake_ps5_ava.py" "$E2E_PS5_AVA/ps5_ava" "$E2E_PS5_AVA" || {
     echo "--- plugin log ---"; cat "$E2E_PS5_AVA/plugin.log"; exit 1; }
 build_tv template my_plugin.c test_my_plugin.py
+build_tv onkyo-eiscp onkyo_eiscp.c test_fake_onkyo.py
 
 echo "[+] Host tests passed"

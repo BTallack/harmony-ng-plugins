@@ -1,10 +1,11 @@
 name: Release Plugins
 
 # For each plugin whose manifest version has no release yet, publishes a GitHub release
-# <id>-v<version> with <id>-plugin.tar.gz (v4 Hubs) and <id>-plugin-v4-time64.tar.gz (v4-time64
-# Hubs) built by CI; a release without the v4-time64 archive gets it added. Then rewrites repository.json from the
-# published assets (download_url + SHA-256 the Hub checks) and commits it to main.
-# Bump "version" in a plugin's manifest.json to release it.
+# <id>-v<version> with <id>-plugin.tar.gz (v4 Hubs), <id>-plugin-v4-time64.tar.gz (v4-time64
+# Hubs), and <id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz (harmony-ng-linux) built by CI; an
+# existing release without any of the extra platform archives gets them added. Then rewrites
+# repository.json from the published assets (download_url + SHA-256 the Hub checks) and commits
+# it to main. Bump "version" in a plugin's manifest.json to release a new version.
 on:
   push:
     branches: [main]
@@ -22,7 +23,7 @@ jobs:
   build:
     uses: ./.github/workflows/ci.yml
     with:
-      hub_only: true
+      hub_only: false
 
   publish:
     name: Publish releases & repository.json
@@ -40,34 +41,68 @@ jobs:
           name: plugin-archives
           path: dist
 
+      - name: Download Linux plugin archives (arm64)
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-archives-linux-arm64
+          path: dist
+
+      - name: Download Linux plugin archives (armhf)
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-archives-linux-armhf
+          path: dist
+
+      - name: Download Linux plugin archives (x86_64)
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-archives-linux-x86_64
+          path: dist
+
       - name: Create releases for new versions
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p released
+          EXTRA_PLATFORMS="v4-time64 linux-arm64 linux-armhf linux-x86_64"
           for m in */manifest.json; do
             id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["id"])' "$m")
             ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["version"])' "$m")
             tag="$id-v$ver"
             asset="$id-plugin.tar.gz"
-            asset64="$id-plugin-v4-time64.tar.gz"
+            extra_files=()
+            dl_patterns=(--pattern "$asset")
+            for plat in $EXTRA_PLATFORMS; do
+              f="$id-plugin-$plat.tar.gz"
+              extra_files+=("dist/$f")
+              dl_patterns+=(--pattern "$f")
+            done
             if gh release view "$tag" >/dev/null 2>&1; then
               echo "$tag already released"
-              if ! gh release view "$tag" --json assets -q '.assets[].name' | grep -qx "$asset64"; then
-                gh release upload "$tag" "dist/$asset64"
-                echo "::notice::$tag: $asset64 added"
-              fi
+              existing=$(gh release view "$tag" --json assets -q '.assets[].name')
+              for plat in $EXTRA_PLATFORMS; do
+                f="$id-plugin-$plat.tar.gz"
+                if ! printf '%s\n' "$existing" | grep -qx "$f"; then
+                  gh release upload "$tag" "dist/$f"
+                  echo "::notice::$tag: $f added"
+                fi
+              done
             else
-              sha=$(sha256sum "dist/$asset" | cut -d' ' -f1)
-              sha64=$(sha256sum "dist/$asset64" | cut -d' ' -f1)
-              printf '%s %s\n\nSHA-256 of %s: `%s`\nSHA-256 of %s (v4-time64 Hubs): `%s`\n\nBuilt from %s.\n' \
-                "$id" "$ver" "$asset" "$sha" "$asset64" "$sha64" "$GITHUB_SHA" > notes.md
-              gh release create "$tag" "dist/$asset" "dist/$asset64" --target "$GITHUB_SHA" --title "$id $ver" --notes-file notes.md
+              {
+                printf '%s %s\n\n' "$id" "$ver"
+                printf 'SHA-256 of %s: `%s`\n' "$asset" "$(sha256sum "dist/$asset" | cut -d' ' -f1)"
+                for plat in $EXTRA_PLATFORMS; do
+                  f="$id-plugin-$plat.tar.gz"
+                  printf 'SHA-256 of %s (%s): `%s`\n' "$f" "$plat" "$(sha256sum "dist/$f" | cut -d' ' -f1)"
+                done
+                printf '\nBuilt from %s.\n' "$GITHUB_SHA"
+              } > notes.md
+              gh release create "$tag" "dist/$asset" "${extra_files[@]}" --target "$GITHUB_SHA" --title "$id $ver" --notes-file notes.md
               echo "::notice::released $tag"
             fi
             # repository.json takes the SHA-256 of what is published, not of this build
-            gh release download "$tag" --pattern "$asset" --pattern "$asset64" --dir released --clobber
+            gh release download "$tag" "${dl_patterns[@]}" --dir released --clobber
           done
 
       - name: Update repository.json

@@ -616,8 +616,10 @@ static int mdns_read_name(const uint8_t *pkt, size_t pkt_len, size_t *pos, char 
 /* Parse a DNS/mDNS response packet for _companion-link._tcp.local. SRV + A records
  * matching target_ip (if non-zero) or target_host (case-insensitive, with or without .local).
  * Returns Companion TCP port (> 0) or 0 if no match in this packet. */
+/* src_is_target: the reply came from the Apple TV's own address. Then a lone Companion SRV is
+ * accepted without a matching A record, which a direct unicast reply may leave out. */
 static int atv_mdns_parse_reply(const uint8_t *pkt, size_t len,
-                                uint32_t target_ip_nbo, const char *target_host) {
+                                uint32_t target_ip_nbo, const char *target_host, int src_is_target) {
     if (len < 12) return 0;
     uint16_t qd = mdns_u16(pkt + 4);
     uint16_t an = mdns_u16(pkt + 6);
@@ -679,6 +681,9 @@ static int atv_mdns_parse_reply(const uint8_t *pkt, size_t len,
             }
         }
     }
+    /* A responder can also answer for other devices (Bonjour Sleep Proxy): only a single SRV is
+     * known to be the sender's own */
+    if (src_is_target && nsrv == 1) return srvs[0].port;
     return 0;
 }
 
@@ -780,8 +785,25 @@ static int atv_mdns_discover_port(const char *host, int timeout_ms, int max_retr
         5, 'l', 'o', 'c', 'a', 'l', 0,
         0x00, 0x0C, 0x00, 0x01
     };
-    
+    uint8_t uquery[sizeof(query)];
+    memcpy(uquery, query, sizeof(query));
+    uquery[sizeof(uquery) - 2] |= 0x80; /* set the QU bit for unicast mDNS */
+
     if (!require_multicast_mdns_answer) query[sizeof(query) - 2] |= 0x80; /* set the QU bit for unicast mDNS */
+
+    /* Some Apple TVs ignore IPv4 multicast on 224.0.0.251 but answer a direct unicast query
+     * sent to host:5353 from an ephemeral port. Keep multicast for cross-VLAN discovery. */
+    int ufd = -1;
+    struct sockaddr_in udst;
+    memset(&udst, 0, sizeof(udst));
+    if (mdns_ip_is_multicast && target_ip != 0) {
+        ufd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (ufd >= 0) {
+            udst.sin_family = AF_INET;
+            udst.sin_port = htons((uint16_t)mdns_port);
+            udst.sin_addr.s_addr = target_ip;
+        }
+    }
 
     if (max_retries < 0) max_retries = 0;
     if (timeout_ms <= 0) timeout_ms = 1200; /* default timeout */
@@ -789,23 +811,38 @@ static int atv_mdns_discover_port(const char *host, int timeout_ms, int max_retr
 
     for (int attempt = 0; attempt <= max_retries && found_port == 0; attempt++) {
         sendto(fd, query, sizeof(query), 0, (struct sockaddr *)&dst, sizeof(dst));
+        if (ufd >= 0 && (attempt > 0 || max_retries == 0)) {
+            sendto(ufd, uquery, sizeof(uquery), 0, (struct sockaddr *)&udst, sizeof(udst));
+        }
 
         uint64_t deadline = plg_mono_ms() + (uint64_t)(timeout_ms);
         timeout_ms += timeout_ms/2; /* exponential backoff for retries */
    
         while (plg_mono_ms() < deadline) {
             uint64_t rem = deadline - plg_mono_ms();
-            struct pollfd pfd = {.fd = fd, .events = POLLIN};
-            int pr = poll(&pfd, 1, (int)(rem > 250 ? 250 : rem));
+            struct pollfd pfds[2];
+            nfds_t nfds = 0;
+            pfds[nfds++] = (struct pollfd){.fd = fd, .events = POLLIN};
+            if (ufd >= 0) pfds[nfds++] = (struct pollfd){.fd = ufd, .events = POLLIN};
+            int pr = poll(pfds, nfds, (int)(rem > 250 ? 250 : rem));
             if (pr <= 0) continue;
-            uint8_t rx[1500];
-            ssize_t n = recv(fd, rx, sizeof(rx), 0);
-            if (n > 12) {
-                found_port = atv_mdns_parse_reply(rx, (size_t)n, target_ip, host);
-                if (found_port > 0) break;
+            for (nfds_t i = 0; i < nfds && found_port == 0; i++) {
+                if (!(pfds[i].revents & POLLIN)) continue;
+                uint8_t rx[1500];
+                struct sockaddr_in src;
+                socklen_t srclen = sizeof(src);
+                memset(&src, 0, sizeof(src));
+                ssize_t n = recvfrom(pfds[i].fd, rx, sizeof(rx), 0, (struct sockaddr *)&src, &srclen);
+                if (n > 12) {
+                    int src_is_target = target_ip != 0 && srclen >= sizeof(src) &&
+                                        src.sin_family == AF_INET && src.sin_addr.s_addr == target_ip;
+                    found_port = atv_mdns_parse_reply(rx, (size_t)n, target_ip, host, src_is_target);
+                }
             }
+            if (found_port > 0) break;
         }
     }
+    if (ufd >= 0) close(ufd);
     close(fd);
     return found_port;
 }

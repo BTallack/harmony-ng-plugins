@@ -21,6 +21,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <time.h>
+#include <sys/time.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
