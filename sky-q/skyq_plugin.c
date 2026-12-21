@@ -128,11 +128,14 @@ static void handle(int fd, const char *buf) {
     if (!skyq_port_ok(rest_port)) rest_port = SKYQ_REST_PORT;
 
     if (plg_streq(m.action, "start_pair")) {
+        /* the Check button: the status port, then the remote port's handshake (no key sent) */
         skyq_power_t st = m.host[0] ? skyq_power_state(m.host, rest_port, STATUS_MS) : SKYQ_OFFLINE;
-        char msg[96];
+        int keys = st != SKYQ_OFFLINE && skyq_probe_remote(m.host, port, KEY_MS) == 0;
+        char msg[128];
         if (st == SKYQ_OFFLINE) snprintf(msg, sizeof(msg), "No answer on port %d", rest_port);
-        else snprintf(msg, sizeof(msg), "Sky Q found (%s)", skyq_power_name(st));
-        plg_status(ID, st != SKYQ_OFFLINE, "start_pair", st != SKYQ_OFFLINE ? "done" : "error", msg, "");
+        else if (!keys) snprintf(msg, sizeof(msg), "Sky Q found (%s), but no remote on port %d", skyq_power_name(st), port);
+        else snprintf(msg, sizeof(msg), "Sky Q found (%s), remote ready", skyq_power_name(st));
+        plg_status(ID, keys, "start_pair", keys ? "done" : "error", msg, "");
         return;
     }
     if (m.stale || !m.command[0] || !m.host[0]) return;

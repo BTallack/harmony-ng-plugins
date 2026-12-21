@@ -49,19 +49,36 @@ def recv_n(c, n):
     return b
 
 
+def send_frame(c, data):
+    """As the box (one segment), or cut into single bytes when box['fragment'] is set"""
+    if not box.get('fragment'):
+        c.sendall(data)
+        return
+    for b in data:
+        c.sendall(bytes([b]))
+        time.sleep(0.002)
+
+
 def remote_conn(c):
-    """Handshake as the box: version (12, echoed 12), security types (2, echoed 1), security
-    result (4, echoed 1), ServerInit (24+), then key-down and key-up frames (8 bytes each)."""
+    """Handshake as a real box (Q370) does it: version (12, echoed 12), security types 01 01
+    (answered 01), security result (4, answered 00), ServerInit (24 + name), then key-down and
+    key-up frames (8 bytes each). box['refuse']: no security types (count 0)."""
     try:
         c.settimeout(3)
-        c.sendall(b'SKY 000.001\n')
+        send_frame(c, b'SKY 000.001\n')
         if recv_n(c, 12) != b'SKY 000.001\n':
             return
-        c.sendall(b'\x01\x01')
-        recv_n(c, 1)
-        c.sendall(b'\x00\x00\x00\x00')
-        recv_n(c, 1)
-        c.sendall(b'\x00' * 20 + (5).to_bytes(4, 'big') + b'SKY-Q')
+        if box.get('refuse'):
+            send_frame(c, b'\x00')
+            time.sleep(0.5)
+            return
+        send_frame(c, b'\x01\x01')
+        if recv_n(c, 1) != b'\x01':
+            return
+        send_frame(c, b'\x00\x00\x00\x00')
+        if recv_n(c, 1) != b'\x00':
+            return
+        send_frame(c, b'\x00' * 20 + (5).to_bytes(4, 'big') + b'SKY-Q')
         down, up = recv_n(c, 8), recv_n(c, 8)
         if down[:2] == b'\x04\x01' and up[:2] == b'\x04\x00' and down[2:] == up[2:]:
             keys.put((down[6] - 224) * 16 + down[7])
@@ -214,6 +231,34 @@ try:
     check('heartbeat: unchanged state reported again within 28 s (%d reports), seq rising' % len(beats),
           beats and seqs == sorted(set(seqs)) and all(x['reporter'] == 'sky-q' for x in beats))
     check('reports at most one per second', all(b - a >= 0 for a, b in zip(seqs, seqs[1:])) and len(beats) <= 28)
+
+    # Frames cut into single bytes on the way: read by their lengths, the key still arrives
+    box['fragment'] = True
+    send('Green')
+    check('handshake frames cut into single bytes -> key 33 arrives', key(4.0) == 33)
+    box['fragment'] = False
+    box['refuse'] = True
+    send('Green')
+    check('box offers no security type -> no key sent', key(1.5) is None)
+    box['refuse'] = False
+
+    # The pairing Check: status port and the remote handshake, no key
+    status_path = '/tmp/plugins/sky-q.status'
+    for pair_port, want_ok in ((REMOTE, True), (REST + 77, False)):
+        try:
+            os.unlink(status_path)
+        except OSError:
+            pass
+        send('pair', 'start_pair', host='127.0.0.1', port=pair_port, rest_port=REST)
+        st = None
+        for _ in range(40):
+            try:
+                st = json.load(open(status_path))
+                break
+            except (OSError, ValueError):
+                time.sleep(0.1)
+        check('Check with remote port %s -> ok %s (%s), no key' % (pair_port, want_ok, st and st.get('message')),
+              st is not None and st.get('ok') is want_ok and key(0.5) is None)
 
     # A box whose status port hangs: the background check (every 10 s) must give way to keys
     send('Status', rest_port=SILENT)

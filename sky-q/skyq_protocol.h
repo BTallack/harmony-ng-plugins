@@ -16,6 +16,9 @@ int skyq_key_code(const char *name);
 /* port in 1..65535 */
 int skyq_port_ok(int port);
 
+/* The remote port's handshake only, no key: 0 when the box is ready for keys, -1 otherwise */
+int skyq_probe_remote(const char *host, int port, int timeout_ms);
+
 /* One key press (key-down and key-up frame) after the box's handshake. 0 ok, -1 error. */
 int skyq_send_key(const char *host, int port, int code, int timeout_ms);
 

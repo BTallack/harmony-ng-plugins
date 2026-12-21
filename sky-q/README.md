@@ -5,6 +5,7 @@ Controls a Sky Q receiver (Sky Deutschland / UK) on the local network, no cloud,
 - Keys: TCP port **49160** (handshake, then a key-down and a key-up frame per key; codes from
   [pyskyqremote](https://github.com/RogerSelwyn/skyq_remote)).
 - State: `GET http://<ip>:9006/as/system/information`, field `activeStandby` (1.5 s timeout).
+- Check (the pairing button): reads the state and runs the remote port's handshake, no key sent.
 
 ## Config
 

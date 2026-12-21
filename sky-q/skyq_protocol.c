@@ -141,35 +141,66 @@ static ssize_t recv_some(int fd, void *buf, size_t len, long long end, int abort
     }
 }
 
-/* The handshake as pyskyqremote does it, the one tested on a real box: every frame shorter
- * than 24 bytes is echoed (its first 12 bytes the first time, then 1 byte), the first frame of
- * 24 bytes or more (the ServerInit) ends it. This assumes that the box sends each frame in one
- * segment and waits for the answer before the next one, as the box does (an RFB-style
- * exchange: version, security types, security result, ServerInit), so one recv() is one frame.
- * A box that split or merged its frames would fail here and get no key. After the ServerInit
- * the key goes as a key-down frame, then the same frame with byte 1 = 0. */
+/* Exactly len bytes before the deadline: 0 ok, -1 error, closed or deadline */
+static int recv_exact(int fd, void *buf, size_t len, long long end) {
+    unsigned char *p = buf;
+    while (len) {
+        ssize_t n = recv_some(fd, p, len, end, -1);
+        if (n <= 0) return -1;
+        p += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+/* The box's RFB-style handshake, read by its frame lengths (seen on a Sky Q, Q370 software):
+ *   box: version "SKY 000.001\n" (12)       client: the same 12 bytes
+ *   box: n, then n security types (1 + n)   client: the first type (1 byte)
+ *   box: security result (4, 0 = ok)        client: ClientInit, shared flag 0 (1 byte)
+ *   box: ServerInit (24, its last 4 bytes the length of a name that follows)
+ * The answers are what pyskyqremote sends (it echoes the first byte of each short frame; on the
+ * box the security frame is 01 01 and the result 00 00 00 00, so the bytes are the same). Frames
+ * split or merged on the way are read the same. 0 when the box is ready for keys. */
+static int handshake(int fd, long long end) {
+    unsigned char b[256];
+    if (recv_exact(fd, b, 12, end) != 0 || send_all(fd, b, 12, end, -1) != 0) return -1;
+    if (recv_exact(fd, b, 1, end) != 0 || b[0] == 0) return -1; /* 0 types: refused */
+    unsigned n = b[0];
+    if (recv_exact(fd, b, n, end) != 0 || send_all(fd, b, 1, end, -1) != 0) return -1;
+    if (recv_exact(fd, b, 4, end) != 0 || (b[0] | b[1] | b[2] | b[3])) return -1;
+    b[0] = 0;
+    if (send_all(fd, b, 1, end, -1) != 0) return -1;
+    if (recv_exact(fd, b, 24, end) != 0) return -1;
+    unsigned long name = (unsigned long)b[20] << 24 | (unsigned long)b[21] << 16 | (unsigned long)b[22] << 8 | b[23];
+    if (name > 4096) return -1;
+    while (name) {
+        size_t k = name < sizeof(b) ? name : sizeof(b);
+        if (recv_exact(fd, b, k, end) != 0) return -1;
+        name -= k;
+    }
+    return 0;
+}
+
+int skyq_probe_remote(const char *host, int port, int timeout_ms) {
+    long long end = mono_ms() + timeout_ms;
+    int fd = tcp_connect(host, port, end, -1);
+    if (fd < 0) return -1;
+    int rc = handshake(fd, end);
+    close(fd);
+    return rc;
+}
+
+/* After the handshake the key goes as a key-down frame, then the same frame with byte 1 = 0 */
 int skyq_send_key(const char *host, int port, int code, int timeout_ms) {
     if (code < 0 || code > 255) return -1;
     long long end = mono_ms() + timeout_ms;
     int fd = tcp_connect(host, port, end, -1);
     if (fd < 0) return -1;
     unsigned char cmd[8] = {4, 1, 0, 0, 0, 0, (unsigned char)(224 + code / 16), (unsigned char)(code % 16)};
-    unsigned char data[1024];
-    size_t echo = 12;
     int rc = -1;
-    for (;;) {
-        ssize_t n = recv_some(fd, data, sizeof(data), end, -1);
-        if (n <= 0) break;
-        if (n < 24) {
-            if (send_all(fd, data, (size_t)n < echo ? (size_t)n : echo, end, -1) != 0) break;
-            echo = 1;
-            continue;
-        }
-        if (send_all(fd, cmd, sizeof(cmd), end, -1) == 0) {
-            cmd[1] = 0;
-            if (send_all(fd, cmd, sizeof(cmd), end, -1) == 0) rc = 0;
-        }
-        break;
+    if (handshake(fd, end) == 0 && send_all(fd, cmd, sizeof(cmd), end, -1) == 0) {
+        cmd[1] = 0;
+        if (send_all(fd, cmd, sizeof(cmd), end, -1) == 0) rc = 0;
     }
     close(fd);
     return rc;
