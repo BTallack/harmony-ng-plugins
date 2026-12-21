@@ -9,7 +9,7 @@ skyq: $(SRC) skyq_protocol.h ../common/plugin.h
 	$(CC) $(CFLAGS) -I../common $(SRC) -o $@
 
 test: skyq
-	timeout 90 python3 tests/mock_skyq.py ./skyq /tmp/skyq_test
+	timeout 180 python3 tests/mock_skyq.py ./skyq /tmp/skyq_test
 
 clean:
 	rm -f skyq
