@@ -832,6 +832,51 @@
         "device_type": "wol",
         "display_name": "Wake-on-LAN Device"
       }
+    },
+    {
+      "id": "yamaha-musiccast",
+      "name": "Yamaha MusicCast Receiver",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Two-way local network control for Yamaha MusicCast receivers, soundbars, and speakers (RX-V, RX-A Aventage, TSR, WXA/WXC): YXC JSON REST with native UDP push events, NetUSB playback state, multi-zone, Wake-on-LAN, and SSDP discovery.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/yamaha-musiccast",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin.tar.gz",
+      "sha256": "27cdba8d214ec4e0d0fd678e5dece7abe36d7687f91aae20d66721ed8180c80a",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-v4-time64.tar.gz",
+          "sha256": "5fd34c122e3bfce69791e58383cd41199f28656ac78ddec6953d53cf2132f85d",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-arm64.tar.gz",
+          "sha256": "51ca21ade2acb49b88016de54696a1c8337f3e58d0a57907d8cb0723221446bd",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-armhf.tar.gz",
+          "sha256": "0287ef4ecd8a487efff8505304fd95fe0b27cecf1a8baafa04c4489ef1c69a6f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-x86_64.tar.gz",
+          "sha256": "aef54b3225390595c55fb08c0dac6fbfe5337f1cf8efb62d10ba55beec0cf91f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "yamahamusiccast",
+        "display_name": "Yamaha MusicCast Receiver / Soundbar"
+      }
     }
   ]
 }
