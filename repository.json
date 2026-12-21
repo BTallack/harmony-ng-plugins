@@ -219,6 +219,51 @@
       }
     },
     {
+      "id": "onkyo-eiscp",
+      "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP port 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/onkyo-eiscp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin.tar.gz",
+      "sha256": "ed7bbd87864ae0e7b86fef3198e12fc56be3a4efea9c628ed2492815bb196e3d",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-v4-time64.tar.gz",
+          "sha256": "3f4024e43135873fd4ae869e1feeac6bc4358f0210917e60b5af4701027b064e",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-arm64.tar.gz",
+          "sha256": "04c4aa8db8fc7a3b0deb2abd2f53c6ebabbee0e08612cfd9b12c64841f0b8398",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-armhf.tar.gz",
+          "sha256": "5e9f3feee937e12692e66027738885c01fe4f99868cd465ce75480f7c4e04400",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-x86_64.tar.gz",
+          "sha256": "2abee06607cb1091be4e852a75059d2a4fbf27fad5b0aad818991273e61e98b0",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "onkyo",
+        "display_name": "Onkyo / Pioneer / Integra AV Receiver"
+      }
+    },
+    {
       "id": "openwebif",
       "name": "OpenWebif for Enigma2",
       "version": "0.1.0",
