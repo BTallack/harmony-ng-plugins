@@ -160,7 +160,7 @@ static void run_one(void) {
 
 int main(int argc, char **argv) {
     if (argc < 4) { fprintf(stderr, "fuzz <seeddir> <iterations> <rngseed> [dumpdir]\n"); return 2; }
-    unsetenv("HARMONY_HUB_SOCKET");
+    setenv("HARMONY_HUB_SOCKET", "/nowhere", 1); /* so that replies and reports are built; sendto is stubbed */
     signal(SIGPIPE, SIG_IGN);
     DIR *d = opendir(argv[1]); struct dirent *e;
     while (d && (e = readdir(d)) && nseed < 64) {
