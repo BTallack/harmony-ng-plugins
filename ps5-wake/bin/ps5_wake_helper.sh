@@ -9,7 +9,7 @@ LOCK=/tmp/hub_btstack.lock
 SPOOF_PSR=/tmp/ps5_spoof.psr
 
 is_mac() {
-    echo "$1" | grep -q "^[0-9A-Fa-f][0-9A-Fa-f]\(:[0-9A-Fa-f][0-9A-Fa-f]\)\{5\}$"
+    echo "$1" | grep -q '^[0-9A-Fa-f][0-9A-Fa-f]\(:[0-9A-Fa-f][0-9A-Fa-f]\)\{5\}$'
 }
 if ! is_mac "$HOST_MAC" || ! is_mac "$CTRL_MAC"; then
     echo "[-] ps5-wake: usage: $0 <host_mac> <controller_mac>" >&2
@@ -20,7 +20,8 @@ PSR_BASE="/tmp/pskeys.psr"
 [ -f "$PSR_BASE" ] || PSR_BASE="/lib/firmware/csr8811-a08.psr"
 [ -f "$PSR_BASE" ] || PSR_BASE="/lib/firmware/csr8811-a06.psr"
 
-# One radio task at a time.
+# One radio task at a time. The lock is created only when absent (noclobber), and while it
+# exists the init.sh supervisor does not restart hub_btstack.
 if ! ( set -C; : > "$LOCK" ) 2>/dev/null; then
     echo "[-] ps5-wake: radio busy ($LOCK exists), wake skipped" >&2
     exit 1
@@ -28,6 +29,7 @@ fi
 
 # Non-default HCI adapter path (Linux USB CSR dongle, e.g. hci1 via BT_HCI_DEV or
 # /data/harmony/bt_hci_dev.conf): leave hci0 / stock Harmony Hub CSR8811 path untouched.
+# Precedence: /data/harmony/bt_hci_dev.conf wins over BT_HCI_DEV (per harmony-ng-linux#2).
 HCI_DEV="${BT_HCI_DEV:-hci0}"
 if [ -s /data/harmony/bt_hci_dev.conf ]; then
     _v=$(tr -d " \t\r\n" < /data/harmony/bt_hci_dev.conf)
@@ -38,18 +40,27 @@ if [ -s /data/harmony/bt_hci_dev.conf ]; then
 fi
 
 if [ "$(uname -s)" = "Linux" ] && { [ "$HCI_DEV" != "hci0" ] || [ ! -f "$PSR_BASE" ]; }; then
+    BT_WAS_ACTIVE=0
     cleanup_usb() {
         rm -f "$LOCK"
-        if command -v systemctl >/dev/null 2>&1; then
+        if [ "$BT_WAS_ACTIVE" = 1 ] && command -v systemctl >/dev/null 2>&1; then
             systemctl start hub_btstack.service >/dev/null 2>&1 || true
         fi
     }
     trap cleanup_usb EXIT
-    trap "exit 1" INT TERM HUP
+    trap 'exit 1' INT TERM HUP
+
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "[-] ps5-wake: python3 not found, USB CSR wake skipped" >&2
+        exit 1
+    fi
 
     DEV_ID="${HCI_DEV#hci}"
 
     if command -v systemctl >/dev/null 2>&1; then
+        if systemctl is-active --quiet hub_btstack.service 2>/dev/null; then
+            BT_WAS_ACTIVE=1
+        fi
         systemctl stop hub_btstack.service >/dev/null 2>&1 || true
     fi
     killall -9 hub_btstack 2>/dev/null || true
@@ -90,8 +101,9 @@ def open_hci(wait_s=8.0):
 def send_cmd(s, ogf, ocf, params=b""):
     opcode = (ogf << 10) | ocf
     s.send(struct.pack("<BHB", 0x01, opcode, len(params)) + params)
+    return opcode
 
-def wait_evt(s, evts, timeout=3.0):
+def wait_evt(s, evts, timeout=3.0, opcode=None):
     end = time.time() + timeout
     while time.time() < end:
         try:
@@ -99,12 +111,15 @@ def wait_evt(s, evts, timeout=3.0):
         except socket.timeout:
             break
         if len(d) >= 3 and d[0] == 0x04 and d[1] in evts:
+            if d[1] == 0x0E and opcode is not None:
+                if len(d) < 6 or struct.unpack_from("<H", d, 4)[0] != opcode:
+                    continue
             return d
     return None
 
 def read_bd_addr(s):
-    send_cmd(s, 0x04, 0x0009)
-    ev = wait_evt(s, {0x0E}, 2.0)
+    op = send_cmd(s, 0x04, 0x0009)
+    ev = wait_evt(s, {0x0E}, 2.0, opcode=op)
     if ev and len(ev) >= 13 and ev[6] == 0:
         return ev[7:13][::-1]
     return None
@@ -116,7 +131,16 @@ def bccmd_set_bdaddr(s, a):
         a[3], 0x00, a[5], a[4], a[2], 0x00, a[1], a[0]
     ])
     send_cmd(s, 0x3F, 0x0000, p)
-    return wait_evt(s, {0xFF}, 1.5)
+    ev = wait_evt(s, {0xFF}, 1.5)
+    if not ev:
+        print("[-] ps5-wake: no BCCMD response to PSKEY_BDADDR", file=sys.stderr)
+        return False
+    if len(ev) >= 14:
+        st = struct.unpack_from("<H", ev, 12)[0]
+        if st != 0:
+            print(f"[-] ps5-wake: BCCMD PSKEY_BDADDR failed status=0x{st:04x}", file=sys.stderr)
+            return False
+    return True
 
 def bccmd_warm_reset(s):
     p = bytes([
@@ -126,44 +150,54 @@ def bccmd_warm_reset(s):
     send_cmd(s, 0x3F, 0x0000, p)
 
 rc = 1
+spoofed = False
 s = open_hci()
 orig = read_bd_addr(s)
-try:
-    bccmd_set_bdaddr(s, ctrl)
-    bccmd_warm_reset(s)
+if orig is None:
+    print("[-] ps5-wake: could not read original BD_ADDR, wake skipped", file=sys.stderr)
     s.close()
-    time.sleep(1.0)
-    s = open_hci(wait_s=8.0)
-    send_cmd(s, 0x03, 0x0003) # HCI Reset
-    wait_evt(s, {0x0E}, 2.0)
-    if read_bd_addr(s) != ctrl:
-        print("[-] ps5-wake: CSR warm reset did not activate controller_mac", file=sys.stderr)
-    else:
-        params = host[::-1] + struct.pack("<HBBHB", 0xCC18, 0x02, 0x00, 0x0000, 0x01)
-        send_cmd(s, 0x01, 0x0005, params)
-        ev = wait_evt(s, {0x03}, 10.0)
-        if ev:
-            st = ev[3]
-            handle = struct.unpack_from("<H", ev, 4)[0]
-            print(f"[*] ps5-wake: page complete status=0x{st:02x} handle=0x{handle:04x}")
-            if st == 0x00:
-                send_cmd(s, 0x01, 0x0006, struct.pack("<HB", handle, 0x13))
-                time.sleep(0.3)
-                rc = 0
+    sys.exit(1)
+try:
+    if bccmd_set_bdaddr(s, ctrl):
+        spoofed = True
+        bccmd_warm_reset(s)
+        s.close()
+        s = None
+        time.sleep(1.0)
+        s = open_hci(wait_s=8.0)
+        op = send_cmd(s, 0x03, 0x0003)  # HCI Reset
+        wait_evt(s, {0x0E}, 2.0, opcode=op)
+        if read_bd_addr(s) != ctrl:
+            print("[-] ps5-wake: CSR warm reset did not activate controller_mac", file=sys.stderr)
         else:
-            print("[-] ps5-wake: page timeout", file=sys.stderr)
+            params = host[::-1] + struct.pack("<HBBHB", 0xCC18, 0x02, 0x00, 0x0000, 0x01)
+            send_cmd(s, 0x01, 0x0005, params)
+            ev = wait_evt(s, {0x03}, 10.0)
+            if ev:
+                st = ev[3]
+                handle = struct.unpack_from("<H", ev, 4)[0]
+                print(f"[*] ps5-wake: page complete status=0x{st:02x} handle=0x{handle:04x}")
+                if st == 0x00:
+                    send_cmd(s, 0x01, 0x0006, struct.pack("<HB", handle, 0x13))
+                    time.sleep(0.3)
+                    rc = 0
+            else:
+                print("[-] ps5-wake: page timeout", file=sys.stderr)
 finally:
-    if orig is not None:
+    if spoofed:
         try:
+            if s is None:
+                s = open_hci(wait_s=8.0)
             bccmd_set_bdaddr(s, orig)
             bccmd_warm_reset(s)
             s.close()
+            s = None
             time.sleep(1.0)
             s2 = open_hci(wait_s=8.0)
             s2.close()
         except Exception as e:
             print(f"[!] ps5-wake: restore failed: {e}", file=sys.stderr)
-    else:
+    if s is not None:
         try:
             s.close()
         except Exception:
@@ -175,6 +209,11 @@ fi
 
 RADIO_TAKEN=0
 
+# Load a PS key file and restart the CSR8811 with it. The keys go over HCI (bccmd -t hci, about
+# 0.3 s) while hci0 is attached; the chip's warm reset ends that BCSP link, so hciattach starts
+# a new one (it returns once hci0 is up). bccmd over the bare UART after killing hciattach
+# (BCSP, 3-5 s) failed often on Linux 6.18 and left the chip unreachable until a reboot; it
+# stays only for a radio with no hci0.
 reload() {
     if /usr/sbin/hciconfig hci0 >/dev/null 2>&1; then
         /usr/sbin/hciconfig hci0 up 2>/dev/null || true
@@ -191,27 +230,34 @@ reload() {
     /usr/sbin/hciconfig hci0 sspmode 1 2>/dev/null
 }
 
+# Runs on every exit once the lock is held: a step that failed used to leave hub_btstack
+# stopped, the spoofed address on air and the supervisor paused until a reboot
 cleanup() {
     if [ "$RADIO_TAKEN" = 1 ]; then
         reload "$PSR_BASE" || echo "[!] ps5-wake: restoring the Hub BD_ADDR failed" >&2
     fi
     rm -f "$SPOOF_PSR" "$LOCK"
+    # The supervisor starts hub_btstack again now that the lock is gone
 }
 trap cleanup EXIT
-trap "exit 1" INT TERM HUP
+trap 'exit 1' INT TERM HUP
 
-PSR_VAL=$(echo "$CTRL_MAC" | tr "A-Z" "a-z" | sed "s/\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\)/0x\4 0x\5\6 0x\3 0x\1\2/")
-grep -v "&0x0001" "$PSR_BASE" > "$SPOOF_PSR"
+# CSR PSKey &0x0001 mapping: m[3], m[4]m[5], m[2], m[0]m[1]
+PSR_VAL=$(echo "$CTRL_MAC" | tr 'A-Z' 'a-z' | sed 's/\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\)/0x\4 0x\5\6 0x\3 0x\1\2/')
+grep -v '&0x0001' "$PSR_BASE" > "$SPOOF_PSR"
 echo "&0x0001 = $PSR_VAL" >> "$SPOOF_PSR"
 
+# Stop hub_btstack (its HCI reset would abort the page)
 RADIO_TAKEN=1
 killall -9 hub_btstack 2>/dev/null
 
+# Restart the CSR8811 with the controller's BD_ADDR
 if ! reload "$SPOOF_PSR"; then
     echo "[-] ps5-wake: loading the controller BD_ADDR failed" >&2
     exit 1
 fi
 
+# Page the console with R2 page scan and role switch
 BIN_DIR=$(cd "$(dirname "$0")" && pwd)
 "$BIN_DIR/ps5_page" "$HOST_MAC" 2 10
 RC=$?
