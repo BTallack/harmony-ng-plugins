@@ -291,8 +291,7 @@ try:
     runs('Select', at=ok)
     runs('VolumeUp', at=ok)
     keys_are(0x41, 0, 0xE9, 0)
-    runs('Pause', at=ok)
-    keys_are(0xB1, 0)
+    runs('Pause', 'shell:input keyevent 127', at=ok)  # Consumer Pause is KEY_PAUSE: BREAK on Android
     runs('longpress:Home', 'shell:input keyevent --longpress 3', at=ok)
     runs('5', 'shell:input keyevent 12', at=ok)
     runs('text:hi', "shell:input text 'hi'", at=ok)

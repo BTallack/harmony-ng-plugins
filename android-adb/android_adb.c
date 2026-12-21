@@ -311,9 +311,10 @@ static int adb_map_keycode(const char *cmd, int *repeat) {
     return cmd[0] >= '0' && cmd[0] <= '9' && !cmd[1] ? 7 + (cmd[0] - '0') : -1;
 }
 
-/* The Consumer page usage of a key on the virtual remote, 0 for none. Linux maps Pause (0xB1) to
- * KEY_PAUSECD, MEDIA_PAUSE in Generic.kl. Digits have no usage; the power keys stay on input
- * keyevent, so that PowerOn can tell a device that did not answer (Wake-on-LAN) from one that did. */
+/* The Consumer page usage of a key on the virtual remote, 0 for none. Pause stays on input
+ * keyevent: Linux maps Consumer Pause (0xB1) to KEY_PAUSE, which is BREAK in Generic.kl, and no
+ * usage gives KEY_PAUSECD. Digits have no usage; the power keys stay on input keyevent, so that
+ * PowerOn can tell a device that did not answer (Wake-on-LAN) from one that did. */
 static int adb_map_usage(const char *cmd) {
     static const struct { const char *name; int usage; } usages[] = {
         {"Menu", 0x40},        {"Select", 0x41},      {"Enter", 0x41},       {"OK", 0x41},
@@ -321,7 +322,6 @@ static int adb_map_usage(const char *cmd) {
         {"Left", 0x44},        {"DirectionLeft", 0x44}, {"Right", 0x45},     {"DirectionRight", 0x45},
         {"Play", 0xB0},        {"FastForward", 0xB3}, {"Rewind", 0xB4},      {"Next", 0xB5},
         {"Previous", 0xB6},    {"Stop", 0xB7},        {"PlayPause", 0xCD},   {"Mute", 0xE2},
-        {"Pause", 0xB1},
         {"VolumeUp", 0xE9},    {"VolumeDown", 0xEA},  {"Home", 0x223},       {"Back", 0x224},
     };
     for (size_t i = 0; i < sizeof(usages) / sizeof(usages[0]); i++)

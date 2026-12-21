@@ -39,9 +39,9 @@ int main(int argc, char **argv) {
 
     /* Every key on the virtual remote is a key of input keyevent too, the fallback */
     assert(adb_map_usage("Select") == 0x41 && adb_map_usage("Home") == 0x223 && adb_map_usage("Back") == 0x224);
-    assert(adb_map_usage("Pause") == 0xB1);
+    assert(adb_map_usage("Pause") == 0); /* KEY_PAUSE: BREAK in Generic.kl */
     assert(adb_map_usage("PowerToggle") == 0 && adb_map_usage("PowerOn") == 0 && adb_map_usage("5") == 0);
-    const char *names[] = {"Menu", "OK", "DirectionUp", "Down", "Left", "DirectionRight", "Play", "Pause", "PlayPause",
+    const char *names[] = {"Menu", "OK", "DirectionUp", "Down", "Left", "DirectionRight", "Play", "PlayPause",
                            "Stop", "Rewind", "FastForward", "Next", "Previous", "Mute", "VolumeUp", "VolumeDown"};
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         assert(adb_map_usage(names[i]) > 0 && adb_map_keycode(names[i], &repeat) > 0);
