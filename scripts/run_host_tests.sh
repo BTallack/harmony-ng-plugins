@@ -51,7 +51,7 @@ timeout 60 python3 "$ROOT/roku-ecp/test_fake_roku.py" "$WORK/roku_ecp" "$WORK/ro
     echo "--- plugin log ---"; cat "$WORK/roku_e2e/plugin.log"; exit 1; }
 
 echo "[*] sky-q mock box"
-gcc -Wall -Werror -I"$ROOT/common" "$ROOT/sky-q/skyq_plugin.c" "$ROOT/sky-q/skyq_protocol.c" -o "$WORK/skyq"
+gcc -Wall -Werror -DHUB_API_PORT=18089 -I"$ROOT/common" "$ROOT/sky-q/skyq_plugin.c" "$ROOT/sky-q/skyq_protocol.c" -o "$WORK/skyq"
 timeout 180 python3 "$ROOT/sky-q/tests/mock_skyq.py" "$WORK/skyq" "$WORK/skyq_e2e"
 
 echo "[*] ps5-wake self-check"

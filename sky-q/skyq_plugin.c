@@ -8,8 +8,14 @@
  * per STATE_EVERY_MS. Changes go out coalesced over REPORT_GAP_MS, unchanged ones as a
  * heartbeat every HEARTBEAT_MS (the Hub marks a silent reporter unknown after 90 s).
  * The background check gives way to the Hub: it is given up as soon as a datagram arrives, so an
- * offline box never holds back keys (and their repeats) for its 1.5 s timeout. */
+ * offline box never holds back keys (and their repeats) for its 1.5 s timeout.
+ *
+ * Which devices: the Hub's device list (common/hub_devices.h, read at start and every minute)
+ * names those of this plugin whose state source is the plugin, so their state is reported from
+ * the start, not only after their first command. A Hub without that list (an older firmware):
+ * the devices are learned from their commands. */
 #include "plugin.h"
+#include "hub_devices.h"
 #include "skyq_protocol.h"
 
 #define ID "sky-q"
@@ -31,21 +37,30 @@ typedef struct {
 
 static dev_t_ s_devs[MAX_DEVS];
 static int s_ndevs;
-static uint64_t s_session, s_seq, s_next_state_ms, s_last_report_ms;
-static int s_dirty;
+static uint64_t s_next_state_ms, s_last_report_ms;
+static int s_dirty, s_reported;
 static int s_next_dev;
+static int s_inv_ok; /* the Hub's device list was read: it alone says which devices to report */
 
+static dev_t_ *find_dev(const char *id) {
+    for (int i = 0; i < s_ndevs; i++)
+        if (strcmp(s_devs[i].device_id, id) == 0) return &s_devs[i];
+    return NULL;
+}
+
+/* The device of a command, its settings as the command carries them. Not in the Hub's list (its
+ * state source is not the plugin): NULL, nothing is reported for it. */
 static dev_t_ *remember(const plg_msg_t *m, int rest_port) {
     if (!m->device_id[0]) return NULL;
-    for (int i = 0; i < s_ndevs; i++) {
-        if (strcmp(s_devs[i].device_id, m->device_id) == 0) {
-            snprintf(s_devs[i].host, sizeof(s_devs[i].host), "%s", m->host);
-            s_devs[i].rest_port = rest_port;
-            return &s_devs[i];
-        }
+    dev_t_ *d = find_dev(m->device_id);
+    if (d) {
+        if (strcmp(d->host, m->host) != 0 || d->rest_port != rest_port) d->known = 0;
+        snprintf(d->host, sizeof(d->host), "%s", m->host);
+        d->rest_port = rest_port;
+        return d;
     }
-    if (s_ndevs >= MAX_DEVS) return NULL;
-    dev_t_ *d = &s_devs[s_ndevs++];
+    if (s_inv_ok || s_ndevs >= MAX_DEVS) return NULL;
+    d = &s_devs[s_ndevs++];
     memset(d, 0, sizeof(*d));
     snprintf(d->device_id, sizeof(d->device_id), "%s", m->device_id);
     snprintf(d->host, sizeof(d->host), "%s", m->host);
@@ -54,31 +69,70 @@ static dev_t_ *remember(const plg_msg_t *m, int rest_port) {
     return d;
 }
 
+/* Every device checked so far; an unreachable one as available false (power unknown). A device
+ * not checked yet is left out: the Hub has it as unknown. */
 static void report_states(int fd) {
-    char states[1536];
-    size_t pos = 0;
-    states[pos++] = '[';
-    for (int i = 0; i < s_ndevs && pos + 180 < sizeof(states); i++) {
-        if (!s_devs[i].known) continue;
-        char id_esc[96];
-        plg_json_escape(s_devs[i].device_id, id_esc, sizeof(id_esc));
-        pos += (size_t)snprintf(states + pos, sizeof(states) - pos,
-                                "%s{\"device\":\"%s\",\"available\":%s,\"power\":\"%s\"}", pos > 1 ? "," : "",
-                                id_esc, s_devs[i].power == SKYQ_OFFLINE ? "false" : "true",
-                                s_devs[i].power == SKYQ_OFFLINE ? "unknown" : skyq_power_name(s_devs[i].power));
+    for (int i = 0; i < s_ndevs; i++) {
+        const dev_t_ *d = &s_devs[i];
+        if (d->known)
+            hub_state_add(&(hub_state_t){d->device_id, d->power != SKYQ_OFFLINE, skyq_power_name(d->power), -1, -1,
+                                         NULL, NULL});
     }
-    if (pos == 1) return;
-    states[pos++] = ']';
-    states[pos] = '\0';
-    plg_state_send(fd, ID, s_session, ++s_seq, states);
+    hub_state_send(fd, ID);
     s_last_report_ms = plg_mono_ms();
     s_dirty = 0;
+    s_reported = 1;
 }
 
-/* A change once REPORT_GAP_MS passed since the last report, else a heartbeat when due */
+/* A change once REPORT_GAP_MS passed since the last report, else a heartbeat when due (also an
+ * empty one once something was reported: devices taken out of the list are then unknown) */
 static void flush_states(int fd) {
     uint64_t since = plg_mono_ms() - s_last_report_ms;
-    if ((s_dirty && since >= REPORT_GAP_MS) || (s_ndevs > 0 && since >= HEARTBEAT_MS)) report_states(fd);
+    if ((s_dirty && since >= REPORT_GAP_MS) || ((s_ndevs > 0 || s_reported) && since >= HEARTBEAT_MS))
+        report_states(fd);
+}
+
+/* ---- The Hub's device list ---- */
+
+static inv_t s_inv = {.fd = -1};
+static dev_t_ s_found[MAX_DEVS]; /* the devices of the list being read */
+static int s_nfound;
+
+static void inv_device(const char *dev, const char *cfg) {
+    char v[64];
+    if (s_nfound == MAX_DEVS) return;
+    plg_json_str(dev, "plugin", v, sizeof(v));
+    if (strcmp(v, ID) != 0) return;
+    plg_json_str(dev, "stateSource", v, sizeof(v));
+    if (strcmp(v, "plugin") != 0) return;
+    dev_t_ *d = &s_found[s_nfound];
+    memset(d, 0, sizeof(*d));
+    plg_json_str(dev, "id", d->device_id, sizeof(d->device_id));
+    plg_json_str(cfg, "host", d->host, sizeof(d->host));
+    if (!d->host[0]) plg_json_str(cfg, "ip_address", d->host, sizeof(d->host));
+    if (!d->device_id[0] || !d->host[0]) return;
+    d->rest_port = (int)plg_json_num(cfg, "rest_port", SKYQ_REST_PORT, 1, 65535);
+    d->power = SKYQ_OFFLINE;
+    s_nfound++;
+}
+
+/* The list was read: it replaces the devices; what is known of one whose settings did not change
+ * is kept. A new one is checked at once. */
+static void inv_done(void) {
+    int changed = s_nfound != s_ndevs || !s_inv_ok;
+    for (int i = 0; i < s_nfound; i++) {
+        dev_t_ *f = &s_found[i], *old = find_dev(f->device_id);
+        if (old && strcmp(old->host, f->host) == 0 && old->rest_port == f->rest_port) *f = *old;
+        else changed = 1;
+    }
+    s_inv_ok = 1;
+    if (!changed) return;
+    memcpy(s_devs, s_found, sizeof(s_devs));
+    s_ndevs = s_nfound;
+    s_next_dev = 0;
+    s_next_state_ms = 0;
+    s_dirty = 1;
+    printf("[*] " ID ": reporting the state of %d device(s)\n", s_ndevs);
 }
 
 static void set_power(int fd, dev_t_ *d, skyq_power_t p) {
@@ -193,15 +247,27 @@ int main(int argc, char **argv) {
     sa.sa_handler = plg_on_signal;
     sigaction(SIGTERM, &sa, NULL);
     sigaction(SIGINT, &sa, NULL);
-    s_session = (uint64_t)time(NULL) * 1000ULL + (plg_mono_ms() % 1000ULL);
     char buf[4096];
     while (plg_running) {
-        int r = plg_recv(fd, buf, sizeof(buf), 500);
-        if (r < 0) break;
-        if (r > 0) handle(fd, buf);
+        if (s_inv.fd < 0 && plg_mono_ms() >= s_inv.next) {
+            s_nfound = 0;
+            inv_start(&s_inv);
+        }
+        struct pollfd p[2] = {{.fd = fd, .events = POLLIN}, {.fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT}};
+        int r = poll(p, 2, 500);
+        if (r < 0 && errno != EINTR) break;
+        if (r > 0 && (p[0].revents & POLLIN)) {
+            ssize_t n;
+            while (plg_running && (n = recv(fd, buf, sizeof(buf) - 1, MSG_DONTWAIT)) >= 0) {
+                buf[n] = '\0';
+                handle(fd, buf);
+            }
+        }
+        if (s_inv.fd >= 0 && inv_step(&s_inv, r > 0 ? p[1].revents : 0, inv_device)) inv_done();
         if (plg_running) poll_state(fd);
         if (plg_running) flush_states(fd);
     }
+    if (s_inv.fd >= 0) close(s_inv.fd);
     close(fd);
     unlink(path);
     printf("[*] " ID ": stopped\n");

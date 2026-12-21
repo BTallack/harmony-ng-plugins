@@ -23,8 +23,9 @@ Controls a Sky Q receiver (Sky Deutschland / UK) on the local network, no cloud,
 | `PowerOff` | `activeStandby` is `false` |
 | `PowerToggle` / `power` | always |
 
-Offline (no answer on 9006): nothing is sent, the reply says `offline`. Every device the plugin
-has seen (from a command since its start) is checked every 10 s and reported to the Hub as a
+Offline (no answer on 9006): nothing is sent, the reply says `offline`. Every device of this plugin whose
+state source is the plugin (from the Hub's device list, read at start and every minute; on a Hub
+without that list: every device seen in a command) is checked every 10 s and reported to the Hub as a
 state datagram (docs/API.md 13.4): `power` `on` / `off`, an offline box `available: false` with
 `power` `unknown`; changes coalesced over 2 s, a heartbeat every 25 s. A check gives way to the
 Hub: it is dropped as soon as a command arrives, so a box that does not answer never delays keys. For the Hub to use it, set

@@ -5,8 +5,36 @@ import http.server, json, os, queue, signal, socket, subprocess, sys, threading,
 
 BIN, WORK = sys.argv[1], sys.argv[2]
 REST, REMOTE, SILENT = 19006, 19160, 19007
+HUB_API = 18089  # the plugin is built with -DHUB_API_PORT=18089
 os.makedirs(WORK, exist_ok=True)
-box = {'standby': True}
+box = {'standby': True, 'dev1_rest': REST}
+
+
+def inventory():
+    """The Hub's device list: two sky-q devices reported by the plugin, one whose state the Hub
+    assumes, one of another plugin"""
+    dev = lambda i, src, plugin, rest: {
+        'id': i, 'name': 'Box ' + i, 'type': 'plugin:' + plugin, 'stateSource': src, 'plugin': plugin,
+        'config': {'host': '127.0.0.1', 'port': REMOTE, 'rest_port': rest},
+        'commands': [{'id': 'c1', 'name': 'PowerOn', 'keyCode': 'PLUGIN:%s:PowerOn' % plugin}]}
+    return {'devices': [dev('7', 'plugin', 'sky-q', REST), dev('dev1', 'plugin', 'sky-q', box['dev1_rest']),
+                        dev('8', 'assumed', 'sky-q', REST), dev('9', 'plugin', 'roku-ecp', REST)],
+            'activities': []}
+
+
+class HubApi(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != '/api/inventory':
+            self.send_error(404)
+            return
+        body = json.dumps(inventory(), indent=2).encode()  # with line breaks, as the Hub's
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *a):
+        pass
 keys = queue.Queue()
 key_times = []
 silent_conns = []
@@ -121,6 +149,8 @@ def key(timeout=2.0):
 http.server.ThreadingHTTPServer.allow_reuse_address = True
 rest = http.server.ThreadingHTTPServer(('127.0.0.1', REST), Rest)
 threading.Thread(target=rest.serve_forever, daemon=True).start()
+hubapi = http.server.ThreadingHTTPServer(('127.0.0.1', HUB_API), HubApi)
+threading.Thread(target=hubapi.serve_forever, daemon=True).start()
 threading.Thread(target=remote_server, daemon=True).start()
 threading.Thread(target=silent_server, daemon=True).start()
 
@@ -164,7 +194,17 @@ def send(command, action='tap', rid='', **over):
 
 
 try:
+    # From the Hub's device list, before any command: the devices whose state the plugin reports
     box['standby'] = True
+    seen = {}
+    t_end = time.time() + 5
+    while time.time() < t_end and not ('7' in seen and 'dev1' in seen):
+        for x in hub_msgs():
+            for st in x.get('states', []):
+                seen[st['device']] = st['power']
+    check('state from the Hub list before any command: %s' % seen,
+          seen.get('7') == 'off' and seen.get('dev1') == 'off' and '8' not in seen and '9' not in seen)
+
     send('PowerOn')
     check('PowerOn in standby (activeStandby true) -> power key 0', key() == 0)
     box['standby'] = False
@@ -261,6 +301,7 @@ try:
               st is not None and st.get('ok') is want_ok and key(0.5) is None)
 
     # A box whose status port hangs: the background check (every 10 s) must give way to keys
+    box['dev1_rest'] = SILENT  # the Hub's list says the same as the commands
     send('Status', rest_port=SILENT)
     time.sleep(2.0)
     while not keys.empty():
@@ -297,6 +338,17 @@ try:
           any(x.get('id') == 'r9' and x.get('reason') == 'offline' for x in hub_msgs()))
     send('Up')
     check('plugin still answers after bad ports', key() == 16)
+
+    # A device of a command that is not in the Hub's list: nothing reported for it
+    hub_msgs()
+    msg = {'plugin_id': 'sky-q', 'device_id': 'unlisted', 'command': 'Status', 'action': 'tap',
+           'ts': int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000), 'config': cfg}
+    s0 = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    s0.sendto(json.dumps(msg).encode(), sock)
+    s0.close()
+    time.sleep(2.5)
+    check('device not in the Hub list -> never reported',
+          not any(st['device'] == 'unlisted' for x in hub_msgs() for st in x.get('states', [])))
 
     # SIGTERM in the middle of a status wait on the hanging port
     send('Status', rest_port=SILENT)
