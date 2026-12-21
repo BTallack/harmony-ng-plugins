@@ -22,6 +22,7 @@ This repository contains official reference plugins, curated device templates, p
 | **Sony Bravia TV** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
 | **Wake-on-LAN** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
 | **Apple TV (Companion Link)** | `apple-tv` | Apple TV HD & 4K (tvOS 13+): remote keys with holds, apps, power, Wake-on-LAN. 4-digit PIN pairing & mDNS port discovery. | `appletv` |
+| **Sonos (UPnP)** | `sonos-upnp` | Sonos speakers (S1 and S2) over local UPnP: volume that ramps while the key is held, rooms by name with group routing, My Sonos favourites, line-in and TV, grouping, play modes, sleep timer, sound settings. | `sonos` |
 | **[Amazon Fire TV Remote](fire-tv/)** | `fire-tv` | Fire TV sticks, cubes and Fire TV Edition sets (Insignia, Toshiba, ...) over the local remote service: 4-digit PIN pairing, navigation, playback, apps, text, wake (experimental; replaces `insignia-fire-tv`, see [`fire-tv/README.md`](fire-tv/README.md) to move). | `firetv` |
 | **[Android ADB Remote](android-adb/)** | `android-adb` | Android TV, Google TV, Fire TV and other Android devices over ADB (TCP port 5555): keys, long presses, apps, text, shell, Wake-on-LAN. Allow-on-device pairing (experimental). | `androidadb` |
 
@@ -41,7 +42,7 @@ Ready-made combined device configurations for Harmony-NG ([`devices/index.json`]
 | **Onkyo / Pioneer / Integra AV receiver** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later), and Integra network receivers over eISCP (TCP port 60128). | TCP, IR | `receiver` |
 | **Insignia Fire TV** | `insignia-fire-tv` | Insignia Fire TV Edition sets with the `fire-tv` plugin and learned infrared power, volume and inputs. | Plugin, IR | `tv` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung Tizen TVs with the `samsung-tv` plugin over the network, with IR fallback for HDMI 1-4 inputs. | IR, Plugin | `tv` |
-| **Sonos Speaker** | `sonos` | Sonos speakers over local UPnP control (HTTP, port 1400). | HTTP | `speaker` |
+| **Sonos Speaker** | `sonos` | Sonos speakers (S1 and S2) with the `sonos-upnp` plugin (rooms by name, groups, favourites), or plain HTTP commands. | Plugin, HTTP | `speaker` |
 | **Sony Bravia TV** | `sony-bravia-ircc` | Sony Bravia TVs over IP control (IRCC remote codes and power with PSK), or with the `sony-bravia` plugin. | Plugin, HTTP, IR | `tv` |
 | **Yamaha MusicCast** | `yamaha-musiccast` | Yamaha MusicCast receivers, soundbars, and speakers over the Extended Control HTTP API. | HTTP, IR | `receiver` |
 
@@ -64,8 +65,9 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── android-tv/                  # Android TV network controller source, manifest & tests
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
+├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
 ├── wol/                         # Wake-on-LAN plugin
-├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h
+├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
 ├── build_plugins.sh             # Builds every plugin for the Hub and packages dist/*.tar.gz
 ├── scripts/
