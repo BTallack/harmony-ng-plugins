@@ -13,7 +13,8 @@
   ],
   "pairing": {
     "supported": true,
-    "type": "discover",
+    "type": "listen",
+    "requires_host": false,
     "timeout_s": 10,
     "title": "Discover Sony Audio Device",
     "button_label": "Auto-discover on LAN",
@@ -58,7 +59,7 @@
       { "name": "VolumeMute", "keyCode": "PLUGIN:sony-audio:VolumeMute" },
       { "name": "MuteOn", "keyCode": "PLUGIN:sony-audio:MuteOn" },
       { "name": "MuteOff", "keyCode": "PLUGIN:sony-audio:MuteOff" },
-      { "name": "Volume", "keyCode": "PLUGIN:sony-audio:Volume", "range": [0, 74] },
+      { "name": "Volume", "keyCode": "PLUGIN:sony-audio:Volume", "range": [0, 100] },
       { "name": "InputGAME", "keyCode": "PLUGIN:sony-audio:InputGAME" },
       { "name": "InputMEDIABOX", "keyCode": "PLUGIN:sony-audio:InputMEDIABOX" },
       { "name": "InputBDDVD", "keyCode": "PLUGIN:sony-audio:InputBDDVD" },

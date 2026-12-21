@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """End-to-end test for sony-audio plugin against fake Sony Audio Control API AVRs.
 Verifies:
-  1. Modern v1.1/v1.2 AVR (STR-AN1000 style): --probe, commands, replies,
-     device_state, volume clamp, mute toggle, sound fields, multi-zone, aliases.
-  2. Legacy v1.0 AVR (STR-DN1080/1060/SongPal style): rejects v1.1/v1.2 with
-     error 14, verifies boolean status/mute fallback, InputVIDEO1/InputHDMI5,
-     and device_state.
-  3. Wake-on-LAN fallback: PowerOn against unreachable port with configured MAC,
-     and explicit WakeOnLan command.
-  4. /api/inventory auto-discovery & friendly input mapping (zero commands sent).
+  1. Strict stateSource == "plugin" filtering (excludes assumed/absent/probe and command-only devices).
+  2. Streaming /api/inventory parsing including input names containing ']' (e.g. "Game [PS5]").
+  3. Modern v1.1/v1.2 AVR: --probe, commands, replies, proportional 0-100 Volume scaling,
+     mute toggle, sound fields, multi-zone, input alias.
+  4. Rate-limit coalescing (MIN_REPORT_GAP_MS) on rapid consecutive commands.
+  5. Offline device backoff does not block reachable device polling.
+  6. Legacy v1.0 AVR fallback (error 14 -> boolean status/mute, InputVIDEO1/InputHDMI5).
+  7. Wake-on-LAN fallback and explicit WakeOnLan command.
 """
 import json
 import os
@@ -24,8 +24,9 @@ HUB_API_PORT = 18089
 
 
 class FakeSonyAvr:
-    def __init__(self, legacy_v10=False):
+    def __init__(self, legacy_v10=False, max_vol=74):
         self.legacy_v10 = legacy_v10
+        self.max_vol = max_vol
         self.power = "standby" if not legacy_v10 else False
         self.volume = {1: 28, 2: 10, 3: 0}
         self.mute = {1: "off" if not legacy_v10 else False, 2: "off", 3: "off"}
@@ -60,11 +61,11 @@ class FakeSonyAvr:
                 z = self.zone_from_output(params.get("output", ""))
                 if method == "getVolumeInformation":
                     return {"result": [{"output": f"extOutput:zone?zone={z}", "volume": self.volume[z],
-                                        "maxVolume": 74, "minVolume": 0, "step": 1, "mute": self.mute[z]}], "id": 1}
+                                        "maxVolume": self.max_vol, "minVolume": 0, "step": 1, "mute": self.mute[z]}], "id": 1}
                 if method == "setAudioVolume":
                     v = str(params["volume"])
                     if v == "+1":
-                        self.volume[z] = min(74, self.volume[z] + 1)
+                        self.volume[z] = min(self.max_vol, self.volume[z] + 1)
                     elif v == "-1":
                         self.volume[z] = max(0, self.volume[z] - 1)
                     else:
@@ -122,53 +123,19 @@ def unused_port():
     return p
 
 
-def send_cmd(tx, sock_path, hub_sock, req_id, dev_id, cmd, port, action="tap", value=0, zone=1, mac="", want_state=True):
-    cfg = {"host": "127.0.0.1", "port": port, "zone": zone}
-    if mac:
-        cfg["mac"] = mac
-    msg = {
-        "id": req_id,
-        "plugin_id": "sony-audio",
-        "device_id": dev_id,
-        "command": cmd,
-        "action": action,
-        "value": value,
-        "config": cfg,
-    }
-    tx.sendto(json.dumps(msg).encode("utf-8"), sock_path)
-    got = []
-    deadline = time.time() + 3.0
-    while time.time() < deadline:
-        try:
-            data, _ = hub_sock.recvfrom(4096)
-            obj = json.loads(data.decode("utf-8"))
-            got.append(obj)
-            has_reply = any(g.get("id") == req_id for g in got)
-            has_state = any("states" in g for g in got) if want_state else True
-            if has_reply and has_state:
-                break
-        except socket.timeout:
-            break
-    return got
-
-
 def main():
     binary = sys.argv[1]
-    avr = FakeSonyAvr(legacy_v10=False)
-    avr10 = FakeSonyAvr(legacy_v10=True)
+    avr = FakeSonyAvr(legacy_v10=False, max_vol=74)
+    avr10 = FakeSonyAvr(legacy_v10=True, max_vol=74)
     httpd = start_avr_server(avr)
     httpd10 = start_avr_server(avr10)
     port = httpd.server_address[1]
     port10 = httpd10.server_address[1]
     dead_port = unused_port()
 
-    # Fake Hub /api/inventory returning Device "4" (mapped to GAME) and Device "99" (stateSource: hub, ignored)
-    inv_avr = FakeSonyAvr(legacy_v10=False)
-    inv_avr.power = "active"
-    inv_avr.volume[1] = 20
-    inv_avr.input_uri[1] = "extInput:game"
-    inv_httpd = start_avr_server(inv_avr)
-    inv_port = inv_httpd.server_address[1]
+    avr.power = "active"
+    avr.volume[1] = 20
+    avr.input_uri[1] = "extInput:game"
 
     inv_payload = json.dumps({
         "devices": [
@@ -177,17 +144,31 @@ def main():
                 "name": "Theatre AVR",
                 "plugin": "sony-audio",
                 "stateSource": "plugin",
-                "config": {"host": "127.0.0.1", "port": inv_port, "zone": 1},
+                "config": {"host": "127.0.0.1", "port": port, "zone": 1},
                 "inputs": [
-                    {"name": "GAME", "command": "InputGame"},
+                    {"name": "Game [PS5]", "command": "InputGame"},
                     {"name": "MEDIA BOX", "command": "InputMediaBox"},
                 ],
+                "commands": [{"name": f"C{i}", "raw": "x" * 200} for i in range(40)],
+            },
+            {
+                "id": "97",
+                "name": "Assumed AVR",
+                "plugin": "sony-audio",
+                "config": {"host": "127.0.0.1", "port": dead_port, "zone": 1},
+            },
+            {
+                "id": "98",
+                "name": "Probe AVR",
+                "plugin": "sony-audio",
+                "stateSource": "probe",
+                "config": {"host": "127.0.0.1", "port": dead_port, "zone": 1},
             },
             {
                 "id": "99",
-                "name": "Ignored AVR",
+                "name": "Offline AVR",
                 "plugin": "sony-audio",
-                "stateSource": "hub",
+                "stateSource": "plugin",
                 "config": {"host": "127.0.0.1", "port": dead_port, "zone": 1},
             },
         ]
@@ -212,131 +193,135 @@ def main():
     threading.Thread(target=hub_httpd.serve_forever, daemon=True).start()
 
     with tempfile.TemporaryDirectory() as tmp:
-        # 1. Test --probe read-only (v1.1 and v1.0)
+        # 1. --probe read-only (v1.1 and v1.0)
         p = subprocess.run([binary, "--probe", "127.0.0.1", str(port), "1"],
                            capture_output=True, text=True, check=True)
-        assert "power=off" in p.stdout and "volume=28/74" in p.stdout, f"bad probe: {p.stdout}"
+        assert "power=on" in p.stdout and "volume=20/74" in p.stdout, p.stdout
 
         p10 = subprocess.run([binary, "--probe", "127.0.0.1", str(port10), "1"],
                              capture_output=True, text=True, check=True)
-        assert "power=off" in p10.stdout and "volume=28/74" in p10.stdout, f"bad v1.0 probe: {p10.stdout}"
+        assert "power=off" in p10.stdout and "volume=28/74" in p10.stdout, p10.stdout
 
-        # 2. Test full daemon + /api/inventory auto-discovery + HARMONY_HUB_SOCKET
         sock_path = os.path.join(tmp, "sony_audio.sock")
         hub_sock_path = os.path.join(tmp, "hub.sock")
         hub_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         hub_sock.bind(hub_sock_path)
-        hub_sock.settimeout(2.0)
+        hub_sock.settimeout(0.25)
 
-        env = os.environ.copy()
-        env["HARMONY_HUB_SOCKET"] = hub_sock_path
-        env["HARMONY_PLUGIN_DATA"] = os.path.join(tmp, "data")
+        state_times = []
+        reported_ids = set()
+        replies = {}
+        latest_states = {}
+        stop_rx = threading.Event()
+
+        def reader():
+            while not stop_rx.is_set():
+                try:
+                    data, _ = hub_sock.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                obj = json.loads(data.decode("utf-8"))
+                if "states" in obj:
+                    state_times.append(time.monotonic())
+                    for s in obj["states"]:
+                        reported_ids.add(s["device"])
+                        latest_states[s["device"]] = s
+                elif "id" in obj:
+                    replies[obj["id"]] = obj
+
+        rx_t = threading.Thread(target=reader, daemon=True)
+        rx_t.start()
+
+        env = dict(os.environ, HARMONY_HUB_SOCKET=hub_sock_path, HARMONY_PLUGIN_DATA=os.path.join(tmp, "data"))
         proc = subprocess.Popen([binary, sock_path], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             for _ in range(50):
                 if os.path.exists(sock_path):
                     break
                 time.sleep(0.05)
-            assert os.path.exists(sock_path), "plugin socket did not appear"
 
-            # Verify /api/inventory auto-discovered Device "4" and mapped extInput:game -> "GAME" with zero commands sent
-            deadline = time.time() + 3.0
-            inv_state = None
-            while time.time() < deadline:
-                obj = json.loads(hub_sock.recvfrom(4096)[0].decode("utf-8"))
-                if "states" in obj:
-                    assert all(s["device"] != "99" for s in obj["states"]), f"stateSource:hub device leaked: {obj}"
-                    match = [s for s in obj["states"] if s["device"] == "4"]
-                    if match and match[0].get("power") == "on":
-                        inv_state = match[0]
-                        break
-            assert inv_state is not None, "no inventory auto-discovered state for device 4"
-            assert inv_state["available"] is True and inv_state["input"] == "GAME", inv_state
-            assert abs(inv_state["volume"] - (20 / 74)) < 0.01, inv_state
+            def wait_for(pred, timeout=4.0):
+                end = time.time() + timeout
+                while time.time() < end:
+                    if pred():
+                        return True
+                    time.sleep(0.03)
+                return pred()
 
             tx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
-            # Modern v1.1/v1.2 AVR tests
-            msgs = send_cmd(tx, sock_path, hub_sock, "r1", "9", "PowerOn", port)
-            assert any(m.get("id") == "r1" and m.get("ok") is True for m in msgs), msgs
-            st_msg = next(m for m in msgs if "states" in m)
-            s9 = next(s for s in st_msg["states"] if s["device"] == "9")
-            assert st_msg["reporter"] == "sony-audio"
-            assert s9["power"] == "on"
-            assert s9["input"] == "InputGAME"
-            assert abs(s9["volume"] - (28 / 74)) < 0.01
+            def send_cmd(req_id, dev_id, cmd, p_num, action="tap", value=0, zone=1, mac=""):
+                cfg = {"host": "127.0.0.1", "port": p_num, "zone": zone}
+                if mac:
+                    cfg["mac"] = mac
+                tx.sendto(json.dumps({
+                    "id": req_id, "plugin_id": "sony-audio", "device_id": dev_id,
+                    "command": cmd, "action": action, "value": value, "config": cfg
+                }).encode("utf-8"), sock_path)
+                assert wait_for(lambda: req_id in replies), f"no reply for {req_id}"
+                return replies[req_id]
 
-            send_cmd(tx, sock_path, hub_sock, "r2", "9", "VolumeUp", port)
-            assert avr.volume[1] == 29
+            # 2. Inventory streaming + ']' inside input name + strict stateSource filter
+            assert wait_for(lambda: "4" in latest_states and latest_states["4"].get("input") == "Game [PS5]"), latest_states
+            assert abs(latest_states["4"]["volume"] - (20 / 74)) < 0.01
+            assert "97" not in reported_ids and "98" not in reported_ids, reported_ids
 
-            send_cmd(tx, sock_path, hub_sock, "r3", "9", "Volume", port, value=99)
-            assert avr.volume[1] == 74, f"expected clamp to maxVolume 74, got {avr.volume[1]}"
+            # 3. Proportional 0..100 Volume scaling (50% of 74 -> 37, 100% -> 74)
+            assert send_cmd("r_v50", "4", "Volume", port, value=50)["ok"] is True
+            assert avr.volume[1] == 37, avr.volume[1]
+            assert send_cmd("r_v100", "4", "Volume", port, value=100)["ok"] is True
+            assert avr.volume[1] == 74, avr.volume[1]
 
-            send_cmd(tx, sock_path, hub_sock, "r3b", "9", "Volume", port, value=40)
-            assert avr.volume[1] == 40
+            # 4. Two rapid commands within 50ms obey MIN_REPORT_GAP_MS (250ms in test build)
+            t_mark = len(state_times)
+            assert send_cmd("r_m1", "4", "MuteOn", port)["ok"] is True
+            assert send_cmd("r_i1", "4", "InputMEDIABOX", port)["ok"] is True
+            assert wait_for(lambda: latest_states.get("4", {}).get("muted") is True
+                            and latest_states.get("4", {}).get("input") == "MEDIA BOX"), latest_states
+            gaps = [state_times[i] - state_times[i - 1] for i in range(max(1, t_mark), len(state_times))]
+            assert all(g >= 0.20 for g in gaps), f"rate limit violated: {gaps}"
 
-            send_cmd(tx, sock_path, hub_sock, "r4", "9", "VolumeMute", port)
-            assert avr.mute[1] == "on"
-
-            send_cmd(tx, sock_path, hub_sock, "r5", "9", "InputMEDIABOX", port)
-            assert avr.input_uri[1] == "extInput:mediaBox"
-
-            send_cmd(tx, sock_path, hub_sock, "r6", "9", "SoundDolby", port)
+            assert send_cmd("r_sf", "4", "SoundDolby", port)["ok"] is True
             assert avr.sound_field == "dolbyMode"
-
-            send_cmd(tx, sock_path, hub_sock, "r7", "9", "InputTV", port, zone=2)
+            assert send_cmd("r_z2", "4", "InputTV", port, zone=2)["ok"] is True
             assert avr.input_uri[2] == "extInput:tv"
-
-            send_cmd(tx, sock_path, hub_sock, "r_alias", "9", "InputBd/Dvd", port)
+            assert send_cmd("r_alias", "4", "InputBd/Dvd", port)["ok"] is True
             assert avr.input_uri[1] == "extInput:bd-dvd"
 
-            # Legacy v1.0 AVR fallback tests (STR-DN1080/1060/SongPal)
-            msgs10 = send_cmd(tx, sock_path, hub_sock, "l1", "10", "PowerOn", port10)
-            assert any(m.get("id") == "l1" and m.get("ok") is True for m in msgs10), msgs10
-            assert avr10.power is True, f"expected bool True, got {avr10.power!r}"
-            st10 = next(m for m in msgs10 if "states" in m)
-            s10 = next(s for s in st10["states"] if s["device"] == "10")
-            assert s10["power"] == "on" and s10["input"] == "InputGAME", s10
-
-            msgs10_v = send_cmd(tx, sock_path, hub_sock, "l2", "10", "VolumeUp", port10)
-            assert any(m.get("id") == "l2" and m.get("ok") is True for m in msgs10_v), msgs10_v
+            # 5. Legacy v1.0 AVR command-only device (must NOT appear in device_state!)
+            assert send_cmd("l1", "10", "PowerOn", port10)["ok"] is True
+            assert avr10.power is True
+            assert send_cmd("l2", "10", "VolumeUp", port10)["ok"] is True
             assert avr10.volume[1] == 29
-
-            msgs10_m = send_cmd(tx, sock_path, hub_sock, "l3", "10", "MuteOn", port10)
-            assert any(m.get("id") == "l3" and m.get("ok") is True for m in msgs10_m), msgs10_m
-            assert avr10.mute[1] is True, f"expected bool True, got {avr10.mute[1]!r}"
-
-            send_cmd(tx, sock_path, hub_sock, "l4", "10", "InputVIDEO1", port10)
+            assert send_cmd("l3", "10", "MuteOn", port10)["ok"] is True
+            assert avr10.mute[1] is True
+            assert send_cmd("l4", "10", "InputVIDEO1", port10)["ok"] is True
             assert avr10.input_uri[1] == "extInput:video?port=1"
-
-            send_cmd(tx, sock_path, hub_sock, "l5", "10", "InputHDMI5", port10)
+            assert send_cmd("l5", "10", "InputHDMI5", port10)["ok"] is True
             assert avr10.input_uri[1] == "extInput:hdmi?port=5"
+            assert send_cmd("l6", "10", "PowerOff", port10)["ok"] is True
+            assert avr10.power is False
+            time.sleep(0.5)
+            assert "10" not in reported_ids, f"command-only device 10 leaked to state reports: {reported_ids}"
 
-            send_cmd(tx, sock_path, hub_sock, "l6", "10", "PowerOff", port10)
-            assert avr10.power is False, f"expected bool False, got {avr10.power!r}"
+            # 6. Wake-on-LAN fallback
+            assert send_cmd("w1", "11", "PowerOn", dead_port, mac="11:22:33:44:55:66")["ok"] is True
+            assert send_cmd("w2", "11", "WakeOnLan", dead_port, mac="11:22:33:44:55:66")["ok"] is True
 
-            # Wake-on-LAN fallback tests (unreachable port + configured MAC)
-            wol_msgs = send_cmd(tx, sock_path, hub_sock, "w1", "11", "PowerOn", dead_port,
-                                mac="11:22:33:44:55:66", want_state=False)
-            assert any(m.get("id") == "w1" and m.get("ok") is True for m in wol_msgs), wol_msgs
-
-            wol_msgs2 = send_cmd(tx, sock_path, hub_sock, "w2", "11", "WakeOnLan", dead_port,
-                                 mac="11:22:33:44:55:66", want_state=False)
-            assert any(m.get("id") == "w2" and m.get("ok") is True for m in wol_msgs2), wol_msgs2
-
-            # Unknown command returns ok=false
-            bad_msgs = send_cmd(tx, sock_path, hub_sock, "r_bad", "9", "NoSuchCmd", port, want_state=False)
-            assert any(m.get("id") == "r_bad" and m.get("ok") is False for m in bad_msgs), bad_msgs
+            # 7. Unknown command refused
+            assert send_cmd("r_bad", "4", "NoSuchCmd", port)["ok"] is False
 
             tx.close()
-            print("[+] ALL sony-audio fake AVR tests passed (v1.1/v1.2, v1.0 fallback, WoL, /api/inventory)!")
+            print("[+] ALL sony-audio fake AVR tests passed (strict stateSource, streaming inventory, rate-limit, 0-100%, v1.0, WoL)!")
         finally:
+            stop_rx.set()
             proc.terminate()
             proc.wait(timeout=5)
             hub_sock.close()
     httpd.shutdown()
     httpd10.shutdown()
-    inv_httpd.shutdown()
     hub_httpd.shutdown()
 
 

@@ -1,29 +1,30 @@
-/* Sony Audio Control API plugin (STR-AN1000, STR-AZ*, STR-DN*, HT-*, SRS-*):
+/* Sony Audio Control API plugin (STR-AN1000, TA-AN1000, STR-AZ*, STR-DN*, HT-*, SRS-*):
  * Two-way local network control over JSON-RPC HTTP (default TCP port 10000).
  *
  * - Commands: PowerOn, PowerOff, PowerToggle, WakeOnLan, VolumeUp, VolumeDown,
- *   VolumeMute/Mute, MuteOn, MuteOff, Volume (range slider 0..maxVolume),
+ *   VolumeMute/Mute, MuteOn, MuteOff, Volume (0-100% scaled onto maxVolume),
  *   discrete inputs (InputGAME, InputMEDIABOX, InputBDDVD, InputSATCATV,
  *   InputVIDEO, InputVIDEO1, InputVIDEO2, InputAUX, InputSACDCD, InputBT, InputTV,
  *   InputHDMI1..6, InputSource, or Input:<uri>), and sound fields (Sound2chStereo,
  *   SoundDirect, SoundAFD, SoundMultiStereo, SoundMovie, SoundDolby, SoundDTSX,
  *   SoundAudioEnhancer, or SoundField:<value>).
  * - Compatibility: falls back from API v1.1/v1.2 to v1.0 (boolean status/mute
- *   and empty output URI) for older SongPal AVRs and soundbars (STR-DN1080/1070/
- *   1060/1050/860, HT-*, SRS-*).
+ *   and empty output URI) for older SongPal AVRs and soundbars.
  * - Wake-on-LAN: learns the receiver's MAC from ARP on successful RPC and sends
  *   a magic packet on PowerOn when HTTP is unreachable (EU/Eco standby models).
  * - Replies: echoes optional request "id" to HARMONY_HUB_SOCKET (plugin_reply).
- * - Two-way state: discovers devices owned by sony-audio from GET /api/inventory
- *   (loopback, HTTP/1.0, no token needed) and reports device_state (available,
- *   power, input, volume 0.0..1.0, muted) to HARMONY_HUB_SOCKET.
+ * - Two-way state: streams GET /api/inventory incrementally (HTTP/1.0, no total
+ *   size cap), tracks only devices with stateSource == "plugin", backs off on
+ *   offline devices so keys never stall behind timeouts, and rate-limits
+ *   device_state reports to >= MIN_REPORT_GAP_MS (heartbeat <= HEARTBEAT_MS).
  */
 #include "wol.h"
+#include <ctype.h>
 
 #define ID "sony-audio"
 #define HTTP_MS 1500
-#define MAX_DEVS 4
-#define MAX_INPUTS 16
+#define MAX_DEVS 8
+#define MAX_INPUTS 32
 
 #ifndef POLL_ACTIVE_MS
 #define POLL_ACTIVE_MS 2000
@@ -31,14 +32,17 @@
 #ifndef POLL_IDLE_MS
 #define POLL_IDLE_MS 10000
 #endif
+#ifndef OFFLINE_RETRY_MS
+#define OFFLINE_RETRY_MS 15000
+#endif
 #ifndef HEARTBEAT_MS
 #define HEARTBEAT_MS 25000
 #endif
 #ifndef MIN_REPORT_GAP_MS
-#define MIN_REPORT_GAP_MS 1050
+#define MIN_REPORT_GAP_MS 1100
 #endif
-#ifndef INV_REFRESH_MS
-#define INV_REFRESH_MS 30000
+#ifndef INVENTORY_MS
+#define INVENTORY_MS 60000
 #endif
 #ifndef SONY_AUDIO_PORT
 #define SONY_AUDIO_PORT 10000
@@ -124,9 +128,14 @@ typedef struct {
     int zone;
     char mac[24];
     int mac_learned;
+    int report_state;   /* 1 only when inventory reports stateSource == "plugin" */
+    int seen_in_inv;
     int n_inputs;
     dev_input_t inputs[MAX_INPUTS];
-    /* last reported state */
+    /* polling & backoff */
+    int poll_fails;
+    uint64_t next_poll_ms;
+    /* last polled state */
     int has_state;
     int available;
     char power[16];     /* "on", "off", "unknown" */
@@ -137,13 +146,23 @@ typedef struct {
     int muted;
 } avr_dev_t;
 
+/* Non-blocking streaming /api/inventory parser (no total response size cap). */
+typedef struct {
+    int fd;
+    int sent, nl, depth, in_str, esc, ok;
+    int cap_mode;       /* 0 = skip, 1 = config {...}, 2 = inputs [...] */
+    size_t hdr, len, clen, ilen;
+    uint64_t deadline, next;
+    char head[13], dev[4096], cfg[4096], inputs[4096];
+} avr_inv_t;
+
 static avr_dev_t s_devs[MAX_DEVS];
 static int s_n_devs = 0;
+static avr_inv_t s_inv = { .fd = -1 };
 static uint64_t s_session = 1;
 static uint64_t s_seq = 0;
+static int s_report_dirty = 0;
 static uint64_t s_last_report_ms = 0;
-static uint64_t s_last_poll_ms = 0;
-static uint64_t s_last_inv_ms = 0;
 
 static int is_state_on(const char *s) {
     return plg_streq(s, "active") || plg_streq(s, "on") || plg_streq(s, "true");
@@ -276,7 +295,7 @@ static int set_input_rpc(const char *host, int port, int zone, const char *uri, 
 static int query_avr_state(const char *host, int port, int zone,
                            char *power_out, size_t power_sz,
                            int *vol_out, int *max_vol_out, int *muted_out,
-                           char *uri_out, size_t uri_sz) {
+                           char *uri_out, size_t uri_sz, int *vol_ok_out) {
     char resp[2048], st[32], params[128], out_uri[48];
     zone_output_uri(zone, out_uri, sizeof(out_uri));
     snprintf(power_out, power_sz, "unknown");
@@ -284,6 +303,7 @@ static int query_avr_state(const char *host, int port, int zone,
     *max_vol_out = 74;
     *muted_out = 0;
     uri_out[0] = '\0';
+    if (vol_ok_out) *vol_ok_out = 0;
 
     if (get_power_rpc(host, port, resp, sizeof(resp)) != 0) {
         return -1;
@@ -293,6 +313,7 @@ static int query_avr_state(const char *host, int port, int zone,
     else if (is_state_off(st)) snprintf(power_out, power_sz, "off");
 
     if (get_volume_rpc(host, port, zone, resp, sizeof(resp)) == 0) {
+        if (vol_ok_out) *vol_ok_out = 1;
         long v = plg_json_int(resp, "volume", -1);
         long mv = plg_json_int(resp, "maxVolume", 74);
         char mstr[16];
@@ -363,13 +384,13 @@ static void map_input_name(const avr_dev_t *d, const char *uri, char *out, size_
                 }
             }
         }
-        return; /* unmatched against configured list: send null */
+        return;
     }
     if (cmd_name) snprintf(out, sz, "%s", cmd_name);
     else snprintf(out, sz, "%s", uri);
 }
 
-/* Extract the JSON object span [obj_start, obj_end] starting at '{' with brace balancing. */
+/* Extract the JSON object span [start, end] starting at '{' with string-aware brace balancing. */
 static const char *find_obj_end(const char *start) {
     int depth = 0, in_str = 0;
     for (const char *p = start; *p; p++) {
@@ -387,198 +408,293 @@ static const char *find_obj_end(const char *start) {
     return NULL;
 }
 
-/* Auto-discover devices owned by sony-audio and their configured inputs from loopback /api/inventory.
- * Uses HTTP/1.0 so chunked transfer encoding cannot split JSON tokens. */
-static void refresh_inventory(void) {
-    int fd = plg_tcp_connect("127.0.0.1", HUB_API_PORT, 1000);
-    if (fd < 0) return;
-    char req[128];
-    snprintf(req, sizeof(req),
-             "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n",
-             HUB_API_PORT);
-    if (plg_send_all(fd, req, strlen(req)) != 0) { close(fd); return; }
-
-    size_t cap = 65536, len = 0;
-    char *buf = malloc(cap);
-    if (!buf) { close(fd); return; }
-    for (;;) {
-        if (len + 4096 >= cap) {
-            if (cap >= 262144) break;
-            cap *= 2;
-            char *nb = realloc(buf, cap);
-            if (!nb) break;
-            buf = nb;
+/* Parse [{"name":"Game [PS5]","command":"InputGame"}, ...] respecting quoted ']' and '}'. */
+static void parse_inputs_list(const char *inputs_json, dev_input_t *out, int *n_out, int max_in) {
+    *n_out = 0;
+    if (!inputs_json || inputs_json[0] != '[') return;
+    const char *p = inputs_json + 1;
+    while (*p && *n_out < max_in) {
+        while (*p && *p != '{' && *p != ']') {
+            if (*p == '"') {
+                p++;
+                while (*p && *p != '"') {
+                    if (*p == '\\' && p[1]) p++;
+                    p++;
+                }
+                if (*p == '"') p++;
+                continue;
+            }
+            p++;
         }
-        ssize_t r = recv(fd, buf + len, cap - 1 - len, 0);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) break;
-        len += (size_t)r;
-    }
-    close(fd);
-    buf[len] = '\0';
-    char *body = strstr(buf, "\r\n\r\n");
-    if (!body) { free(buf); return; }
-    body += 4;
-
-    const char *p = strstr(body, "\"devices\":");
-    if (!p) { free(buf); return; }
-    p = strchr(p, '[');
-    if (!p) { free(buf); return; }
-    p++;
-
-    int seen[MAX_DEVS];
-    memset(seen, 0, sizeof(seen));
-
-    while (*p) {
-        const char *os = strchr(p, '{');
-        if (!os) break;
-        const char *oe = find_obj_end(os);
+        if (*p != '{') break;
+        const char *oe = find_obj_end(p);
         if (!oe) break;
-        size_t olen = (size_t)(oe - os + 1);
-        char *obj = malloc(olen + 1);
-        if (!obj) break;
-        memcpy(obj, os, olen);
-        obj[olen] = '\0';
-
-        char plug[48], ss[24];
-        plg_json_str(obj, "plugin", plug, sizeof(plug));
-        plg_json_str(obj, "stateSource", ss, sizeof(ss));
-        int state_disabled = (plg_streq(ss, "hub") || plg_streq(ss, "ir") || plg_streq(ss, "none"));
-        if (strcmp(plug, ID) == 0 && !state_disabled) {
-            char dev_id[64], host[64], mac[24];
-            plg_json_str(obj, "id", dev_id, sizeof(dev_id));
-            const char *cfg = strstr(obj, "\"config\":");
-            host[0] = '\0';
-            mac[0] = '\0';
-            if (cfg) {
-                plg_json_str(cfg, "host", host, sizeof(host));
-                if (!host[0]) plg_json_str(cfg, "ip_address", host, sizeof(host));
-                plg_json_str(cfg, "mac", mac, sizeof(mac));
-            }
-            if (!host[0]) plg_json_str(obj, "host", host, sizeof(host));
-            if (!host[0]) plg_json_str(obj, "ip_address", host, sizeof(host));
-            if (!mac[0]) plg_json_str(obj, "mac", mac, sizeof(mac));
-            int port = SONY_AUDIO_PORT, zone = 1;
-            const char *psrc = cfg ? cfg : obj;
-            long cp = plg_json_int(psrc, "port", SONY_AUDIO_PORT);
-            long cz = plg_json_int(psrc, "zone", 1);
-            if (cp >= 1 && cp <= 65535) port = (int)cp;
-            if (cz >= 1 && cz <= 3) zone = (int)cz;
-            if (dev_id[0] && host[0]) {
-                int idx = -1;
-                for (int i = 0; i < s_n_devs; i++) {
-                    if (strcmp(s_devs[i].id, dev_id) == 0) { idx = i; break; }
-                }
-                if (idx < 0 && s_n_devs < MAX_DEVS) {
-                    idx = s_n_devs++;
-                    memset(&s_devs[idx], 0, sizeof(s_devs[idx]));
-                    snprintf(s_devs[idx].id, sizeof(s_devs[idx].id), "%s", dev_id);
-                    s_devs[idx].max_volume = 74;
-                    s_devs[idx].volume = -1;
-                    snprintf(s_devs[idx].power, sizeof(s_devs[idx].power), "unknown");
-                }
-                if (idx >= 0) {
-                    avr_dev_t *d = &s_devs[idx];
-                    seen[idx] = 1;
-                    if (strcmp(d->host, host) != 0) d->mac_learned = 0;
-                    snprintf(d->host, sizeof(d->host), "%s", host);
-                    d->port = port;
-                    d->zone = zone;
-                    if (mac[0]) snprintf(d->mac, sizeof(d->mac), "%s", mac);
-                    const char *ins = strstr(obj, "\"inputs\":");
-                    if (ins) {
-                        const char *ia = strchr(ins, '[');
-                        const char *ie = ia ? strchr(ia, ']') : NULL;
-                        if (ia && ie) {
-                            d->n_inputs = 0;
-                            const char *ip = ia + 1;
-                            while (ip < ie && d->n_inputs < MAX_INPUTS) {
-                                const char *io = strchr(ip, '{');
-                                if (!io || io >= ie) break;
-                                const char *ioe = strchr(io, '}');
-                                if (!ioe || ioe > ie) break;
-                                size_t ilen = (size_t)(ioe - io + 1);
-                                char ibuf[256];
-                                if (ilen >= sizeof(ibuf)) ilen = sizeof(ibuf) - 1;
-                                memcpy(ibuf, io, ilen);
-                                ibuf[ilen] = '\0';
-                                char iname[64], icmd[64];
-                                plg_json_str(ibuf, "name", iname, sizeof(iname));
-                                plg_json_str(ibuf, "command", icmd, sizeof(icmd));
-                                if (iname[0]) {
-                                    snprintf(d->inputs[d->n_inputs].name, sizeof(d->inputs[0].name), "%s", iname);
-                                    snprintf(d->inputs[d->n_inputs].command, sizeof(d->inputs[0].command), "%s", icmd);
-                                    d->n_inputs++;
-                                }
-                                ip = ioe + 1;
-                            }
-                        }
-                    }
-                }
-            }
+        size_t olen = (size_t)(oe - p + 1);
+        char ibuf[512];
+        if (olen >= sizeof(ibuf)) olen = sizeof(ibuf) - 1;
+        memcpy(ibuf, p, olen);
+        ibuf[olen] = '\0';
+        char iname[64], icmd[64];
+        plg_json_str(ibuf, "name", iname, sizeof(iname));
+        plg_json_str(ibuf, "command", icmd, sizeof(icmd));
+        if (iname[0]) {
+            snprintf(out[*n_out].name, sizeof(out[0].name), "%s", iname);
+            snprintf(out[*n_out].command, sizeof(out[0].command), "%s", icmd);
+            (*n_out)++;
         }
-        free(obj);
         p = oe + 1;
     }
-    free(buf);
-
-    int w = 0;
-    for (int i = 0; i < s_n_devs; i++) {
-        if (seen[i]) {
-            if (w != i) s_devs[w] = s_devs[i];
-            w++;
-        }
-    }
-    s_n_devs = w;
 }
 
-static void report_all_states(int force) {
-    const char *hub_sock = getenv("HARMONY_HUB_SOCKET");
-    if (s_n_devs == 0 || !hub_sock || !hub_sock[0]) return;
-    uint64_t now = plg_mono_ms();
-    if (!force && s_last_report_ms && now - s_last_report_ms < MIN_REPORT_GAP_MS) return;
-
-    int changed = 0;
+static avr_dev_t *upsert_dev(const char *dev_id, const char *host, int port, int zone,
+                             const char *mac, int from_inventory) {
+    if (!dev_id || !dev_id[0] || !host || !host[0]) return NULL;
     for (int i = 0; i < s_n_devs; i++) {
-        avr_dev_t *d = &s_devs[i];
-        char pwr[16], uri[64], iname[64];
-        int vol = -1, mvol = 74, muted = 0;
-        int avail = (query_avr_state(d->host, d->port, d->zone, pwr, sizeof(pwr),
-                                     &vol, &mvol, &muted, uri, sizeof(uri)) == 0) ? 1 : 0;
-        if (avail) {
-            if (!d->available) d->mac_learned = 0;
-            if (!d->mac_learned) {
-                wol_learn(plg_data_dir(ID), d->host);
-                d->mac_learned = 1;
+        if (strcmp(s_devs[i].id, dev_id) == 0) {
+            if (strcmp(s_devs[i].host, host) != 0) {
+                s_devs[i].mac_learned = 0;
+                s_devs[i].next_poll_ms = 0;
+                s_devs[i].poll_fails = 0;
             }
+            snprintf(s_devs[i].host, sizeof(s_devs[i].host), "%s", host);
+            s_devs[i].port = port > 0 ? port : SONY_AUDIO_PORT;
+            s_devs[i].zone = (zone >= 1 && zone <= 3) ? zone : 1;
+            if (mac && mac[0]) snprintf(s_devs[i].mac, sizeof(s_devs[i].mac), "%s", mac);
+            if (from_inventory) {
+                s_devs[i].report_state = 1;
+                s_devs[i].seen_in_inv = 1;
+            }
+            return &s_devs[i];
         }
-        map_input_name(d, uri, iname, sizeof(iname));
-        if (!d->has_state || d->available != avail || strcmp(d->power, pwr) != 0 ||
-            strcmp(d->input_name, iname) != 0 || d->volume != vol ||
-            d->max_volume != mvol || d->muted != muted) {
-            changed = 1;
+    }
+    if (s_n_devs >= MAX_DEVS) return NULL;
+    avr_dev_t *d = &s_devs[s_n_devs++];
+    memset(d, 0, sizeof(*d));
+    snprintf(d->id, sizeof(d->id), "%s", dev_id);
+    snprintf(d->host, sizeof(d->host), "%s", host);
+    d->port = port > 0 ? port : SONY_AUDIO_PORT;
+    d->zone = (zone >= 1 && zone <= 3) ? zone : 1;
+    if (mac && mac[0]) snprintf(d->mac, sizeof(d->mac), "%s", mac);
+    d->max_volume = 74;
+    d->volume = -1;
+    d->report_state = from_inventory ? 1 : 0;
+    d->seen_in_inv = from_inventory ? 1 : 0;
+    snprintf(d->power, sizeof(d->power), "unknown");
+    return d;
+}
+
+static void on_inv_device(const char *dev, const char *cfg, const char *inputs) {
+    char plug[48], ss[24];
+    plg_json_str(dev, "plugin", plug, sizeof(plug));
+    plg_json_str(dev, "stateSource", ss, sizeof(ss));
+    if (strcmp(plug, ID) != 0 || !plg_streq(ss, "plugin")) return;
+
+    char dev_id[64], host[64], mac[24];
+    plg_json_str(dev, "id", dev_id, sizeof(dev_id));
+    plg_json_str(cfg, "host", host, sizeof(host));
+    if (!host[0]) plg_json_str(cfg, "ip_address", host, sizeof(host));
+    if (!host[0]) plg_json_str(dev, "host", host, sizeof(host));
+    if (!host[0]) plg_json_str(dev, "ip_address", host, sizeof(host));
+    plg_json_str(cfg, "mac", mac, sizeof(mac));
+    const char *psrc = cfg[0] ? cfg : dev;
+    long cp = plg_json_int(psrc, "port", SONY_AUDIO_PORT);
+    long cz = plg_json_int(psrc, "zone", 1);
+    int port = (cp >= 1 && cp <= 65535) ? (int)cp : SONY_AUDIO_PORT;
+    int zone = (cz >= 1 && cz <= 3) ? (int)cz : 1;
+    if (!dev_id[0] || !host[0]) return;
+
+    avr_dev_t *d = upsert_dev(dev_id, host, port, zone, mac, 1);
+    if (d && inputs && inputs[0]) {
+        parse_inputs_list(inputs, d->inputs, &d->n_inputs, MAX_INPUTS);
+    }
+}
+
+static void avr_inv_start(avr_inv_t *v) {
+    struct sockaddr_in sin;
+    memset(v, 0, sizeof(*v));
+    v->next = plg_mono_ms() + INVENTORY_MS;
+    v->deadline = plg_mono_ms() + 5000;
+    for (int i = 0; i < s_n_devs; i++) s_devs[i].seen_in_inv = 0;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons(HUB_API_PORT);
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    v->fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (v->fd < 0) {
+        v->next = plg_mono_ms() + 5000;
+        return;
+    }
+    fcntl(v->fd, F_SETFL, fcntl(v->fd, F_GETFL, 0) | O_NONBLOCK);
+    if (connect(v->fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
+        close(v->fd);
+        v->fd = -1;
+        v->next = plg_mono_ms() + 5000;
+    }
+}
+
+static void avr_inv_char(avr_inv_t *v, char c) {
+    if (v->hdr < sizeof(v->head) - 1) v->head[v->hdr++] = c;
+    if (v->nl < 2) {
+        if (c != '\r') v->nl = (c == '\n') ? v->nl + 1 : 0;
+        return;
+    }
+    if (!v->in_str && isspace((unsigned char)c)) return;
+    int keep = (v->depth == 3);
+    int in_cfg = (v->depth >= 4 && v->cap_mode == 1);
+    int in_inp = (v->depth >= 4 && v->cap_mode == 2);
+
+    if (v->in_str) {
+        if (v->esc) v->esc = 0;
+        else if (c == '\\') v->esc = 1;
+        else if (c == '"') v->in_str = 0;
+    } else if (c == '"') {
+        v->in_str = 1;
+    } else if (c == '{' || c == '[') {
+        v->depth++;
+        if (v->depth == 3) {
+            v->len = v->clen = v->ilen = 0;
+            v->cap_mode = 0;
+        } else if (v->depth == 4) {
+            if (c == '{' && v->len >= 9 && memcmp(v->dev + v->len - 9, "\"config\":", 9) == 0) {
+                v->cap_mode = 1;
+                in_cfg = 1;
+            } else if (c == '[' && v->len >= 9 && memcmp(v->dev + v->len - 9, "\"inputs\":", 9) == 0) {
+                v->cap_mode = 2;
+                in_inp = 1;
+            }
+            keep = 1;
         }
-        d->has_state = 1;
-        d->available = avail;
-        snprintf(d->power, sizeof(d->power), "%s", pwr);
-        snprintf(d->input_uri, sizeof(d->input_uri), "%s", uri);
-        snprintf(d->input_name, sizeof(d->input_name), "%s", iname);
-        d->volume = vol;
-        d->max_volume = mvol > 0 ? mvol : 74;
-        d->muted = muted;
+    } else if ((c == '}' || c == ']') && v->depth > 0) {
+        v->depth--;
+        if (v->depth == 3) {
+            /* keep the closing bracket in cfg/inputs and in dev */
+            keep = 1;
+            v->cap_mode = 0;
+        } else if (v->depth == 2) {
+            if (v->len < sizeof(v->dev) - 1 && v->clen < sizeof(v->cfg) - 1) {
+                v->dev[v->len] = '\0';
+                v->cfg[v->clen] = '\0';
+                v->inputs[v->ilen] = '\0';
+                on_inv_device(v->dev, v->cfg,
+                              v->ilen < sizeof(v->inputs) - 1 ? v->inputs : "");
+            }
+        } else if (v->depth == 0) {
+            v->ok = 1;
+        }
     }
 
-    if (!changed && !force && s_last_report_ms && now - s_last_report_ms < HEARTBEAT_MS) return;
+    if (keep && v->len < sizeof(v->dev) - 1) v->dev[v->len++] = c;
+    if (in_cfg && v->clen < sizeof(v->cfg) - 1) v->cfg[v->clen++] = c;
+    if (in_inp && v->ilen < sizeof(v->inputs) - 1) v->inputs[v->ilen++] = c;
+}
 
-    char states[2048];
+static void prune_unseen_report_devs(void) {
+    int w = 0, removed = 0;
+    for (int i = 0; i < s_n_devs; i++) {
+        if (s_devs[i].report_state && !s_devs[i].seen_in_inv) {
+            /* Drop stale report flag; if no longer in inventory, prune completely */
+            removed = 1;
+            continue;
+        }
+        if (w != i) s_devs[w] = s_devs[i];
+        w++;
+    }
+    s_n_devs = w;
+    if (removed) s_report_dirty = 1;
+}
+
+static int avr_inv_step(avr_inv_t *v, short revents) {
+    static const char get[] = "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    int over = plg_mono_ms() >= v->deadline;
+    if (!over && !revents) return 0;
+    if (!over && !v->sent) {
+        v->sent = (send(v->fd, get, sizeof(get) - 1, MSG_NOSIGNAL) == (ssize_t)sizeof(get) - 1);
+        if (v->sent) return 0;
+        over = 1;
+    }
+    if (!over) {
+        char buf[4096];
+        ssize_t n = recv(v->fd, buf, sizeof(buf), 0);
+        if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+        for (ssize_t i = 0; i < n && !v->ok; i++) avr_inv_char(v, buf[i]);
+        if (n > 0 && !v->ok) return 0;
+    }
+    close(v->fd);
+    v->fd = -1;
+    if (v->ok && v->hdr == sizeof(v->head) - 1 && strncmp(v->head + 8, " 200", 4) == 0) {
+        prune_unseen_report_devs();
+        return 1;
+    }
+    v->next = plg_mono_ms() + 5000;
+    return 0;
+}
+
+static void poll_one_due_device(uint64_t now) {
+    /* Pick at most one due report_state device per loop tick so commands stay responsive. */
+    avr_dev_t *best = NULL;
+    for (int i = 0; i < s_n_devs; i++) {
+        avr_dev_t *d = &s_devs[i];
+        if (!d->report_state || now < d->next_poll_ms) continue;
+        if (!best || d->next_poll_ms < best->next_poll_ms) best = d;
+    }
+    if (!best) return;
+
+    char pwr[16], uri[64], iname[64];
+    int vol = -1, mvol = 74, muted = 0;
+    int avail = (query_avr_state(best->host, best->port, best->zone, pwr, sizeof(pwr),
+                                 &vol, &mvol, &muted, uri, sizeof(uri), NULL) == 0) ? 1 : 0;
+    now = plg_mono_ms();
+    if (avail) {
+        if (!best->available) best->mac_learned = 0;
+        if (!best->mac_learned) {
+            wol_learn(plg_data_dir(ID), best->host);
+            best->mac_learned = 1;
+        }
+        best->poll_fails = 0;
+        best->next_poll_ms = now + (strcmp(pwr, "on") == 0 ? POLL_ACTIVE_MS : POLL_IDLE_MS);
+    } else {
+        best->poll_fails++;
+        int shift = best->poll_fails > 3 ? 2 : (best->poll_fails - 1);
+        uint64_t backoff = (uint64_t)OFFLINE_RETRY_MS << shift;
+        if (backoff > 60000) backoff = 60000;
+        best->next_poll_ms = now + backoff;
+    }
+
+    map_input_name(best, uri, iname, sizeof(iname));
+    if (!best->has_state || best->available != avail || strcmp(best->power, pwr) != 0 ||
+        strcmp(best->input_name, iname) != 0 || best->volume != vol ||
+        best->max_volume != mvol || best->muted != muted) {
+        s_report_dirty = 1;
+    }
+    best->has_state = 1;
+    best->available = avail;
+    snprintf(best->power, sizeof(best->power), "%s", pwr);
+    snprintf(best->input_uri, sizeof(best->input_uri), "%s", uri);
+    snprintf(best->input_name, sizeof(best->input_name), "%s", iname);
+    best->volume = vol;
+    best->max_volume = mvol > 0 ? mvol : 74;
+    best->muted = muted;
+}
+
+static void maybe_send_report(uint64_t now) {
+    const char *hub_sock = getenv("HARMONY_HUB_SOCKET");
+    if (!hub_sock || !hub_sock[0]) return;
+    int due_hb = (s_last_report_ms && now - s_last_report_ms >= HEARTBEAT_MS);
+    if (!s_report_dirty && !due_hb) return;
+    if (s_last_report_ms && now - s_last_report_ms < MIN_REPORT_GAP_MS) return;
+
+    char states[3072];
     size_t pos = 0;
     states[pos++] = '[';
+    int count = 0;
     for (int i = 0; i < s_n_devs && pos + 256 < sizeof(states); i++) {
         const avr_dev_t *d = &s_devs[i];
+        if (!d->report_state || !d->has_state) continue;
         char esc_id[128], esc_in[128];
         plg_json_escape(d->id, esc_id, sizeof(esc_id));
         plg_json_escape(d->input_name, esc_in, sizeof(esc_in));
-        if (i > 0) states[pos++] = ',';
+        if (count > 0) states[pos++] = ',';
+        count++;
         pos += (size_t)snprintf(states + pos, sizeof(states) - pos,
                                 "{\"device\":\"%s\",\"available\":%s,\"power\":\"%s\"",
                                 esc_id, d->available ? "true" : "false",
@@ -597,39 +713,18 @@ static void report_all_states(int force) {
         }
         states[pos++] = '}';
     }
+    if (count == 0) {
+        s_report_dirty = 0;
+        return;
+    }
     if (pos + 2 < sizeof(states)) {
         states[pos++] = ']';
         states[pos] = '\0';
         s_seq++;
         plg_state_send(-1, ID, s_session, s_seq, states);
         s_last_report_ms = now;
+        s_report_dirty = 0;
     }
-}
-
-static avr_dev_t *upsert_dev(const char *dev_id, const char *host, int port, int zone, const char *mac) {
-    if (!dev_id || !dev_id[0] || !host || !host[0]) return NULL;
-    for (int i = 0; i < s_n_devs; i++) {
-        if (strcmp(s_devs[i].id, dev_id) == 0) {
-            if (strcmp(s_devs[i].host, host) != 0) s_devs[i].mac_learned = 0;
-            snprintf(s_devs[i].host, sizeof(s_devs[i].host), "%s", host);
-            s_devs[i].port = port > 0 ? port : SONY_AUDIO_PORT;
-            s_devs[i].zone = (zone >= 1 && zone <= 3) ? zone : 1;
-            if (mac && mac[0]) snprintf(s_devs[i].mac, sizeof(s_devs[i].mac), "%s", mac);
-            return &s_devs[i];
-        }
-    }
-    if (s_n_devs >= MAX_DEVS) return NULL;
-    avr_dev_t *d = &s_devs[s_n_devs++];
-    memset(d, 0, sizeof(*d));
-    snprintf(d->id, sizeof(d->id), "%s", dev_id);
-    snprintf(d->host, sizeof(d->host), "%s", host);
-    d->port = port > 0 ? port : SONY_AUDIO_PORT;
-    d->zone = (zone >= 1 && zone <= 3) ? zone : 1;
-    if (mac && mac[0]) snprintf(d->mac, sizeof(d->mac), "%s", mac);
-    d->max_volume = 74;
-    d->volume = -1;
-    snprintf(d->power, sizeof(d->power), "unknown");
-    return d;
 }
 
 static int parse_port_cfg(const char *buf) {
@@ -659,7 +754,7 @@ static int execute_command(const char *host, int port, int zone, int max_vol, co
         return 0;
     }
 
-    if (is_repeat) return 0; /* only volume repeats while held */
+    if (is_repeat) return 0;
 
     if (plg_streq(cmd, "WakeOnLan")) {
         if (wol_wake(plg_data_dir(ID), host, mac, NULL, 0) == 0) {
@@ -701,11 +796,13 @@ static int execute_command(const char *host, int port, int zone, int max_vol, co
         return 0;
     }
     if (plg_streq(cmd, "Volume")) {
+        /* Slider range is 0..100 (percent) mapped linearly onto 0..maxVolume. */
         int cap = max_vol > 0 ? max_vol : 74;
         if (value < 0) value = 0;
-        if (value > cap) value = cap;
+        if (value > 100) value = 100;
+        int target = (int)((value * (long)cap + 50) / 100);
         char vstr[24];
-        snprintf(vstr, sizeof(vstr), "%ld", value);
+        snprintf(vstr, sizeof(vstr), "%d", target);
         if (set_volume_rpc(host, port, zone, vstr, resp, sizeof(resp)) != 0) {
             snprintf(err_out, err_sz, "setAudioVolume failed");
             return -1;
@@ -779,7 +876,19 @@ static void xml_tag(const char *xml, const char *tag, char *out, size_t sz) {
     out[n] = '\0';
 }
 
-/* Parse "http://10.0.0.36:54380/path" into host, port, path. */
+static int xml_is_sony_audio_device(const char *xml, const char *model) {
+    if (!strstr(xml, "<av:X_ScalarWebAPI_ServiceType>audio</av:X_ScalarWebAPI_ServiceType>") &&
+        !strstr(xml, "<X_ScalarWebAPI_ServiceType>audio</X_ScalarWebAPI_ServiceType>")) {
+        return 0;
+    }
+    if (strstr(xml, "urn:schemas-sony-com:service:IRCC:1")) return 0;
+    if (model && (strcasestr(model, "BRAVIA") || strncasecmp(model, "KD-", 3) == 0 ||
+                  strncasecmp(model, "XR-", 3) == 0 || strncasecmp(model, "KDL-", 4) == 0)) {
+        return 0;
+    }
+    return 1;
+}
+
 static int parse_http_url(const char *url, char *host, size_t hsz, int *port, char *path, size_t psz) {
     if (!url || strncasecmp(url, "http://", 7) != 0) return -1;
     const char *p = url + 7;
@@ -803,7 +912,7 @@ typedef struct {
     char model[64];
 } ssdp_dev_t;
 
-/* SSDP discovery for urn:schemas-sony-com:service:ScalarWebAPI:1 (AVRs, soundbars, wireless speakers). */
+/* SSDP discovery for urn:schemas-sony-com:service:ScalarWebAPI:1, filtering out Bravia TVs. */
 static int discover_sony_devices(ssdp_dev_t *out, int max_out, int wait_ms) {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) return 0;
@@ -833,9 +942,7 @@ static int discover_sony_devices(ssdp_dev_t *out, int max_out, int wait_ms) {
         int pr = poll(&pfd, 1, (int)(deadline - now));
         if (pr <= 0) break;
         char pkt[2048];
-        struct sockaddr_in from;
-        socklen_t flen = sizeof(from);
-        ssize_t n = recvfrom(fd, pkt, sizeof(pkt) - 1, 0, (struct sockaddr *)&from, &flen);
+        ssize_t n = recvfrom(fd, pkt, sizeof(pkt) - 1, 0, NULL, NULL);
         if (n <= 0) continue;
         pkt[n] = '\0';
         char loc[256];
@@ -863,13 +970,20 @@ static int discover_sony_devices(ssdp_dev_t *out, int max_out, int wait_ms) {
         int api_port = SONY_AUDIO_PORT;
         xml_tag(xml, "av:X_ScalarWebAPI_BaseURL", base_url, sizeof(base_url));
         if (!base_url[0]) xml_tag(xml, "X_ScalarWebAPI_BaseURL", base_url, sizeof(base_url));
-        if (!base_url[0] || !strstr(xml, "audio")) continue;
+        xml_tag(xml, "friendlyName", name, sizeof(name));
+        xml_tag(xml, "modelName", model, sizeof(model));
+        if (!base_url[0] || !xml_is_sony_audio_device(xml, model)) continue;
         if (parse_http_url(base_url, api_host, sizeof(api_host), &api_port, api_path, sizeof(api_path)) != 0) {
             snprintf(api_host, sizeof(api_host), "%s", xml_host);
             api_port = SONY_AUDIO_PORT;
         }
-        xml_tag(xml, "friendlyName", name, sizeof(name));
-        xml_tag(xml, "modelName", model, sizeof(model));
+        /* Reject PSK-protected Bravia TVs: real Audio Control API AVRs/soundbars answer unauthenticated. */
+        char pwr[16], uri[64];
+        int vol = -1, mvol = 74, muted = 0, vol_ok = 0;
+        if (query_avr_state(api_host, api_port, 1, pwr, sizeof(pwr), &vol, &mvol, &muted,
+                            uri, sizeof(uri), &vol_ok) != 0 || !vol_ok) {
+            continue;
+        }
         snprintf(out[found].host, sizeof(out[0].host), "%s", api_host);
         out[found].port = api_port;
         snprintf(out[found].name, sizeof(out[0].name), "%s", name[0] ? name : api_host);
@@ -906,7 +1020,7 @@ static void handle_dgram(const char *buf) {
     plg_json_str(buf, "mac", mac, sizeof(mac));
     int port = parse_port_cfg(buf);
     int zone = parse_zone_cfg(buf);
-    avr_dev_t *d = upsert_dev(m.device_id, m.host, port, zone, mac);
+    avr_dev_t *d = upsert_dev(m.device_id, m.host, port, zone, mac, 0);
     int max_vol = d ? d->max_volume : 74;
     const char *use_mac = mac[0] ? mac : (d ? d->mac : "");
 
@@ -918,12 +1032,12 @@ static void handle_dgram(const char *buf) {
         d->mac_learned = 1;
     }
     plg_reply(-1, &m, rc == 0, rc == 0 ? "" : err);
-    if (rc == 0 && !used_wol && !m.is_repeat && !m.is_release) {
-        report_all_states(1);
+    if (rc == 0 && !used_wol && !m.is_repeat && !m.is_release && d && d->report_state) {
+        /* Poll this device next tick and send once MIN_REPORT_GAP_MS permits. */
+        d->next_poll_ms = 0;
     }
 }
 
-/* Read-only live discovery mode: sony_audio --discover [wait_ms] */
 static int run_discover(int wait_ms) {
     ssdp_dev_t devs[16];
     int n = discover_sony_devices(devs, 16, wait_ms);
@@ -934,7 +1048,8 @@ static int run_discover(int wait_ms) {
     for (int i = 0; i < n; i++) {
         char pwr[16], uri[64];
         int vol = -1, mvol = 74, muted = 0;
-        int ok = query_avr_state(devs[i].host, devs[i].port, 1, pwr, sizeof(pwr), &vol, &mvol, &muted, uri, sizeof(uri)) == 0;
+        int ok = query_avr_state(devs[i].host, devs[i].port, 1, pwr, sizeof(pwr), &vol, &mvol, &muted,
+                                 uri, sizeof(uri), NULL) == 0;
         printf("[+] %s | model=%s | %s:%d | power=%s | volume=%d/%d | muted=%s | input=%s\n",
                devs[i].name, devs[i].model, devs[i].host, devs[i].port,
                ok ? pwr : "unreachable", vol, mvol, muted ? "on" : "off", uri[0] ? uri : "(none)");
@@ -942,11 +1057,11 @@ static int run_discover(int wait_ms) {
     return 0;
 }
 
-/* Read-only live probe mode: sony_audio --probe <host> [port] [zone] */
 static int run_probe(const char *host, int port, int zone) {
     char pwr[16], uri[64];
     int vol = -1, mvol = 74, muted = 0;
-    if (query_avr_state(host, port, zone, pwr, sizeof(pwr), &vol, &mvol, &muted, uri, sizeof(uri)) != 0) {
+    if (query_avr_state(host, port, zone, pwr, sizeof(pwr), &vol, &mvol, &muted,
+                        uri, sizeof(uri), NULL) != 0) {
         printf("[-] %s:%d unreachable\n", host, port);
         return 1;
     }
@@ -973,36 +1088,39 @@ int main(int argc, char **argv) {
     s_session = (uint64_t)time(NULL) * 1000ULL + (plg_mono_ms() % 1000ULL);
     if (s_session == 0) s_session = 1;
 
-    char buf[4096];
-    refresh_inventory();
-    s_last_inv_ms = plg_mono_ms();
-    if (s_n_devs > 0) {
-        report_all_states(1);
-        s_last_poll_ms = plg_mono_ms();
-    }
+    avr_inv_start(&s_inv);
     while (plg_running) {
-        int r = plg_recv(fd, buf, sizeof(buf), 500);
-        if (r > 0) {
-            handle_dgram(buf);
+        struct pollfd pfds[2];
+        int nfds = 0;
+        pfds[nfds].fd = fd;
+        pfds[nfds].events = POLLIN;
+        nfds++;
+        if (s_inv.fd >= 0) {
+            pfds[nfds].fd = s_inv.fd;
+            pfds[nfds].events = s_inv.sent ? POLLIN : POLLOUT;
+            nfds++;
+        }
+        int pr = poll(pfds, (nfds_t)nfds, 100);
+        if (pr > 0) {
+            if (pfds[0].revents & POLLIN) {
+                char buf[4096];
+                ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
+                if (n > 0) { buf[n] = '\0'; handle_dgram(buf); }
+            }
+            if (s_inv.fd >= 0 && nfds > 1) {
+                avr_inv_step(&s_inv, pfds[1].revents);
+            }
+        } else if (s_inv.fd >= 0) {
+            avr_inv_step(&s_inv, 0);
         }
         uint64_t now = plg_mono_ms();
-        if (now - s_last_inv_ms >= INV_REFRESH_MS) {
-            s_last_inv_ms = now;
-            refresh_inventory();
+        if (s_inv.fd < 0 && now >= s_inv.next) {
+            avr_inv_start(&s_inv);
         }
-        int any_active = 0;
-        for (int i = 0; i < s_n_devs; i++) {
-            if (s_devs[i].available && strcmp(s_devs[i].power, "on") == 0) {
-                any_active = 1;
-                break;
-            }
-        }
-        uint64_t poll_ms = any_active ? POLL_ACTIVE_MS : POLL_IDLE_MS;
-        if (s_n_devs > 0 && now - s_last_poll_ms >= poll_ms) {
-            s_last_poll_ms = now;
-            report_all_states(0);
-        }
+        poll_one_due_device(now);
+        maybe_send_report(plg_mono_ms());
     }
+    if (s_inv.fd >= 0) close(s_inv.fd);
     close(fd);
     unlink(sock_path);
     return 0;
