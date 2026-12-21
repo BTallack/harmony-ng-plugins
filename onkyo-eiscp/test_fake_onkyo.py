@@ -241,7 +241,7 @@ for _ in range(2):
 offfile = os.path.join(WORK, 'devices_offline.json')
 with open(offfile, 'w') as f:
     json.dump({'devices': [
-        {'id': '19', 'name': 'Offline receiver', 'plugin': 'onkyo-eiscp',
+        {'id': '19', 'name': 'Offline receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
          'config': {'host': '127.0.0.1', 'port': closed_port}},
     ]}, f)
 p0 = Plugin(BIN, os.path.join(WORK, 'offline'), 'onkyo-eiscp',
@@ -260,14 +260,20 @@ devfile = os.path.join(WORK, 'devices.json')
 with open(devfile, 'w') as f:
     json.dump({'devices': [
         {'id': '5', 'name': 'Onkyo TX-NR609', 'plugin': 'onkyo-eiscp', 'type': 'plugin:onkyo-eiscp',
+         'stateSource': 'plugin',
          'config': {'host': '127.0.0.1', 'port': fake.port},
          'inputs': [{'name': 'Game', 'command': 'InputGame'}, {'name': 'TV/CD', 'command': 'InputTv/Cd'},
                     {'name': 'BD/DVD', 'command': 'InputBd/Dvd'}]},
-        {'id': '9', 'name': 'Offline receiver', 'plugin': 'onkyo-eiscp',
+        {'id': '9', 'name': 'Offline receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
          'config': {'host': '127.0.0.1', 'port': closed_port}},
         {'id': '6', 'name': 'Other', 'plugin': 'samsung-tv', 'config': {'host': '127.0.0.1', 'port': 1}},
-        {'id': '29', 'name': 'Silent receiver', 'plugin': 'onkyo-eiscp',
+        {'id': '29', 'name': 'Silent receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
          'config': {'host': '127.0.0.1', 'port': blackhole_port}},
+        # controlled by the plugin, its state from somewhere else (or nowhere): not reported
+        {'id': '16', 'name': 'Probed receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'probe',
+         'config': {'host': '127.0.0.1', 'port': closed_port}},
+        {'id': '17', 'name': 'Receiver without state', 'plugin': 'onkyo-eiscp',
+         'config': {'host': '127.0.0.1', 'port': closed_port}},
     ]}, f)
 
 p = Plugin(BIN, WORK, 'onkyo-eiscp', env_extra={'HARMONY_HUB_SOCKET': hub_path, 'HARMONY_DEVICES_FILE': devfile})
@@ -318,6 +324,8 @@ try:
         check('unreachable receiver reported unavailable/unknown', s9 and s9.get('available') is False
               and s9.get('power') == 'unknown')
         check('device of another plugin not reported', state_of(r, '6') is None)
+        check('receivers whose state source is not plugin not reported',
+              state_of(r, '16') is None and state_of(r, '17') is None)
     check('queries sent on connect', set(('PWR', 'AMT', 'MVL', 'SLI')).issubset(set(fake.queries)))
 
     # 2. discrete power with wait reply

@@ -25,7 +25,9 @@ including changes made from the receiver's own remote or front panel).
    above `64` hex.
 3. To see live state in the Hub (devices list, remote, smart startup): open the device's settings
    and set **State source** to **Plugin** (API: `"stateSource": "plugin"` in `device-save`).
-   The plugin reports state only for devices whose state source is `plugin`.
+   The plugin reports state only for devices whose state source is `plugin` (read from the
+   Hub's `devices.json`, at start and when the file changes); it controls every receiver of the
+   plugin either way.
 
 ## Commands
 
@@ -61,7 +63,8 @@ migrated from the stock Hub find the same commands.
 
 ## State reporting
 
-When the device's state source is `plugin`, the plugin reports, for every receiver of this plugin:
+For every receiver of this plugin whose state source is `plugin` (other receivers are controlled
+but left out of the reports, as the Hub would refuse their entries), the plugin reports:
 
 - `available`: whether the TCP connection to the receiver is up;
 - `power`: `on` / `off` from `PWR`, `unknown` until known or while unreachable (never invented);

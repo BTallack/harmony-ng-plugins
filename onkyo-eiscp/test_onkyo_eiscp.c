@@ -311,11 +311,11 @@ static void test_devices_json(void) {
         "\t\"version\": 1,\n"
         "\t\"devices\": [\n"
         "\t\t{\"id\": \"1\", \"name\": \"TV\", \"plugin\": \"samsung-tv\", \"config\": {\"host\": \"10.0.0.5\", \"port\": 8002}},\n"
-        "\t\t{\"id\": \"5\", \"name\": \"Onkyo TX-NR609\", \"plugin\": \"onkyo-eiscp\", \"type\": \"plugin:onkyo-eiscp\",\n"
+        "\t\t{\"id\": \"5\", \"name\": \"Onkyo TX-NR609\", \"plugin\": \"onkyo-eiscp\", \"type\": \"plugin:onkyo-eiscp\", \"stateSource\": \"plugin\",\n"
         "\t\t \"config\": {\"host\": \"192.0.2.10\", \"port\": 60128},\n"
         "\t\t \"inputs\": [{\"name\": \"Game\", \"command\": \"InputGame\"}, {\"name\": \"TV/CD\", \"command\": \"InputTv/Cd\"}],\n"
         "\t\t \"commands\": [{\"name\": \"PowerOn\", \"keyCode\": \"PLUGIN:onkyo-eiscp:PowerOn\", \"range\": [0, 100]}]},\n"
-        "\t\t{\"id\": \"6\", \"name\": \"Old\", \"type\": \"plugin:onkyo-eiscp\", \"config\": {\"host\": \"recv.local\", \"port\": \"60129\"}},\n"
+        "\t\t{\"id\": \"6\", \"name\": \"Old\", \"type\": \"plugin:onkyo-eiscp\", \"stateSource\": \"probe\", \"config\": {\"host\": \"recv.local\", \"port\": \"60129\"}},\n"
         "\t\t{\"id\": 7, \"plugin\": \"onkyo-eiscp\", \"config\": {\"host\": \"192.0.2.11\"}}\n"
         "\t]\n"
         "}\n";
@@ -329,6 +329,8 @@ static void test_devices_json(void) {
     assert(strcmp(out[1].device_id, "6") == 0 && strcmp(out[1].host, "recv.local") == 0 && out[1].port == 60129);
     assert(strcmp(out[2].device_id, "7") == 0 && out[2].port == 60128 && out[2].ninputs == 0);
     assert(out[0].sock == -1 && out[0].power == -1);
+    /* only "stateSource": "plugin" has its state reported */
+    assert(out[0].state_plugin && !out[1].state_plugin && !out[2].state_plugin);
 
     /* devices.json holds every Hub device: a null field anywhere must not drop the receivers */
     const char *nulls =
@@ -348,6 +350,29 @@ static void test_devices_json(void) {
     assert(parse_devices_json("not json", out, MAX_DEVS, &n) != 0);
     assert(parse_devices_json("{\"devices\": [{\"id\": \"1\", \"plugin\": \"onkyo-eiscp\", \"config\": {\"host\": \"a\"}}", out, MAX_DEVS, &n) != 0);
     printf("  PASS devices.json reader\n");
+}
+
+/* a report holds only the receivers whose state source is the plugin */
+static void test_state_source(void) {
+    s_ndevs = 0;
+    onkyo_dev_t *a = dev_add(), *b = dev_add(), *c = dev_add();
+    snprintf(a->device_id, sizeof(a->device_id), "5");
+    a->state_plugin = 1;
+    snprintf(b->device_id, sizeof(b->device_id), "6");      /* stateSource probe, or none */
+    snprintf(c->device_id, sizeof(c->device_id), "7");
+    c->state_plugin = 1;
+    char states[512];
+    assert(build_states(states, sizeof(states)) == 2);
+    assert(strcmp(states, "[{\"device\":\"5\",\"available\":false,\"power\":\"unknown\"},"
+                          "{\"device\":\"7\",\"available\":false,\"power\":\"unknown\"}]") == 0);
+    a->state_plugin = c->state_plugin = 0;
+    assert(build_states(states, sizeof(states)) == 0 && strcmp(states, "[]") == 0);
+    /* nothing to report: no datagram (fd -1 would fail), and nothing left to send */
+    s_report_dirty = 1;
+    send_state_report(-1, plg_mono_ms());
+    assert(!s_report_dirty && s_seq == 0);
+    s_ndevs = 0;
+    printf("  PASS state reported only for stateSource plugin\n");
 }
 
 static void test_upsert(void) {
@@ -465,6 +490,7 @@ int main(void) {
     test_power_toggle_known();
     test_inputs();
     test_devices_json();
+    test_state_source();
     printf("[+] onkyo_eiscp unit tests passed\n");
     return 0;
 }

@@ -40,6 +40,7 @@ typedef struct {
     int ninputs;
     int from_file;
     int seen_in_file;
+    int state_plugin;         /* devices.json "stateSource": "plugin": its state is reported */
     int sock;                 /* -1 when not connected */
     int connecting;           /* a connection under way on cfd, until connect_deadline_ms */
     int cfd;
@@ -758,7 +759,7 @@ PLG_FN int parse_device_obj(jcur *j, onkyo_dev_t *d) {
     if (*j->p != '{') return -1;
     j->p++;
     j_ws(j);
-    char plugin[64] = "", type[64] = "";
+    char plugin[64] = "", type[64] = "", state_source[32] = "";
     if (*j->p != '}') {
         for (;;) {
             char key[64];
@@ -772,6 +773,8 @@ PLG_FN int parse_device_obj(jcur *j, onkyo_dev_t *d) {
                 if (!j_null(j) && j_str(j, plugin, sizeof(plugin)) != 0) return -1;
             } else if (strcmp(key, "type") == 0) {
                 if (!j_null(j) && j_str(j, type, sizeof(type)) != 0) return -1;
+            } else if (strcmp(key, "stateSource") == 0) {
+                if (!j_null(j) && j_str(j, state_source, sizeof(state_source)) != 0) return -1;
             } else if (strcmp(key, "config") == 0) {
                 if (!j_null(j) &&
                     parse_config_obj(j, d->host, sizeof(d->host), &d->port, &d->volume_scale_cfg) != 0) {
@@ -797,6 +800,7 @@ PLG_FN int parse_device_obj(jcur *j, onkyo_dev_t *d) {
         j->p++;
     }
     if (d->port <= 0 || d->port > 65535) d->port = DEFAULT_PORT;
+    d->state_plugin = strcmp(state_source, "plugin") == 0;
     return (strcasecmp(plugin, ID) == 0 || strcasecmp(type, "plugin:" ID) == 0) ? 1 : 0;
 }
 
@@ -961,7 +965,8 @@ PLG_FN void load_devices_file(void) {
         snprintf(d->host, sizeof(d->host), "%s", t->host);
         d->port = t->port;
         d->ninputs = t->ninputs;
-        if (d->volume_scale_cfg != t->volume_scale_cfg) mark_dirty();
+        if (d->volume_scale_cfg != t->volume_scale_cfg || d->state_plugin != t->state_plugin) mark_dirty();
+        d->state_plugin = t->state_plugin;
         d->volume_scale_cfg = t->volume_scale_cfg;
         memcpy(d->inputs, t->inputs, sizeof(d->inputs));
         d->from_file = 1;
@@ -1031,44 +1036,59 @@ PLG_FN void sb_add(char *b, size_t sz, size_t *pos, const char *fmt, ...) {
     *pos += (size_t)n < left ? (size_t)n : left;
 }
 
-PLG_FN void send_state_report(int hub_fd, uint64_t now) {
-    char states[3072];
+/* The states array of a report: the receivers whose state source is this plugin
+ * (devices.json "stateSource": "plugin"); the Hub refuses an entry for any other device.
+ * Returns how many it holds. */
+PLG_FN int build_states(char *states, size_t states_sz) {
     size_t pos = 0;
-    sb_add(states, sizeof(states), &pos, "[");
+    int count = 0;
+    sb_add(states, states_sz, &pos, "[");
     int first = 1;
     for (int i = 0; i < s_ndevs; i++) {
         onkyo_dev_t *d = &s_devs[i];
-        if (!d->device_id[0]) continue;
+        if (!d->device_id[0] || !d->state_plugin) continue;
+        count++;
         char id_esc[96];
         plg_json_escape(d->device_id, id_esc, sizeof(id_esc));
         const char *comma = first ? "" : ",";
         first = 0;
         if (d->sock < 0) {
-            sb_add(states, sizeof(states), &pos,
+            sb_add(states, states_sz, &pos,
                    "%s{\"device\":\"%s\",\"available\":false,\"power\":\"unknown\"}", comma, id_esc);
             continue;
         }
         const char *power = d->power == 1 ? "on" : d->power == 0 ? "off" : "unknown";
-        sb_add(states, sizeof(states), &pos,
+        sb_add(states, states_sz, &pos,
                "%s{\"device\":\"%s\",\"available\":true,\"power\":\"%s\"", comma, id_esc, power);
         if (d->volume >= 0) {
             int milli = volume_milli(d);
-            sb_add(states, sizeof(states), &pos, ",\"volume\":%d.%03d", milli / 1000, milli % 1000);
+            sb_add(states, states_sz, &pos, ",\"volume\":%d.%03d", milli / 1000, milli % 1000);
         }
         if (d->muted >= 0) {
-            sb_add(states, sizeof(states), &pos, ",\"muted\":%s", d->muted ? "true" : "false");
+            sb_add(states, states_sz, &pos, ",\"muted\":%s", d->muted ? "true" : "false");
         }
         if (d->selector >= 0) {
             char name[64];
             if (input_name_for(d, d->selector, name, sizeof(name)) == 0) {
                 char esc[128];
                 plg_json_escape(name, esc, sizeof(esc));
-                sb_add(states, sizeof(states), &pos, ",\"input\":\"%s\"", esc);
+                sb_add(states, states_sz, &pos, ",\"input\":\"%s\"", esc);
             }
         }
-        sb_add(states, sizeof(states), &pos, "}");
+        sb_add(states, states_sz, &pos, "}");
     }
-    sb_add(states, sizeof(states), &pos, "]");
+    sb_add(states, states_sz, &pos, "]");
+    return count;
+}
+
+PLG_FN void send_state_report(int hub_fd, uint64_t now) {
+    char states[3072];
+    if (build_states(states, sizeof(states)) == 0) {
+        /* no receiver reports its state through this plugin: nothing to send */
+        s_last_report_ms = now;
+        s_report_dirty = 0;
+        return;
+    }
     if (plg_state_send(hub_fd, ID, s_session, ++s_seq, states) == 0) {
         s_last_report_ms = now;
         s_report_dirty = 0;
