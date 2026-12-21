@@ -19,6 +19,10 @@ fi
 PSR_BASE="/tmp/pskeys.psr"
 [ -f "$PSR_BASE" ] || PSR_BASE="/lib/firmware/csr8811-a08.psr"
 [ -f "$PSR_BASE" ] || PSR_BASE="/lib/firmware/csr8811-a06.psr"
+if [ "$(uname -s)" != "Linux" ] && [ ! -f "$PSR_BASE" ]; then
+    echo "[-] ps5-wake: no CSR8811 PS key file, wake skipped" >&2
+    exit 1
+fi
 
 # One radio task at a time. The lock is created only when absent (noclobber), and while it
 # exists the init.sh supervisor does not restart hub_btstack.
@@ -30,12 +34,19 @@ fi
 # Non-default HCI adapter path (Linux USB CSR dongle, e.g. hci1 via BT_HCI_DEV or
 # /data/harmony/bt_hci_dev.conf): leave hci0 / stock Harmony Hub CSR8811 path untouched.
 # Precedence: /data/harmony/bt_hci_dev.conf wins over BT_HCI_DEV (per harmony-ng-linux#2).
-HCI_DEV="${BT_HCI_DEV:-hci0}"
+HCI_DEV="hci0"
+case "${BT_HCI_DEV:-}" in
+    hci[0-9]|hci1[0-5]) HCI_DEV="$BT_HCI_DEV" ;;
+    [0-9]|1[0-5]) HCI_DEV="hci$BT_HCI_DEV" ;;
+    "") ;;
+    *) echo "[!] ps5-wake: ignoring invalid BT_HCI_DEV '$BT_HCI_DEV', using hci0" >&2 ;;
+esac
 if [ -s /data/harmony/bt_hci_dev.conf ]; then
     _v=$(tr -d " \t\r\n" < /data/harmony/bt_hci_dev.conf)
     case "$_v" in
         hci[0-9]|hci1[0-5]) HCI_DEV="$_v" ;;
         [0-9]|1[0-5]) HCI_DEV="hci$_v" ;;
+        *) echo "[!] ps5-wake: ignoring invalid bt_hci_dev.conf '$_v', keeping $HCI_DEV" >&2 ;;
     esac
 fi
 
@@ -67,7 +78,10 @@ if [ "$(uname -s)" = "Linux" ] && { [ "$HCI_DEV" != "hci0" ] || [ ! -f "$PSR_BAS
     sleep 1
 
     python3 - "$DEV_ID" "$HOST_MAC" "$CTRL_MAC" << "PY"
-import ctypes, fcntl, socket, struct, sys, time
+import ctypes, fcntl, signal, socket, struct, sys, time
+
+for _sig in (signal.SIGTERM, signal.SIGHUP):
+    signal.signal(_sig, lambda *_: sys.exit(1))
 
 dev_id = int(sys.argv[1])
 host = bytes(int(x, 16) for x in sys.argv[2].split(":"))
@@ -105,17 +119,20 @@ def send_cmd(s, ogf, ocf, params=b""):
 
 def wait_evt(s, evts, timeout=3.0, opcode=None):
     end = time.time() + timeout
-    while time.time() < end:
+    while True:
+        rem = end - time.time()
+        if rem <= 0:
+            return None
+        s.settimeout(rem)
         try:
             d = s.recv(512)
         except socket.timeout:
-            break
+            return None
         if len(d) >= 3 and d[0] == 0x04 and d[1] in evts:
             if d[1] == 0x0E and opcode is not None:
                 if len(d) < 6 or struct.unpack_from("<H", d, 4)[0] != opcode:
                     continue
             return d
-    return None
 
 def read_bd_addr(s):
     op = send_cmd(s, 0x04, 0x0009)
@@ -131,16 +148,25 @@ def bccmd_set_bdaddr(s, a):
         a[3], 0x00, a[5], a[4], a[2], 0x00, a[1], a[0]
     ])
     send_cmd(s, 0x3F, 0x0000, p)
-    ev = wait_evt(s, {0xFF}, 1.5)
-    if not ev:
-        print("[-] ps5-wake: no BCCMD response to PSKEY_BDADDR", file=sys.stderr)
-        return False
-    if len(ev) >= 14:
-        st = struct.unpack_from("<H", ev, 12)[0]
-        if st != 0:
-            print(f"[-] ps5-wake: BCCMD PSKEY_BDADDR failed status=0x{st:04x}", file=sys.stderr)
+    end = time.time() + 1.5
+    while True:
+        rem = end - time.time()
+        if rem <= 0:
+            print("[-] ps5-wake: no BCCMD response to PSKEY_BDADDR", file=sys.stderr)
             return False
-    return True
+        ev = wait_evt(s, {0xFF}, rem)
+        if not ev:
+            print("[-] ps5-wake: no BCCMD response to PSKEY_BDADDR", file=sys.stderr)
+            return False
+        if len(ev) >= 4 and ev[3] == 0xC2:
+            if len(ev) < 14:
+                print(f"[-] ps5-wake: truncated BCCMD response len={len(ev)}", file=sys.stderr)
+                return False
+            st = struct.unpack_from("<H", ev, 12)[0]
+            if st != 0:
+                print(f"[-] ps5-wake: BCCMD PSKEY_BDADDR failed status=0x{st:04x}", file=sys.stderr)
+                return False
+            return True
 
 def bccmd_warm_reset(s):
     p = bytes([
@@ -173,7 +199,7 @@ try:
             params = host[::-1] + struct.pack("<HBBHB", 0xCC18, 0x02, 0x00, 0x0000, 0x01)
             send_cmd(s, 0x01, 0x0005, params)
             ev = wait_evt(s, {0x03}, 10.0)
-            if ev:
+            if ev and len(ev) >= 6:
                 st = ev[3]
                 handle = struct.unpack_from("<H", ev, 4)[0]
                 print(f"[*] ps5-wake: page complete status=0x{st:02x} handle=0x{handle:04x}")
@@ -181,6 +207,8 @@ try:
                     send_cmd(s, 0x01, 0x0006, struct.pack("<HB", handle, 0x13))
                     time.sleep(0.3)
                     rc = 0
+            elif ev:
+                print(f"[-] ps5-wake: truncated Connection Complete len={len(ev)}", file=sys.stderr)
             else:
                 print("[-] ps5-wake: page timeout", file=sys.stderr)
 finally:
@@ -188,13 +216,20 @@ finally:
         try:
             if s is None:
                 s = open_hci(wait_s=8.0)
-            bccmd_set_bdaddr(s, orig)
+            if not bccmd_set_bdaddr(s, orig):
+                print("[!] ps5-wake: restore PSKEY_BDADDR returned error", file=sys.stderr)
             bccmd_warm_reset(s)
             s.close()
             s = None
             time.sleep(1.0)
             s2 = open_hci(wait_s=8.0)
-            s2.close()
+            try:
+                op = send_cmd(s2, 0x03, 0x0003)  # HCI Reset
+                wait_evt(s2, {0x0E}, 2.0, opcode=op)
+                if read_bd_addr(s2) != orig:
+                    print("[!] ps5-wake: restored BD_ADDR verification failed", file=sys.stderr)
+            finally:
+                s2.close()
         except Exception as e:
             print(f"[!] ps5-wake: restore failed: {e}", file=sys.stderr)
     if s is not None:
