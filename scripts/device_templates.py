@@ -64,6 +64,8 @@ def check_bt_identity(where, settings, errs):
         if key not in settings:
             continue
         v = settings[key]
+        if isinstance(v, str) and PLACEHOLDER.fullmatch(v):
+            continue  # setup value filled by the UI, checked by the placeholder pass below
         if isinstance(v, bool) or not isinstance(v, (int, str)):
             errs.append(f'{where}: bt setting "{key}" must be a number 0 to 65535 or a hex string')
             continue
@@ -79,8 +81,10 @@ def check_bt_identity(where, settings, errs):
             errs.append(f'{where}: bt setting "{key}" must be 0 to 65535, as a number or "0x000D"')
     if 'name' in settings:
         v = settings['name']
-        ok = (isinstance(v, str) and 1 <= len(v.strip(' \t').encode('utf-8')) <= 63
-              and not any(ord(c) < 0x20 or ord(c) == 0x7f for c in v.strip(' \t')))
+        placeholder = isinstance(v, str) and PLACEHOLDER.fullmatch(v)
+        # a whole name from a setup field is checked by the placeholder pass below
+        ok = bool(placeholder) or (isinstance(v, str) and 1 <= len(v.strip(' \t').encode('utf-8')) <= 63
+                                   and not any(ord(c) < 0x20 or ord(c) == 0x7f for c in v.strip(' \t')))
         if not ok:
             errs.append(f'{where}: bt setting "name" must be 1 to 63 printable characters')
 

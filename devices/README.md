@@ -54,9 +54,12 @@ refused by the Hub, or when the index is out of date.
   `btVendorId`, `btProductId` and `btName`). Its keys are `vendor_id` and `product_id` (0 to 65535,
   a number or a `0x000D` hex string) and `name` (1 to 63 printable characters); no other key is
   accepted. Without it the Hub uses its defaults (`0x046D`, `0xC52B`, `Harmony Keyboard`). The host
-  usually keeps what it read while pairing: pair it again after changing the identity. Example:
-  `"bt": { "label": "Bluetooth (Hisense identity)", "default": true, "settings": { "vendor_id":
-  "0x000D", "product_id": "0x3838", "name": "Hisense" } }`.
+  usually keeps what it read while pairing: pair it again after changing the identity. A value may
+  be a whole `{{key}}` placeholder for a setup field, like the other template strings. The block is
+  read only by Hub versions that include harmony-ng#932 (not yet released at the time of writing;
+  older Hubs ignore `bt.settings`). Example: `"bt": { "label": "Bluetooth (Hisense identity)",
+  "default": true, "settings": { "vendor_id": "0x000D", "product_id": "0x3838", "name": "Hisense" }
+  }`.
 - `setup.fields` have the types `string`, `password` and `number`, plus optional `default`,
   `placeholder` and `required`.
 - `{{key}}` in any string is replaced with the field's value. A string that is only `{{key}}`
