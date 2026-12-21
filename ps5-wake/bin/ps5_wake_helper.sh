@@ -1,7 +1,7 @@
 #!/bin/sh
-# Cold wake of a PlayStation over Bluetooth: the CSR8811 is restarted with the paired
-# controller's BD_ADDR, the console is paged from that address, then the Hub's own BD_ADDR
-# is restored. Usage: ps5_wake_helper.sh <host_mac> <controller_mac>
+# Cold wake of a PlayStation over Bluetooth: spoofs the paired controller BD_ADDR,
+# pages the console from that address, then restores the adapter BD_ADDR.
+# Usage: ps5_wake_helper.sh <host_mac> <controller_mac>
 
 HOST_MAC="$1"
 CTRL_MAC="$2"
@@ -9,7 +9,7 @@ LOCK=/tmp/hub_btstack.lock
 SPOOF_PSR=/tmp/ps5_spoof.psr
 
 is_mac() {
-    echo "$1" | grep -q '^[0-9A-Fa-f][0-9A-Fa-f]\(:[0-9A-Fa-f][0-9A-Fa-f]\)\{5\}$'
+    echo "$1" | grep -q "^[0-9A-Fa-f][0-9A-Fa-f]\(:[0-9A-Fa-f][0-9A-Fa-f]\)\{5\}$"
 }
 if ! is_mac "$HOST_MAC" || ! is_mac "$CTRL_MAC"; then
     echo "[-] ps5-wake: usage: $0 <host_mac> <controller_mac>" >&2
@@ -19,25 +19,162 @@ fi
 PSR_BASE="/tmp/pskeys.psr"
 [ -f "$PSR_BASE" ] || PSR_BASE="/lib/firmware/csr8811-a08.psr"
 [ -f "$PSR_BASE" ] || PSR_BASE="/lib/firmware/csr8811-a06.psr"
-if [ ! -f "$PSR_BASE" ]; then
-    echo "[-] ps5-wake: no CSR8811 PS key file, wake skipped" >&2
-    exit 1
-fi
 
-# One radio task at a time. The lock is created only when absent (noclobber), and while it
-# exists the init.sh supervisor does not restart hub_btstack.
+# One radio task at a time.
 if ! ( set -C; : > "$LOCK" ) 2>/dev/null; then
     echo "[-] ps5-wake: radio busy ($LOCK exists), wake skipped" >&2
     exit 1
 fi
 
+# Non-default HCI adapter path (Linux USB CSR dongle, e.g. hci1 via BT_HCI_DEV or
+# /data/harmony/bt_hci_dev.conf): leave hci0 / stock Harmony Hub CSR8811 path untouched.
+HCI_DEV="${BT_HCI_DEV:-hci0}"
+if [ -s /data/harmony/bt_hci_dev.conf ]; then
+    _v=$(tr -d " \t\r\n" < /data/harmony/bt_hci_dev.conf)
+    case "$_v" in
+        hci[0-9]|hci1[0-5]) HCI_DEV="$_v" ;;
+        [0-9]|1[0-5]) HCI_DEV="hci$_v" ;;
+    esac
+fi
+
+if [ "$(uname -s)" = "Linux" ] && { [ "$HCI_DEV" != "hci0" ] || [ ! -f "$PSR_BASE" ]; }; then
+    cleanup_usb() {
+        rm -f "$LOCK"
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl start hub_btstack.service >/dev/null 2>&1 || true
+        fi
+    }
+    trap cleanup_usb EXIT
+    trap "exit 1" INT TERM HUP
+
+    DEV_ID="${HCI_DEV#hci}"
+
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl stop hub_btstack.service >/dev/null 2>&1 || true
+    fi
+    killall -9 hub_btstack 2>/dev/null || true
+    sleep 1
+
+    python3 - "$DEV_ID" "$HOST_MAC" "$CTRL_MAC" << "PY"
+import ctypes, fcntl, socket, struct, sys, time
+
+dev_id = int(sys.argv[1])
+host = bytes(int(x, 16) for x in sys.argv[2].split(":"))
+ctrl = bytes(int(x, 16) for x in sys.argv[3].split(":"))
+
+AF_BLUETOOTH = 31
+BTPROTO_HCI = 1
+HCI_CHANNEL_USER = 1
+HCIDEVDOWN = 0x400448ca
+libc = ctypes.CDLL("libc.so.6", use_errno=True)
+
+def open_hci(wait_s=8.0):
+    end = time.time() + wait_s
+    last = None
+    while time.time() < end:
+        s = socket.socket(AF_BLUETOOTH, socket.SOCK_RAW, BTPROTO_HCI)
+        try:
+            fcntl.ioctl(s.fileno(), HCIDEVDOWN, dev_id)
+            addr = struct.pack("<HHH", AF_BLUETOOTH, dev_id, HCI_CHANNEL_USER)
+            if libc.bind(s.fileno(), addr, len(addr)) != 0:
+                err = ctypes.get_errno()
+                raise OSError(err, f"bind errno={err}")
+            s.settimeout(2.0)
+            return s
+        except OSError as e:
+            last = e
+            s.close()
+            time.sleep(0.25)
+    raise last
+
+def send_cmd(s, ogf, ocf, params=b""):
+    opcode = (ogf << 10) | ocf
+    s.send(struct.pack("<BHB", 0x01, opcode, len(params)) + params)
+
+def wait_evt(s, evts, timeout=3.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            d = s.recv(512)
+        except socket.timeout:
+            break
+        if len(d) >= 3 and d[0] == 0x04 and d[1] in evts:
+            return d
+    return None
+
+def read_bd_addr(s):
+    send_cmd(s, 0x04, 0x0009)
+    ev = wait_evt(s, {0x0E}, 2.0)
+    if ev and len(ev) >= 13 and ev[6] == 0:
+        return ev[7:13][::-1]
+    return None
+
+def bccmd_set_bdaddr(s, a):
+    p = bytes([
+        0xC2, 0x02, 0x00, 0x0C, 0x00, 0x11, 0x47, 0x03, 0x70,
+        0x00, 0x00, 0x01, 0x00, 0x04, 0x00, 0x08, 0x00,
+        a[3], 0x00, a[5], a[4], a[2], 0x00, a[1], a[0]
+    ])
+    send_cmd(s, 0x3F, 0x0000, p)
+    return wait_evt(s, {0xFF}, 1.5)
+
+def bccmd_warm_reset(s):
+    p = bytes([
+        0xC2, 0x02, 0x00, 0x09, 0x00, 0x12, 0x47, 0x02, 0x40,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+    ])
+    send_cmd(s, 0x3F, 0x0000, p)
+
+rc = 1
+s = open_hci()
+orig = read_bd_addr(s)
+try:
+    bccmd_set_bdaddr(s, ctrl)
+    bccmd_warm_reset(s)
+    s.close()
+    time.sleep(1.0)
+    s = open_hci(wait_s=8.0)
+    send_cmd(s, 0x03, 0x0003) # HCI Reset
+    wait_evt(s, {0x0E}, 2.0)
+    if read_bd_addr(s) != ctrl:
+        print("[-] ps5-wake: CSR warm reset did not activate controller_mac", file=sys.stderr)
+    else:
+        params = host[::-1] + struct.pack("<HBBHB", 0xCC18, 0x02, 0x00, 0x0000, 0x01)
+        send_cmd(s, 0x01, 0x0005, params)
+        ev = wait_evt(s, {0x03}, 10.0)
+        if ev:
+            st = ev[3]
+            handle = struct.unpack_from("<H", ev, 4)[0]
+            print(f"[*] ps5-wake: page complete status=0x{st:02x} handle=0x{handle:04x}")
+            if st == 0x00:
+                send_cmd(s, 0x01, 0x0006, struct.pack("<HB", handle, 0x13))
+                time.sleep(0.3)
+                rc = 0
+        else:
+            print("[-] ps5-wake: page timeout", file=sys.stderr)
+finally:
+    if orig is not None:
+        try:
+            bccmd_set_bdaddr(s, orig)
+            bccmd_warm_reset(s)
+            s.close()
+            time.sleep(1.0)
+            s2 = open_hci(wait_s=8.0)
+            s2.close()
+        except Exception as e:
+            print(f"[!] ps5-wake: restore failed: {e}", file=sys.stderr)
+    else:
+        try:
+            s.close()
+        except Exception:
+            pass
+sys.exit(rc)
+PY
+    exit $?
+fi
+
 RADIO_TAKEN=0
 
-# Load a PS key file and restart the CSR8811 with it. The keys go over HCI (bccmd -t hci, about
-# 0.3 s) while hci0 is attached; the chip's warm reset ends that BCSP link, so hciattach starts
-# a new one (it returns once hci0 is up). bccmd over the bare UART after killing hciattach
-# (BCSP, 3-5 s) failed often on Linux 6.18 and left the chip unreachable until a reboot; it
-# stays only for a radio with no hci0.
 reload() {
     if /usr/sbin/hciconfig hci0 >/dev/null 2>&1; then
         /usr/sbin/hciconfig hci0 up 2>/dev/null || true
@@ -54,34 +191,27 @@ reload() {
     /usr/sbin/hciconfig hci0 sspmode 1 2>/dev/null
 }
 
-# Runs on every exit once the lock is held: a step that failed used to leave hub_btstack
-# stopped, the spoofed address on air and the supervisor paused until a reboot
 cleanup() {
     if [ "$RADIO_TAKEN" = 1 ]; then
         reload "$PSR_BASE" || echo "[!] ps5-wake: restoring the Hub BD_ADDR failed" >&2
     fi
     rm -f "$SPOOF_PSR" "$LOCK"
-    # The supervisor starts hub_btstack again now that the lock is gone
 }
 trap cleanup EXIT
-trap 'exit 1' INT TERM HUP
+trap "exit 1" INT TERM HUP
 
-# CSR PSKey &0x0001 mapping: m[3], m[4]m[5], m[2], m[0]m[1]
-PSR_VAL=$(echo "$CTRL_MAC" | tr 'A-Z' 'a-z' | sed 's/\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\)/0x\4 0x\5\6 0x\3 0x\1\2/')
-grep -v '&0x0001' "$PSR_BASE" > "$SPOOF_PSR"
+PSR_VAL=$(echo "$CTRL_MAC" | tr "A-Z" "a-z" | sed "s/\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\):\([0-9a-f]\{2\}\)/0x\4 0x\5\6 0x\3 0x\1\2/")
+grep -v "&0x0001" "$PSR_BASE" > "$SPOOF_PSR"
 echo "&0x0001 = $PSR_VAL" >> "$SPOOF_PSR"
 
-# Stop hub_btstack (its HCI reset would abort the page)
 RADIO_TAKEN=1
 killall -9 hub_btstack 2>/dev/null
 
-# Restart the CSR8811 with the controller's BD_ADDR
 if ! reload "$SPOOF_PSR"; then
     echo "[-] ps5-wake: loading the controller BD_ADDR failed" >&2
     exit 1
 fi
 
-# Page the console with R2 page scan and role switch
 BIN_DIR=$(cd "$(dirname "$0")" && pwd)
 "$BIN_DIR/ps5_page" "$HOST_MAC" 2 10
 RC=$?
