@@ -532,6 +532,19 @@ static void test_send_never_blocks(void) {
     printf("  PASS sends never block on a receiver that stopped reading\n");
 }
 
+/* a burst of datagrams from the Hub is read in one go, up to HUB_DRAIN_MAX */
+static void test_drain_hub(void) {
+    int sv[2];
+    assert(socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) == 0);
+    for (int i = 0; i < 5; i++) assert(send(sv[1], "{}", 2, 0) == 2);
+    assert(drain_hub(sv[0]) == 5 && drain_hub(sv[0]) == 0);
+    for (int i = 0; i < HUB_DRAIN_MAX + 6; i++) assert(send(sv[1], "{}", 2, 0) == 2);
+    assert(drain_hub(sv[0]) == HUB_DRAIN_MAX && drain_hub(sv[0]) == 6);
+    close(sv[0]);
+    close(sv[1]);
+    printf("  PASS every waiting Hub datagram read\n");
+}
+
 static void test_connect_backoff(void) {
     assert(connect_backoff_ms(0) == 3000 && connect_backoff_ms(1) == 3000);
     assert(connect_backoff_ms(2) == 6000 && connect_backoff_ms(3) == 12000 && connect_backoff_ms(5) == 48000);
@@ -558,6 +571,7 @@ int main(void) {
     test_file_host_wins();
     test_connect_backoff();
     test_send_never_blocks();
+    test_drain_hub();
     test_large_devices_file();
     test_packets();
     test_parser_and_state();

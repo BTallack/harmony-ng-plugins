@@ -462,6 +462,17 @@ try:
     r = wait_report(lambda r: state_of(r, '29') and state_of(r, '29').get('available') is False)
     check('silent receiver reported unavailable', r is not None)
 
+    # 10b. a burst of commands from the Hub: every one answered at once
+    t1 = time.time()
+    for i in range(12):
+        send('5', 'MuteOff', id='rb%d' % i)
+    reps = [wait_reply('rb%d' % i) for i in range(12)]
+    dt = time.time() - t1
+    check('burst of 12 commands all answered (%.2f s)' % dt,
+          all(r and r.get('ok') is True for r in reps) and dt < 1.0)
+    for _ in range(12):
+        fake.cmd(0.5)
+
     # 11. a command while the connection is down waits for it, then runs
     fake.drop_clients()
     time.sleep(0.3)

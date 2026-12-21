@@ -1344,6 +1344,23 @@ PLG_FN void tick_devices(void) {
     }
 }
 
+/* Every datagram from the Hub waiting now (a burst of key presses is not read one per
+ * poll() round, behind the receivers' traffic), at most HUB_DRAIN_MAX in a row */
+#define HUB_DRAIN_MAX 64
+PLG_FN int drain_hub(int fd) {
+    char buf[4096];
+    int count = 0;
+    while (count < HUB_DRAIN_MAX) {
+        ssize_t n = recv(fd, buf, sizeof(buf) - 1, MSG_DONTWAIT);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        buf[n] = '\0';
+        handle_datagram(fd, buf);
+        count++;
+    }
+    return count;
+}
+
 int main(int argc, char **argv) {
     char path[128];
     int fd = plg_open(argc, argv, ID, path, sizeof(path));
@@ -1351,7 +1368,6 @@ int main(int argc, char **argv) {
     s_hub_fd = fd;
     s_session = (uint64_t)time(NULL) * 1000ULL + (plg_mono_ms() % 1000ULL);
     load_devices_file();
-    char buf[4096];
     while (plg_running) {
         struct pollfd pfds[1 + MAX_DEVS];
         int fd_to_dev[1 + MAX_DEVS];
@@ -1372,13 +1388,6 @@ int main(int argc, char **argv) {
         int pr = poll(pfds, (nfds_t)nfds, 500);
         if (pr < 0 && errno != EINTR) break;
         if (pr > 0) {
-            if (pfds[0].revents & POLLIN) {
-                ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
-                if (n > 0) {
-                    buf[n] = '\0';
-                    handle_datagram(fd, buf);
-                }
-            }
             for (int k = 1; k < nfds; k++) {
                 if (!(pfds[k].revents & (POLLIN | POLLOUT | POLLHUP | POLLERR))) continue;
                 if (fd_to_dev[k] >= s_ndevs) continue;
@@ -1407,6 +1416,9 @@ int main(int argc, char **argv) {
                 d->rx_len += (size_t)n;
                 process_rx(d);
             }
+            /* after the receivers' events: a command may close a socket or start a
+             * connection, and a new descriptor can reuse the number of one just polled */
+            if (pfds[0].revents & POLLIN) drain_hub(fd);
         }
         tick_devices();
         maybe_report(fd);
