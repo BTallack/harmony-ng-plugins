@@ -37,6 +37,7 @@ typedef struct {
 } input_map_t;
 
 static const input_map_t s_inputs[] = {
+    /* AVRs (STR-AN1000, STR-AZ*, STR-DN*) */
     {"InputGAME",      "extInput:game"},
     {"InputMEDIABOX",  "extInput:mediaBox"},
     {"InputBDDVD",     "extInput:bd-dvd"},
@@ -45,11 +46,26 @@ static const input_map_t s_inputs[] = {
     {"InputSat/Catv",  "extInput:sat-catv"},
     {"InputVIDEO",     "extInput:video"},
     {"InputAUX",       "extInput:line"},
+    {"InputLINE",      "extInput:line"},
     {"InputSACDCD",    "extInput:sacd-cd"},
     {"InputSa-Cd/Cd",  "extInput:sacd-cd"},
     {"InputBT",        "extInput:btAudio"},
     {"InputBluetooth", "extInput:btAudio"},
     {"InputTV",        "extInput:tv"},
+    {"InputPHONO",     "extInput:phono"},
+    {"InputFM",        "extInput:fm"},
+    {"InputAM",        "extInput:am"},
+    /* Soundbars & wireless speakers (HT-A*, HT-ST*, HT-Z*, HT-G*, SRS-*) */
+    {"InputHDMI1",     "extInput:hdmi?port=1"},
+    {"InputHDMI2",     "extInput:hdmi?port=2"},
+    {"InputHDMI3",     "extInput:hdmi?port=3"},
+    {"InputHDMI4",     "extInput:hdmi?port=4"},
+    {"InputOptical",   "extInput:optical"},
+    {"InputCoax",      "extInput:coax"},
+    {"InputAirPlay",   "extInput:airPlay"},
+    {"InputCast",      "extInput:cast"},
+    {"InputSpotify",   "extInput:spotify"},
+    {"InputUSB",       "extInput:usb"},
     {NULL, NULL}
 };
 
@@ -67,6 +83,11 @@ static const sf_map_t s_soundfields[] = {
     {"SoundDolby",         "dolbyMode"},
     {"SoundDTSX",          "dtsMode"},
     {"SoundAudioEnhancer", "audioEnhancer"},
+    {"SoundMusic",         "music"},
+    {"SoundSports",        "sports"},
+    {"SoundGame",          "game"},
+    {"SoundNight",         "night"},
+    {"SoundClearAudio",    "clearAudio"},
     {NULL, NULL}
 };
 
@@ -158,6 +179,7 @@ static void zone_output_uri(int zone, char *out, size_t sz) {
 }
 
 /* Query live power ("on"/"off"/"unknown"), volume (0..max_volume), mute (0/1), and input uri.
+ * Falls back to empty output string for soundbars/speakers that do not expose zones.
  * Returns 0 if receiver answered power status, -1 if unreachable. */
 static int query_avr_state(const char *host, int port, int zone,
                            char *power_out, size_t power_sz,
@@ -172,14 +194,20 @@ static int query_avr_state(const char *host, int port, int zone,
     uri_out[0] = '\0';
 
     if (rpc(host, port, "system", "getPowerStatus", "1.1", "", resp, sizeof(resp)) != 0) {
-        return -1;
+        if (rpc(host, port, "system", "getPowerStatus", "1.0", "", resp, sizeof(resp)) != 0) {
+            return -1;
+        }
     }
     plg_json_str(resp, "status", st, sizeof(st));
     if (plg_streq(st, "active")) snprintf(power_out, power_sz, "on");
     else if (plg_streq(st, "standby")) snprintf(power_out, power_sz, "off");
 
     snprintf(params, sizeof(params), "{\"output\":\"%s\"}", out_uri);
-    if (rpc(host, port, "audio", "getVolumeInformation", "1.1", params, resp, sizeof(resp)) == 0) {
+    int vrc = rpc(host, port, "audio", "getVolumeInformation", "1.1", params, resp, sizeof(resp));
+    if (vrc != 0 && zone == 1) {
+        vrc = rpc(host, port, "audio", "getVolumeInformation", "1.0", "{\"output\":\"\"}", resp, sizeof(resp));
+    }
+    if (vrc == 0) {
         long v = plg_json_int(resp, "volume", -1);
         long mv = plg_json_int(resp, "maxVolume", 74);
         char mstr[16];
@@ -190,7 +218,11 @@ static int query_avr_state(const char *host, int port, int zone,
     }
 
     if (strcmp(power_out, "on") == 0) {
-        if (rpc(host, port, "avContent", "getPlayingContentInfo", "1.2", params, resp, sizeof(resp)) == 0) {
+        int irc = rpc(host, port, "avContent", "getPlayingContentInfo", "1.2", params, resp, sizeof(resp));
+        if (irc != 0 && zone == 1) {
+            irc = rpc(host, port, "avContent", "getPlayingContentInfo", "1.0", "{\"output\":\"\"}", resp, sizeof(resp));
+        }
+        if (irc == 0) {
             plg_json_str(resp, "uri", uri_out, uri_sz);
         }
     }
@@ -630,9 +662,146 @@ static int execute_command(const char *host, int port, int zone, int max_vol, co
     return -1;
 }
 
+static void xml_tag(const char *xml, const char *tag, char *out, size_t sz) {
+    out[0] = '\0';
+    char open_tag[80], close_tag[80];
+    snprintf(open_tag, sizeof(open_tag), "<%s>", tag);
+    snprintf(close_tag, sizeof(close_tag), "</%s>", tag);
+    const char *s = strstr(xml, open_tag);
+    if (!s) return;
+    s += strlen(open_tag);
+    const char *e = strstr(s, close_tag);
+    if (!e || e <= s) return;
+    size_t n = (size_t)(e - s);
+    if (n >= sz) n = sz - 1;
+    memcpy(out, s, n);
+    out[n] = '\0';
+}
+
+/* Parse "http://10.0.0.36:54380/path" into host, port, path. */
+static int parse_http_url(const char *url, char *host, size_t hsz, int *port, char *path, size_t psz) {
+    if (!url || strncasecmp(url, "http://", 7) != 0) return -1;
+    const char *p = url + 7;
+    const char *slash = strchr(p, '/');
+    const char *host_end = slash ? slash : p + strlen(p);
+    const char *colon = memchr(p, ':', (size_t)(host_end - p));
+    size_t hlen = colon ? (size_t)(colon - p) : (size_t)(host_end - p);
+    if (hlen == 0 || hlen >= hsz) return -1;
+    memcpy(host, p, hlen);
+    host[hlen] = '\0';
+    *port = colon ? atoi(colon + 1) : 80;
+    if (*port <= 0 || *port > 65535) *port = 80;
+    snprintf(path, psz, "%s", slash ? slash : "/");
+    return 0;
+}
+
+typedef struct {
+    char host[64];
+    int port;
+    char name[96];
+    char model[64];
+} ssdp_dev_t;
+
+/* SSDP discovery for urn:schemas-sony-com:service:ScalarWebAPI:1 (AVRs, soundbars, wireless speakers). */
+static int discover_sony_devices(ssdp_dev_t *out, int max_out, int wait_ms) {
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return 0;
+    int reuse = 1;
+    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    struct sockaddr_in maddr;
+    memset(&maddr, 0, sizeof(maddr));
+    maddr.sin_family = AF_INET;
+    maddr.sin_port = htons(1900);
+    inet_pton(AF_INET, "239.255.255.250", &maddr.sin_addr);
+
+    static const char msearch[] =
+        "M-SEARCH * HTTP/1.1\r\n"
+        "HOST: 239.255.255.250:1900\r\n"
+        "MAN: \"ssdp:discover\"\r\n"
+        "MX: 2\r\n"
+        "ST: urn:schemas-sony-com:service:ScalarWebAPI:1\r\n"
+        "\r\n";
+    (void)sendto(fd, msearch, strlen(msearch), 0, (struct sockaddr *)&maddr, sizeof(maddr));
+
+    int found = 0;
+    uint64_t deadline = plg_mono_ms() + (uint64_t)(wait_ms > 0 ? wait_ms : 2500);
+    while (found < max_out) {
+        uint64_t now = plg_mono_ms();
+        if (now >= deadline) break;
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        int pr = poll(&pfd, 1, (int)(deadline - now));
+        if (pr <= 0) break;
+        char pkt[2048];
+        struct sockaddr_in from;
+        socklen_t flen = sizeof(from);
+        ssize_t n = recvfrom(fd, pkt, sizeof(pkt) - 1, 0, (struct sockaddr *)&from, &flen);
+        if (n <= 0) continue;
+        pkt[n] = '\0';
+        char loc[256];
+        loc[0] = '\0';
+        const char *lp = strcasestr(pkt, "\nLOCATION:");
+        if (!lp) lp = strcasestr(pkt, "\rLOCATION:");
+        if (!lp) continue;
+        lp += 10;
+        while (*lp == ' ' || *lp == '\t') lp++;
+        size_t i = 0;
+        while (*lp && *lp != '\r' && *lp != '\n' && i + 1 < sizeof(loc)) loc[i++] = *lp++;
+        loc[i] = '\0';
+
+        char xml_host[64], xml_path[192], xml[4096];
+        int xml_port = 80;
+        if (parse_http_url(loc, xml_host, sizeof(xml_host), &xml_port, xml_path, sizeof(xml_path)) != 0) continue;
+        int dup = 0;
+        for (int k = 0; k < found; k++) {
+            if (strcmp(out[k].host, xml_host) == 0) { dup = 1; break; }
+        }
+        if (dup) continue;
+        if (plg_http(xml_host, xml_port, "GET", xml_path, "", NULL, xml, sizeof(xml), 1200) != 200) continue;
+
+        char base_url[160], api_host[64], api_path[128], name[96], model[64];
+        int api_port = SONY_AUDIO_PORT;
+        xml_tag(xml, "av:X_ScalarWebAPI_BaseURL", base_url, sizeof(base_url));
+        if (!base_url[0]) xml_tag(xml, "X_ScalarWebAPI_BaseURL", base_url, sizeof(base_url));
+        if (!base_url[0] || !strstr(xml, "audio")) continue; /* skip non-audio Sony devices */
+        if (parse_http_url(base_url, api_host, sizeof(api_host), &api_port, api_path, sizeof(api_path)) != 0) {
+            snprintf(api_host, sizeof(api_host), "%s", xml_host);
+            api_port = SONY_AUDIO_PORT;
+        }
+        xml_tag(xml, "friendlyName", name, sizeof(name));
+        xml_tag(xml, "modelName", model, sizeof(model));
+        snprintf(out[found].host, sizeof(out[0].host), "%s", api_host);
+        out[found].port = api_port;
+        snprintf(out[found].name, sizeof(out[0].name), "%s", name[0] ? name : api_host);
+        snprintf(out[found].model, sizeof(out[0].model), "%s", model[0] ? model : "Sony Audio");
+        found++;
+    }
+    close(fd);
+    return found;
+}
+
 static void handle_dgram(const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
+    if (strcmp(m.action, "start_pair") == 0) {
+        ssdp_dev_t devs[8];
+        int n = discover_sony_devices(devs, 8, 2500);
+        if (n <= 0) {
+            plg_status(ID, 0, "start_pair", "error",
+                       "No Sony Audio Control API receiver or soundbar answered on the LAN. "
+                       "Ensure Network/Bluetooth Standby is ON or enter its IP manually.", "");
+            return;
+        }
+        char cfg[384], msg[384], esc_host[96], esc_name[128], esc_model[96];
+        plg_json_escape(devs[0].host, esc_host, sizeof(esc_host));
+        plg_json_escape(devs[0].name, esc_name, sizeof(esc_name));
+        plg_json_escape(devs[0].model, esc_model, sizeof(esc_model));
+        snprintf(cfg, sizeof(cfg), "\"host\":\"%s\",\"port\":%d,\"zone\":1", esc_host, devs[0].port);
+        snprintf(msg, sizeof(msg), "Found %s (%s) at %s:%d%s",
+                 devs[0].name, devs[0].model, devs[0].host, devs[0].port,
+                 n > 1 ? " (more found via --discover)" : "");
+        plg_status(ID, 1, "start_pair", "done", msg, cfg);
+        return;
+    }
     if (m.stale || !m.command[0] || !m.host[0]) return;
     char req_id[128], dev_id[32], err[128];
     plg_json_str(buf, "id", req_id, sizeof(req_id));
@@ -650,6 +819,25 @@ static void handle_dgram(const char *buf) {
     }
 }
 
+/* Read-only live discovery mode: sony_audio --discover [wait_ms] */
+static int run_discover(int wait_ms) {
+    ssdp_dev_t devs[16];
+    int n = discover_sony_devices(devs, 16, wait_ms);
+    if (n == 0) {
+        printf("[-] No Sony Audio Control API devices discovered.\n");
+        return 1;
+    }
+    for (int i = 0; i < n; i++) {
+        char pwr[16], uri[64];
+        int vol = -1, mvol = 74, muted = 0;
+        int ok = query_avr_state(devs[i].host, devs[i].port, 1, pwr, sizeof(pwr), &vol, &mvol, &muted, uri, sizeof(uri)) == 0;
+        printf("[+] %s | model=%s | %s:%d | power=%s | volume=%d/%d | muted=%s | input=%s\n",
+               devs[i].name, devs[i].model, devs[i].host, devs[i].port,
+               ok ? pwr : "unreachable", vol, mvol, muted ? "on" : "off", uri[0] ? uri : "(none)");
+    }
+    return 0;
+}
+
 /* Read-only live probe mode: sony_audio --probe <host> [port] [zone] */
 static int run_probe(const char *host, int port, int zone) {
     char pwr[16], uri[64];
@@ -664,6 +852,10 @@ static int run_probe(const char *host, int port, int zone) {
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "--discover") == 0) {
+        int wait_ms = argc >= 3 ? atoi(argv[2]) : 2500;
+        return run_discover(wait_ms > 0 ? wait_ms : 2500);
+    }
     if (argc >= 3 && strcmp(argv[1], "--probe") == 0) {
         int port = argc >= 4 ? atoi(argv[3]) : SONY_AUDIO_PORT;
         int zone = argc >= 5 ? atoi(argv[4]) : 1;

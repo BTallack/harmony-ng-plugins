@@ -1,6 +1,13 @@
-# Sony Audio Receiver (`sony-audio`)
+# Sony Audio (`sony-audio`)
 
-Two-way local network control for Sony AV receivers (`STR-AN1000`, `STR-AZ*`, `STR-DN*`) using Sony's **Audio Control API** (JSON-RPC over HTTP, default TCP port **`10000`**, no authentication required).
+Two-way local network control and SSDP auto-discovery for **Sony Audio Control API** devices:
+- **AV Receivers:** `STR-AN1000`, `STR-AZ*` (`AZ1000ES`, `AZ3000ES`, `AZ5000ES`, `AZ7000ES`), `STR-DN*` (`DN1080`, etc.)
+- **Soundbars:** `HT-A9`, `HT-A7000`, `HT-A5000`, `HT-A3000`, `HT-ST5000`, `HT-Z9F`, `HT-G700`, etc.
+- **Wireless Speakers:** `SRS-ZR*`, `SRS-X*` (with ScalarWebAPI enabled)
+
+## Auto-discovery
+- Click **Auto-discover on LAN** in Device Studio (`start_pair` uses SSDP `urn:schemas-sony-com:service:ScalarWebAPI:1` and auto-detects the device name, model, IP, and exact API port from its XML description).
+- From the shell: `./bin/sony_audio --discover [wait_ms]` prints every discovered Sony Audio device along with live power, volume/maxVolume, mute, and input.
 
 ## Receiver prerequisite
 In the receiver's settings (or Sony Music Center / Home Entertainment Connect app):
