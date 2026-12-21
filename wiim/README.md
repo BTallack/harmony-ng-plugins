@@ -1,0 +1,83 @@
+# WiiM / LinkPlay Plugin
+
+Controls WiiM streamers and speakers (Mini, Pro, Pro Plus, Amp, Amp Pro, Ultra, Sound, ...) over
+their local HTTP API, without the WiiM app or any cloud. Other LinkPlay devices (Arylic, Audio
+Pro, ...) speak the same API and should work too, but are untested.
+
+A WiiM has no infrared receiver, so the Hub cannot reach it any other way.
+
+## Setup
+
+Device Studio > Add Device > **WiiM / LinkPlay Streamer**. Enter the device's IP address (WiiM
+Home app: the device's settings, Device Information) and press **Check**: the Hub asks the device
+for its name and firmware. Give the device a fixed address in your router.
+
+Set the device's state source to the plugin to see its state on the Hub (playing, volume, mute,
+what is playing).
+
+| Field | Default | What |
+|---|---|---|
+| `host` | | IP address or host name |
+| `https` | on | WiiM firmware answers only HTTPS on port 443. Turn it off for older LinkPlay devices that answer plain HTTP on port 80 |
+| `port` | 443 | 443 with HTTPS, 80 without |
+| `max_volume` | 100 | Volume up and `SetVolume` stop at this volume (100: no limit) |
+| `volume_step` | 2 | Volume change per tap or press |
+| `hold_step` | 2 | Volume change per repeat while the key is held |
+| `pause_on_power_off` | on | `PowerOff` pauses playback (the end of an activity) |
+
+## Commands
+
+| Command | Action |
+|---|---|
+| `VolumeUp` `VolumeDown` | Volume up or down: on tap or press, then on every repeat while held |
+| `SetVolume` | Volume to the command's value (0 to 100) |
+| `MuteToggle` `MuteOn` `MuteOff` | Mute |
+| `PlayPause` `Play` `Pause` `Stop` `Next` `Previous` | Transport |
+| `PowerOn` | Nothing: a WiiM is always on and has no standby over its API. Kept so that activities can name the device |
+| `PowerOff` | `Pause` (see `pause_on_power_off`) |
+| `Preset1` to `Preset12`, `Preset` | Plays a preset of the WiiM Home app (`Preset` takes the command's value, 1 to 12) |
+| `InputNetwork` `InputBluetooth` `InputLineIn` `InputOptical` | Switches the input. Also offered: `InputCoaxial` `InputHdmi` `InputPhono` `InputUsb` `InputUsbDac` `InputLineIn2`; a device refuses the inputs it does not have |
+| `Input:<mode>` | Any input the API names (`wifi`, `line-in`, `bluetooth`, `optical`, `co-axial`, `HDMI`, `phono`, `udisk`, `PCUSB`, ...), e.g. a command named `Input:HDMI` |
+| `Raw:<command>` | Any command of the LinkPlay HTTP API, e.g. `Raw:EQLoad:Rock` or `Raw:setPlayerCmd:loopmode:2` |
+| `Reboot` | Restarts the device (optional command) |
+
+## State
+
+A device whose state source is the plugin is read every 4 seconds (`getPlayerStatusEx`):
+
+- `power`: `on` while the device answers. A device that does not answer is reported unavailable and is read again every 30 seconds
+- `playing`: `playing`, `paused` or `idle`
+- `volume`, `muted`
+- `app`: what is playing. The service for a stream (Spotify, TIDAL, Chromecast, AirPlay, ...), else the input (Line In, Optical, Bluetooth, HDMI, ...)
+
+## How it works
+
+- Requests go to `https://<host>/httpapi.asp?command=...` over TLS with the Hub's shared BearSSL.
+  Every LinkPlay device carries the same certificate (CN `www.linkplay.com`), whose key is public,
+  so the certificate is taken as it is and not pinned: a pin would protect nothing and would break
+  when a firmware update changes the certificate.
+- The connection stays open between requests (the device keeps it 5 seconds; the state read every
+  4 seconds keeps it open), and the TLS session is resumed on a new connection. On a Hub, a key
+  press takes about 40 ms on the open connection and about 200 ms on a new one.
+- The API has no relative volume step: the plugin sends the new volume (`vol:N`) from the volume it
+  read last, and reads it again before the first step of a press when it is older than 3 seconds
+  (the app or another remote may have changed it).
+- Source switches (presets and inputs) are spaced 3 seconds apart. Several in a row (four presets,
+  then Bluetooth, within a few seconds) left a WiiM Sound unable to start anything, from its own
+  remote and screen too, until it was restarted. A switch within 3 seconds of the last one waits
+  until then, and a newer one replaces it: `Preset1`, `Preset2`, `Preset3` pressed quickly play
+  preset 1, then preset 3. The same switch again is dropped, and `Pause`, `Stop` or `PowerOff`
+  drop a waiting one. A waiting switch is answered `ok` at once.
+- On a Hub the plugin uses about 0.9 MB of memory and 0.2 % CPU with one device.
+
+## Not covered
+
+- Discovery: the device is found by its address (mDNS `_linkplay._tcp` is not read).
+- Grouping (multiroom), repeat and shuffle: the LinkPlay documents disagree on `loopmode`; use
+  `Raw:setPlayerCmd:loopmode:<n>` after checking the values on your device.
+- The title and artist of the track (the Hub's device state has no field for them).
+
+## Tests
+
+`test_fake_wiim.py` runs the plugin against a fake WiiM (the API over TLS, kept alive) and a fake
+Hub (device list and state socket); `scripts/run_host_tests.sh` builds and runs it.
