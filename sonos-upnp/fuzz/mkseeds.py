@@ -53,7 +53,7 @@ inv = json.dumps({'a': {'b': [{}]}, 'devices': [dev('7'), dev('9', first=True), 
 w('inv', 'HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n' + inv)
 w('inv_pretty', 'HTTP/1.0 200 OK\r\n\r\n' + json.dumps(json.loads(inv), indent='\t').replace('\n', '\r\n'))
 for n, (c, extra) in enumerate([('VolumeUp', {'action': 'press'}), ('Favorite:Chill Mix', {}), ('SetVolume', {'value': 30}),
-        ('Join:Kitchen', {}), ('FastForward', {'action': 'repeat'}), ('SleepTimer', {'value': 1439})]):
-    m = {'plugin_id': 'sonos-upnp', 'command': c, 'action': 'tap', 'ts': 0, 'host': 'Kitchen',
+        ('Join:Kitchen', {}), ('FastForward', {'action': 'repeat'}), ('SleepTimer', {'value': 1439}), ('FastForward', {'action': 'release'}), ('Nope', {})]):
+    m = {'id': 'r%d' % n, 'plugin_id': 'sonos-upnp', 'command': c, 'action': 'tap', 'ts': 0, 'host': 'Kitchen',
          'config': {'host': 'Kitchen', 'port': 1400, 'max_volume': 50, 'group_volume': n % 2 == 0}}
     m.update(extra); w('dgram%d' % n, json.dumps(m))
