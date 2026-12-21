@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "id": "insignia-fire-tv",
+  "name": "Insignia Fire TV",
+  "manufacturer": "Insignia",
+  "model": "Fire TV Edition",
+  "category": "tv",
+  "icon": "tv",
+  "description": "Insignia Fire TV Edition sets over the local network with the fire-tv plugin: PIN pairing, navigation, playback and app shortcuts. Learned infrared for cold-start power, volume and inputs.",
+  "transports": {
+    "plugin": {
+      "label": "Fire TV remote over Wi-Fi",
+      "id": "fire-tv",
+      "default": true,
+      "config": {
+        "host": "{{host}}",
+        "mac": "{{mac}}"
+      }
+    },
+    "ir": {
+      "label": "Infrared (learn power, volume and inputs from a compatible remote)"
+    }
+  },
+  "setup": {
+    "message": "Turn on the TV, enter its address (reserve it in the router), press Pair with Fire TV and enter the 4-digit PIN. Test Home. Network PowerOn and PowerToggle are left out because a TV in deep standby may not answer the network: tick infrared and learn its power command for the power-on sequence. Volume and inputs need infrared too.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "TV IP address or hostname",
+        "type": "string",
+        "placeholder": "192.168.1.60",
+        "required": true
+      },
+      {
+        "key": "mac",
+        "label": "MAC address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the TV is on"
+      }
+    ]
+  },
+  "commands": [
+    { "name": "PowerOff", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:PowerOff" },
+    { "name": "WakeOnLan", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:WakeOnLan" },
+    { "name": "Home", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Home" },
+    { "name": "Back", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Back" },
+    { "name": "Select", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Select" },
+    { "name": "DirectionUp", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionUp" },
+    { "name": "DirectionDown", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionDown" },
+    { "name": "DirectionLeft", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionLeft" },
+    { "name": "DirectionRight", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DirectionRight" },
+    { "name": "Menu", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Menu" },
+    { "name": "PlayPause", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:PlayPause" },
+    { "name": "Play", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Play" },
+    { "name": "Pause", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Pause" },
+    { "name": "Rewind", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Rewind" },
+    { "name": "FastForward", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:FastForward" },
+    { "name": "SkipBack", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:SkipBack" },
+    { "name": "SkipForward", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:SkipForward" },
+    { "name": "Netflix", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:Netflix" },
+    { "name": "YouTube", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:YouTube" },
+    { "name": "PrimeVideo", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:PrimeVideo" },
+    { "name": "DisneyPlus", "transport": "plugin", "keyCode": "PLUGIN:fire-tv:DisneyPlus" }
+  ]
+}

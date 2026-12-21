@@ -287,6 +287,7 @@ class FakePS5:
         self.ctrl_conn = None
         self.probe_enabled = False
         self.probe_sock = None
+        self.ctrl_delay_s = 0.0  # slows the handshake so commands arrive while it runs
         self.stop_flag = False
         self.lock = threading.Lock()
 
@@ -511,6 +512,8 @@ class FakePS5:
         conn.sendall(struct.pack('>IHH', len(enc), msg_type, 0) + enc)
 
     def _handle_ctrl(self, conn, hdrs):
+        if self.ctrl_delay_s:
+            time.sleep(self.ctrl_delay_s)
         rc = self.pending_rc
         ctr_in = [0]
         ctr_out = [0]
@@ -705,7 +708,14 @@ def main():
     os.makedirs(work, exist_ok=True)
     with open(dev_file, 'w', encoding='utf-8') as f:
         json.dump({'devices': []}, f)
-    plg = fake_ws.Plugin(binary, work, 'ps5-remote', env_extra={'HARMONY_DEVICES_FILE': dev_file})
+    hub_sock_path = os.path.join(work, 'hub.sock')
+    if os.path.exists(hub_sock_path):
+        os.unlink(hub_sock_path)
+    hub_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    hub_sock.bind(hub_sock_path)
+    hub_sock.settimeout(3.0)
+    plg = fake_ws.Plugin(binary, work, 'ps5-remote',
+                         env_extra={'HARMONY_DEVICES_FILE': dev_file, 'HARMONY_HUB_SOCKET': hub_sock_path})
     base_cfg = {
         'host': '127.0.0.1',
         'login_pin': ps5.login_pin,
@@ -789,23 +799,74 @@ def main():
                       fake_ws.wait_for(lambda: any(e[0] == 'CTRL' and e[1] == 0x23 and e[2] == b'hello ps5' for e in ps5.events)
                                        and any(e[0] == 'CTRL' and e[1] == 0x24 for e in ps5.events), 3))
 
-        print('[*] 4. Liberate port probe skip vs macro execution')
+        print('[*] 4. PortCheck reply')
         ps5.set_probe_open(True)
-        before_cnt = len(ps5.buttons_history)
-        plg.send('Liberate', **base_cfg, liberation_macro='home:50,right*2:50,cross:50')
-        fake_ws.check('Liberate skipped when probe_port open',
-                      fake_ws.wait_for(lambda: plg.logged('liberate skipped'), 3))
-        fake_ws.check('No extra buttons pressed when skipped', len(ps5.buttons_history) == before_cnt)
+        plg.send('PortCheck', id='pc-open', **base_cfg)
+        reply_open = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('PortCheck replies ok:false when probe_port open',
+                      reply_open == {'id': 'pc-open', 'ok': False, 'reason': 'already_liberated'} and
+                      fake_ws.wait_for(lambda: plg.logged('already open on 127.0.0.1'), 3))
 
         ps5.set_probe_open(False)
+        plg.send('PortCheck', id='pc-closed', **base_cfg)
+        reply_closed = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('PortCheck replies ok:true when probe_port closed',
+                      reply_closed == {'id': 'pc-closed', 'ok': True})
+
+        print('[*] 4b. Connect reply and FIFO queue during handshake')
+        plg.send('Connect', id='conn-already', **base_cfg)
+        reply_conn_already = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('Connect replies ok:true immediately when already connected',
+                      reply_conn_already == {'id': 'conn-already', 'ok': True})
+
+        disc_before_q = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
+        plg.send('Disconnect', **base_cfg)
+        fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before_q, 3)
+
         ps5.buttons_history.clear()
-        plg.send('Liberate', **base_cfg, liberation_macro='home:30,right*2:30,cross:30')
-        fake_ws.check('Liberate runs macro when probe_port closed',
-                      fake_ws.wait_for(lambda: plg.logged('liberation macro finished'), 5))
-        fake_ws.check('Macro sent Right*2 + Cross presses & releases',
-                      ps5.buttons_history.count(('Right', True)) == 2 and
-                      ps5.buttons_history.count(('Cross', True)) == 1 and
-                      ps5.buttons_history.count(('Cross', False)) == 1)
+        ps5.button_seq_seen = None
+        gohome_q_before = sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14)
+        plg.send('Connect', id='conn-fresh', **base_cfg)
+        plg.send('GoHome', **base_cfg)
+        plg.send('Up', **base_cfg)
+        time.sleep(0.08)
+        plg.send('Right', **base_cfg)
+        time.sleep(0.08)
+        plg.send('Cross', **base_cfg)
+        reply_conn_fresh = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('Connect replies ok:true after async handshake completes',
+                      reply_conn_fresh == {'id': 'conn-fresh', 'ok': True})
+        fake_ws.check('FIFO queue delivers GoHome and all queued taps in order',
+                      fake_ws.wait_for(
+                          lambda: sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14) == gohome_q_before + 1
+                          and [b for b, down in ps5.buttons_history if down] == ['Up', 'Right', 'Cross'],
+                          timeout=5))
+
+        print('[*] 4c. A hold during the handshake keeps the queue and goes after it')
+        disc_before_h = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
+        plg.send('Disconnect', **base_cfg)
+        fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before_h, 3)
+        ps5.buttons_history.clear()
+        ps5.button_seq_seen = None
+        ps5.ctrl_delay_s = 0.4
+        plg.send('Connect', id='conn-hold', **base_cfg)
+        plg.send('Up', **base_cfg)
+        time.sleep(0.05)
+        plg.send('Left', **base_cfg)
+        plg.send('Right', action='press', **base_cfg)
+        reply_conn_hold = json.loads(hub_sock.recv(1024).decode())
+        ps5.ctrl_delay_s = 0.0
+        fake_ws.check('Connect replies ok:true with a hold pending',
+                      reply_conn_hold == {'id': 'conn-hold', 'ok': True})
+        for _ in range(4):
+            time.sleep(0.15)
+            plg.send('Right', action='repeat', **base_cfg)
+        plg.send('Right', action='release', **base_cfg)
+        fake_ws.check('queued taps survive a press during the handshake and the hold follows them',
+                      fake_ws.wait_for(
+                          lambda: [b for b, down in ps5.buttons_history if down] == ['Up', 'Left', 'Right']
+                          and ('Right', False) in ps5.buttons_history,
+                          timeout=5))
 
         print('[*] 5. Idle timeout disconnect & PowerOff goto_bed')
         fake_ws.check('Idle timeout disconnects Takion cleanly',
@@ -859,8 +920,13 @@ def main():
                       st and st.get('ok') and st.get('stage') == 'done' and
                       st.get('config', {}).get('regist_key') == ps5.regist_key)
 
+        print('[*] 8. SIGTERM stops the plugin')
+        fake_ws.check('plugin exits cleanly on SIGTERM', plg.stop() == 0)
+
     finally:
-        plg.stop()
+        hub_sock.close()
+        if plg.proc.poll() is None:
+            plg.stop()
         ps5.stop()
 
     if fake_ws.failures:

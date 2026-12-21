@@ -34,6 +34,14 @@ LG's signed app manifest and, when newer firmware refuses it, the unsigned one.
 | `Connect` / `Disconnect` | open or close the connection, nothing sent |
 | `WakeOnLan` | the magic packet only |
 
+## Switching inputs while the TV starts
+
+A TV that is still starting drops or ignores an input change. `HDMI 1`-`HDMI 4` therefore read
+the TV's current input, switch, and read it again until it shows that input (60 s at most,
+checked once more after 4 s). `PowerOff`, `PowerToggle`, `Disconnect`, pairing, app and channel
+commands, and remote buttons other than volume and mute end the wait. A short Power-On Delay
+on the device is enough.
+
 ## Wake-on-LAN
 
 Turn on **Settings > General > Devices > TV Management > Turn on via Wi-Fi** (or **Mobile TV

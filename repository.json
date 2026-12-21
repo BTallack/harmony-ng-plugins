@@ -4,741 +4,303 @@
   "homepage": "https://github.com/iranl/harmony-ng-plugins",
   "plugins": [
     {
+      "id": "android-adb",
+      "name": "Android ADB Remote",
+      "version": "1.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB (TCP port 5555): keys, long presses, text, app launch, shell commands and Wake-on-LAN. Allow-on-device pairing.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-adb",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin.tar.gz",
+      "sha256": "673c492b9f922395bddbbbffc8d9f1c50e73c49a3cb24f2c030aca93b2899f3f",
+      "next": [
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-v4-time64.tar.gz",
+          "sha256": "fb153840cca9ecd800d7849ad565902a02303cc15d85a9aa341963b5cfad1af7",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-arm64.tar.gz",
+          "sha256": "cce51a58add4bdc45ef413300f6d9b9ef9a6942ee4a5cd1d1aa583f92fb2d17f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-armhf.tar.gz",
+          "sha256": "5463f4afd04a9c389850586607262f860d072296a3f8d590e4395bed6e5ba4e0",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-x86_64.tar.gz",
+          "sha256": "d39b97c110d2ba15a48bbdff77c4e4cf0c2b90f9760c04e861c2ff213891d377",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "androidadb",
+        "display_name": "Android ADB Device"
+      }
+    },
+    {
       "id": "android-tv",
       "name": "Android TV / Google TV Remote (v2)",
       "version": "1.4.3",
       "author": "Harmony-NG Community",
       "description": "Control Android TV and Google TV devices over local network via Google TV Remote protocol v2 (TLS/PIN Pairing). PowerOn wakes a TV off the network with Wake-on-LAN.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/android-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
       "sha256": "ec3d2a8abe74c5db37600e0406ad5542958a588feaf33f7a3eea35bce80dd633",
       "next": [
         {
           "version": "1.4.3",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
           "sha256": "e38c848f267171d9acbc63632356cb8996d224e84cd6a0ac98b98c614c41dc0a",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.4.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "c9509e3fa714f8b8a9df21c52ab2640c020669a57bd991fac7a7c72c8d66435b",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.4.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "9e3fc3f08256111c678b1e00ff6a9b4da2832e38eb6f87ead0a1403dcb466e1c",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.4.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "7104fb73197534a22baa370dae4b78e06827ad92d950eaea6b3e8f0cf2350f4d",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "androidtv",
-        "display_name": "Android TV / Google TV",
-        "config_fields": [
-          {
-            "key": "host",
-            "label": "Hostname / IP Address",
-            "type": "string",
-            "placeholder": "192.168.1.60"
-          },
-          {
-            "key": "mac",
-            "label": "MAC Address (optional, for Wake-on-LAN)",
-            "type": "string",
-            "placeholder": "learned while the TV is on"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerToggle",
-            "keyCode": "PLUGIN:android-tv:PowerToggle"
-          },
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:android-tv:PowerOn"
-          },
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:android-tv:PowerOff"
-          },
-          {
-            "name": "Connect",
-            "keyCode": "PLUGIN:android-tv:Connect"
-          },
-          {
-            "name": "Disconnect",
-            "keyCode": "PLUGIN:android-tv:Disconnect"
-          },
-          {
-            "name": "Home",
-            "keyCode": "PLUGIN:android-tv:Home"
-          },
-          {
-            "name": "Back",
-            "keyCode": "PLUGIN:android-tv:Back"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:android-tv:Select"
-          },
-          {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:android-tv:Up"
-          },
-          {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:android-tv:Down"
-          },
-          {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:android-tv:Left"
-          },
-          {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:android-tv:Right"
-          },
-          {
-            "name": "VolumeUp",
-            "keyCode": "PLUGIN:android-tv:VolumeUp"
-          },
-          {
-            "name": "VolumeDown",
-            "keyCode": "PLUGIN:android-tv:VolumeDown"
-          },
-          {
-            "name": "VolumeMute",
-            "keyCode": "PLUGIN:android-tv:VolumeMute"
-          },
-          {
-            "name": "Menu",
-            "keyCode": "PLUGIN:android-tv:Menu"
-          },
-          {
-            "name": "Settings",
-            "keyCode": "PLUGIN:android-tv:Settings"
-          },
-          {
-            "name": "Search",
-            "keyCode": "PLUGIN:android-tv:Search"
-          },
-          {
-            "name": "Assist",
-            "keyCode": "PLUGIN:android-tv:Assist"
-          },
-          {
-            "name": "Info",
-            "keyCode": "PLUGIN:android-tv:Info"
-          },
-          {
-            "name": "Guide",
-            "keyCode": "PLUGIN:android-tv:Guide"
-          },
-          {
-            "name": "Captions",
-            "keyCode": "PLUGIN:android-tv:Captions"
-          },
-          {
-            "name": "Notifications",
-            "keyCode": "PLUGIN:android-tv:Notifications"
-          },
-          {
-            "name": "AppSwitcher",
-            "keyCode": "PLUGIN:android-tv:AppSwitch"
-          },
-          {
-            "name": "Play",
-            "keyCode": "PLUGIN:android-tv:Play"
-          },
-          {
-            "name": "Pause",
-            "keyCode": "PLUGIN:android-tv:Pause"
-          },
-          {
-            "name": "PlayPause",
-            "keyCode": "PLUGIN:android-tv:PlayPause"
-          },
-          {
-            "name": "Stop",
-            "keyCode": "PLUGIN:android-tv:Stop"
-          },
-          {
-            "name": "Next",
-            "keyCode": "PLUGIN:android-tv:Next"
-          },
-          {
-            "name": "Previous",
-            "keyCode": "PLUGIN:android-tv:Prev"
-          },
-          {
-            "name": "FastForward",
-            "keyCode": "PLUGIN:android-tv:Fwd"
-          },
-          {
-            "name": "Rewind",
-            "keyCode": "PLUGIN:android-tv:Rev"
-          },
-          {
-            "name": "Record",
-            "keyCode": "PLUGIN:android-tv:Record"
-          },
-          {
-            "name": "ChannelUp",
-            "keyCode": "PLUGIN:android-tv:ChannelUp"
-          },
-          {
-            "name": "ChannelDown",
-            "keyCode": "PLUGIN:android-tv:ChannelDown"
-          },
-          {
-            "name": "LastChannel",
-            "keyCode": "PLUGIN:android-tv:LastChannel"
-          },
-          {
-            "name": "0",
-            "keyCode": "PLUGIN:android-tv:0"
-          },
-          {
-            "name": "1",
-            "keyCode": "PLUGIN:android-tv:1"
-          },
-          {
-            "name": "2",
-            "keyCode": "PLUGIN:android-tv:2"
-          },
-          {
-            "name": "3",
-            "keyCode": "PLUGIN:android-tv:3"
-          },
-          {
-            "name": "4",
-            "keyCode": "PLUGIN:android-tv:4"
-          },
-          {
-            "name": "5",
-            "keyCode": "PLUGIN:android-tv:5"
-          },
-          {
-            "name": "6",
-            "keyCode": "PLUGIN:android-tv:6"
-          },
-          {
-            "name": "7",
-            "keyCode": "PLUGIN:android-tv:7"
-          },
-          {
-            "name": "8",
-            "keyCode": "PLUGIN:android-tv:8"
-          },
-          {
-            "name": "9",
-            "keyCode": "PLUGIN:android-tv:9"
-          },
-          {
-            "name": "Red",
-            "keyCode": "PLUGIN:android-tv:Red"
-          },
-          {
-            "name": "Green",
-            "keyCode": "PLUGIN:android-tv:Green"
-          },
-          {
-            "name": "Yellow",
-            "keyCode": "PLUGIN:android-tv:Yellow"
-          },
-          {
-            "name": "Blue",
-            "keyCode": "PLUGIN:android-tv:Blue"
-          },
-          {
-            "name": "TV Input",
-            "keyCode": "PLUGIN:android-tv:Input"
-          },
-          {
-            "name": "HDMI 1",
-            "keyCode": "PLUGIN:android-tv:HDMI 1"
-          },
-          {
-            "name": "HDMI 2",
-            "keyCode": "PLUGIN:android-tv:HDMI 2"
-          },
-          {
-            "name": "HDMI 3",
-            "keyCode": "PLUGIN:android-tv:HDMI 3"
-          },
-          {
-            "name": "HDMI 4",
-            "keyCode": "PLUGIN:android-tv:HDMI 4"
-          },
-          {
-            "name": "YouTube",
-            "keyCode": "PLUGIN:android-tv:app:youtube"
-          },
-          {
-            "name": "Netflix",
-            "keyCode": "PLUGIN:android-tv:app:netflix"
-          },
-          {
-            "name": "Prime Video",
-            "keyCode": "PLUGIN:android-tv:app:prime"
-          },
-          {
-            "name": "Disney+",
-            "keyCode": "PLUGIN:android-tv:app:disney"
-          },
-          {
-            "name": "Spotify",
-            "keyCode": "PLUGIN:android-tv:app:spotify"
-          },
-          {
-            "name": "Plex",
-            "keyCode": "PLUGIN:android-tv:app:plex"
-          },
-          {
-            "name": "Kodi",
-            "keyCode": "PLUGIN:android-tv:app:kodi"
-          }
-        ]
+        "display_name": "Android TV / Google TV"
       }
     },
     {
       "id": "apple-tv",
       "name": "Apple TV (Companion Link)",
-      "version": "1.0.1",
+      "version": "1.1.3",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Apple TV HD and 4K (tvOS 13+) over local network via Companion Link (4-digit PIN pairing, mDNS port discovery, remote holds, apps, power, Wake-on-LAN). Protocol based on pyatv documentation (pyatv.dev/documentation/, MIT).",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.1/apple-tv-plugin.tar.gz",
-      "sha256": "c2cfe4f99737c4fa0b0db1f155540b27619490b52f037f7bdc16992eb48d7692",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin.tar.gz",
+      "sha256": "a2b2495490e5712eb16543ffbc478a74206a437f88185f50785fb6485b5de6a6",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/apple-tv-v1.0.1/apple-tv-plugin-v4-time64.tar.gz",
-          "sha256": "99fc8b5ebca4805eb8fe42934e08e1e0ecb1c210eee523625501332406e585de",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-v4-time64.tar.gz",
+          "sha256": "9c89535dcc96e97d84b9febe086476b5733f586061c1238f47939cfb781e4d71",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "c3749633d09f2c22cceca4605e9545ebb0ad97e55a34c80babc24b5c52bafb2a",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "754e3d8e9c4e7c7b978a7f445f53fb115448eb9bbf58c833e053f356f44e4958",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "8d3f1ac1decd7b3d989cb42f7856a2e38f5f99601e1a449dbb7542fec154951b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "appletv",
-        "display_name": "Apple TV",
-        "config_fields": [
-          {
-            "key": "host",
-            "label": "Hostname / IP Address",
-            "type": "string",
-            "placeholder": "192.168.1.50"
-          },
-          {
-            "key": "port",
-            "label": "Companion Port (0 = auto-discover via mDNS)",
-            "type": "number",
-            "default": 0
-          },
-          {
-            "key": "mac",
-            "label": "MAC Address (optional, for Wake-on-LAN)",
-            "type": "string",
-            "placeholder": "learned while Apple TV is on"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:apple-tv:PowerOn"
-          },
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:apple-tv:PowerOff"
-          },
-          {
-            "name": "PowerToggle",
-            "keyCode": "PLUGIN:apple-tv:PowerToggle"
-          },
-          {
-            "name": "Connect",
-            "keyCode": "PLUGIN:apple-tv:Connect"
-          },
-          {
-            "name": "Disconnect",
-            "keyCode": "PLUGIN:apple-tv:Disconnect"
-          },
-          {
-            "name": "Home",
-            "keyCode": "PLUGIN:apple-tv:Home"
-          },
-          {
-            "name": "Menu",
-            "keyCode": "PLUGIN:apple-tv:Menu"
-          },
-          {
-            "name": "Back",
-            "keyCode": "PLUGIN:apple-tv:Menu"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:apple-tv:Select"
-          },
-          {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:apple-tv:Up"
-          },
-          {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:apple-tv:Down"
-          },
-          {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:apple-tv:Left"
-          },
-          {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:apple-tv:Right"
-          },
-          {
-            "name": "PlayPause",
-            "keyCode": "PLUGIN:apple-tv:PlayPause"
-          },
-          {
-            "name": "Play",
-            "keyCode": "PLUGIN:apple-tv:Play"
-          },
-          {
-            "name": "Pause",
-            "keyCode": "PLUGIN:apple-tv:Pause"
-          },
-          {
-            "name": "Stop",
-            "keyCode": "PLUGIN:apple-tv:Stop"
-          },
-          {
-            "name": "Next",
-            "keyCode": "PLUGIN:apple-tv:Next"
-          },
-          {
-            "name": "Previous",
-            "keyCode": "PLUGIN:apple-tv:Previous"
-          },
-          {
-            "name": "FastForward",
-            "keyCode": "PLUGIN:apple-tv:FastForward"
-          },
-          {
-            "name": "Rewind",
-            "keyCode": "PLUGIN:apple-tv:Rewind"
-          },
-          {
-            "name": "VolumeUp",
-            "keyCode": "PLUGIN:apple-tv:VolumeUp"
-          },
-          {
-            "name": "VolumeDown",
-            "keyCode": "PLUGIN:apple-tv:VolumeDown"
-          },
-          {
-            "name": "ChannelUp",
-            "keyCode": "PLUGIN:apple-tv:ChannelUp"
-          },
-          {
-            "name": "ChannelDown",
-            "keyCode": "PLUGIN:apple-tv:ChannelDown"
-          },
-          {
-            "name": "Guide",
-            "keyCode": "PLUGIN:apple-tv:Guide"
-          },
-          {
-            "name": "Siri",
-            "keyCode": "PLUGIN:apple-tv:Siri"
-          },
-          {
-            "name": "Screensaver",
-            "keyCode": "PLUGIN:apple-tv:Screensaver"
-          },
-          {
-            "name": "YouTube",
-            "keyCode": "PLUGIN:apple-tv:app:youtube"
-          },
-          {
-            "name": "Netflix",
-            "keyCode": "PLUGIN:apple-tv:app:netflix"
-          },
-          {
-            "name": "Prime Video",
-            "keyCode": "PLUGIN:apple-tv:app:prime"
-          },
-          {
-            "name": "Disney+",
-            "keyCode": "PLUGIN:apple-tv:app:disney"
-          },
-          {
-            "name": "Plex",
-            "keyCode": "PLUGIN:apple-tv:app:plex"
-          },
-          {
-            "name": "Spotify",
-            "keyCode": "PLUGIN:apple-tv:app:spotify"
-          },
-          {
-            "name": "Apple TV",
-            "keyCode": "PLUGIN:apple-tv:app:appletv"
-          },
-          {
-            "name": "Apple Music",
-            "keyCode": "PLUGIN:apple-tv:app:music"
-          }
-        ]
+        "display_name": "Apple TV"
+      }
+    },
+    {
+      "id": "fire-tv",
+      "name": "Amazon Fire TV Remote",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Fire TV sticks, cubes and Fire TV Edition sets over the local service of the Fire TV remote app: 4-digit PIN pairing, navigation, playback, apps, text and wake. No ADB or developer mode.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/fire-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin.tar.gz",
+      "sha256": "eef2edf610031611798d6997582d39e725399e01c1df5b22a57913b8be75a3d3",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin-v4-time64.tar.gz",
+          "sha256": "b3cba8c0862e6269f29352377deabcbcc34ea279cb3d5f7df5874e81a8f89e3b",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "5357f1a4b4177bb007f8f41f03b37c238e6ae33a2aaa7af223b4e78198b5ad8c",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "7d914d24f39e817ea2f3384b1d15d59dfb271ff17516cffa8ea8cec558ffefba",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/fire-tv-v1.0.0/fire-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "1025eb48ea763cdbe7eb5e280a8116b3622e9c3ca6cb8f884b4c9e2ca070bd4a",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "firetv",
+        "display_name": "Amazon Fire TV"
       }
     },
     {
       "id": "lg-webos",
       "name": "LG webOS TV",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "author": "Harmony-NG Community",
       "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/lg-webos",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin.tar.gz",
-      "sha256": "d0f48fb904fd0ed21bb9d3dd5a122f8dc7b5c7387b9a849fb41495b8cc50a197",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lg-webos",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin.tar.gz",
+      "sha256": "56c1c283b38ddf6f3d781f25754d49b0f4f80e4e116e0c606a39385407659f6f",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/lg-webos-v1.0.1/lg-webos-plugin-v4-time64.tar.gz",
-          "sha256": "8404b5c0bdfac8c3f90d7cdc68751d9cebed0a59ef5a71d0e986811f81b7cba2",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-v4-time64.tar.gz",
+          "sha256": "daa6764b5197ec8c1509ea25613afeadd18d853596f197a6f401da3a06a63d5e",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-arm64.tar.gz",
+          "sha256": "6ce973bf5ac78e8a52825dd85c1fedd0c9280ef624599fb9a60a91b2c8a4c64a",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-armhf.tar.gz",
+          "sha256": "fb57e91f3bb264e7e15a9398d4efb268f9f5375bae77f5bb891522a0bd5ccfd8",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-x86_64.tar.gz",
+          "sha256": "246a34dca8b02f745c71f0aa027fcb60a00067c93855b6296792bd4e4fca7f0e",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "lgwebos",
-        "display_name": "LG webOS TV",
-        "config_fields": [
-          {
-            "key": "host",
-            "label": "Hostname / IP Address",
-            "type": "string",
-            "placeholder": "192.168.1.80"
-          },
-          {
-            "key": "mac",
-            "label": "MAC Address (optional, for Wake-on-LAN)",
-            "type": "string",
-            "placeholder": "learned while the TV is on"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:lg-webos:PowerOn"
-          },
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:lg-webos:PowerOff"
-          },
-          {
-            "name": "PowerToggle",
-            "keyCode": "PLUGIN:lg-webos:PowerToggle"
-          },
-          {
-            "name": "Connect",
-            "keyCode": "PLUGIN:lg-webos:Connect"
-          },
-          {
-            "name": "Disconnect",
-            "keyCode": "PLUGIN:lg-webos:Disconnect"
-          },
-          {
-            "name": "Home",
-            "keyCode": "PLUGIN:lg-webos:Home"
-          },
-          {
-            "name": "Back",
-            "keyCode": "PLUGIN:lg-webos:Back"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:lg-webos:Select"
-          },
-          {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:lg-webos:Up"
-          },
-          {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:lg-webos:Down"
-          },
-          {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:lg-webos:Left"
-          },
-          {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:lg-webos:Right"
-          },
-          {
-            "name": "VolumeUp",
-            "keyCode": "PLUGIN:lg-webos:VolumeUp"
-          },
-          {
-            "name": "VolumeDown",
-            "keyCode": "PLUGIN:lg-webos:VolumeDown"
-          },
-          {
-            "name": "VolumeMute",
-            "keyCode": "PLUGIN:lg-webos:VolumeMute"
-          },
-          {
-            "name": "Volume",
-            "keyCode": "PLUGIN:lg-webos:Volume",
-            "range": [
-              0,
-              100
-            ]
-          },
-          {
-            "name": "ChannelUp",
-            "keyCode": "PLUGIN:lg-webos:ChannelUp"
-          },
-          {
-            "name": "ChannelDown",
-            "keyCode": "PLUGIN:lg-webos:ChannelDown"
-          },
-          {
-            "name": "Menu",
-            "keyCode": "PLUGIN:lg-webos:Menu"
-          },
-          {
-            "name": "Info",
-            "keyCode": "PLUGIN:lg-webos:Info"
-          },
-          {
-            "name": "Guide",
-            "keyCode": "PLUGIN:lg-webos:Guide"
-          },
-          {
-            "name": "Play",
-            "keyCode": "PLUGIN:lg-webos:Play"
-          },
-          {
-            "name": "Pause",
-            "keyCode": "PLUGIN:lg-webos:Pause"
-          },
-          {
-            "name": "Stop",
-            "keyCode": "PLUGIN:lg-webos:Stop"
-          },
-          {
-            "name": "FastForward",
-            "keyCode": "PLUGIN:lg-webos:FastForward"
-          },
-          {
-            "name": "Rewind",
-            "keyCode": "PLUGIN:lg-webos:Rewind"
-          },
-          {
-            "name": "Record",
-            "keyCode": "PLUGIN:lg-webos:Record"
-          },
-          {
-            "name": "0",
-            "keyCode": "PLUGIN:lg-webos:0"
-          },
-          {
-            "name": "1",
-            "keyCode": "PLUGIN:lg-webos:1"
-          },
-          {
-            "name": "2",
-            "keyCode": "PLUGIN:lg-webos:2"
-          },
-          {
-            "name": "3",
-            "keyCode": "PLUGIN:lg-webos:3"
-          },
-          {
-            "name": "4",
-            "keyCode": "PLUGIN:lg-webos:4"
-          },
-          {
-            "name": "5",
-            "keyCode": "PLUGIN:lg-webos:5"
-          },
-          {
-            "name": "6",
-            "keyCode": "PLUGIN:lg-webos:6"
-          },
-          {
-            "name": "7",
-            "keyCode": "PLUGIN:lg-webos:7"
-          },
-          {
-            "name": "8",
-            "keyCode": "PLUGIN:lg-webos:8"
-          },
-          {
-            "name": "9",
-            "keyCode": "PLUGIN:lg-webos:9"
-          },
-          {
-            "name": "Red",
-            "keyCode": "PLUGIN:lg-webos:Red"
-          },
-          {
-            "name": "Green",
-            "keyCode": "PLUGIN:lg-webos:Green"
-          },
-          {
-            "name": "Yellow",
-            "keyCode": "PLUGIN:lg-webos:Yellow"
-          },
-          {
-            "name": "Blue",
-            "keyCode": "PLUGIN:lg-webos:Blue"
-          },
-          {
-            "name": "Input",
-            "keyCode": "PLUGIN:lg-webos:Input"
-          },
-          {
-            "name": "HDMI 1",
-            "keyCode": "PLUGIN:lg-webos:HDMI 1"
-          },
-          {
-            "name": "HDMI 2",
-            "keyCode": "PLUGIN:lg-webos:HDMI 2"
-          },
-          {
-            "name": "HDMI 3",
-            "keyCode": "PLUGIN:lg-webos:HDMI 3"
-          },
-          {
-            "name": "HDMI 4",
-            "keyCode": "PLUGIN:lg-webos:HDMI 4"
-          },
-          {
-            "name": "Exit",
-            "keyCode": "PLUGIN:lg-webos:Exit"
-          },
-          {
-            "name": "Captions",
-            "keyCode": "PLUGIN:lg-webos:Captions"
-          },
-          {
-            "name": "Settings",
-            "keyCode": "PLUGIN:lg-webos:QuickSettings"
-          },
-          {
-            "name": "YouTube",
-            "keyCode": "PLUGIN:lg-webos:app:youtube"
-          },
-          {
-            "name": "Netflix",
-            "keyCode": "PLUGIN:lg-webos:app:netflix"
-          },
-          {
-            "name": "Prime Video",
-            "keyCode": "PLUGIN:lg-webos:app:prime"
-          },
-          {
-            "name": "Disney+",
-            "keyCode": "PLUGIN:lg-webos:app:disney"
-          },
-          {
-            "name": "Spotify",
-            "keyCode": "PLUGIN:lg-webos:app:spotify"
-          },
-          {
-            "name": "Live TV",
-            "keyCode": "PLUGIN:lg-webos:app:livetv"
-          }
-        ]
+        "display_name": "LG webOS TV"
+      }
+    },
+    {
+      "id": "onkyo-eiscp",
+      "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP port 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/onkyo-eiscp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin.tar.gz",
+      "sha256": "ed7bbd87864ae0e7b86fef3198e12fc56be3a4efea9c628ed2492815bb196e3d",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-v4-time64.tar.gz",
+          "sha256": "3f4024e43135873fd4ae869e1feeac6bc4358f0210917e60b5af4701027b064e",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-arm64.tar.gz",
+          "sha256": "04c4aa8db8fc7a3b0deb2abd2f53c6ebabbee0e08612cfd9b12c64841f0b8398",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-armhf.tar.gz",
+          "sha256": "5e9f3feee937e12692e66027738885c01fe4f99868cd465ce75480f7c4e04400",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-x86_64.tar.gz",
+          "sha256": "2abee06607cb1091be4e852a75059d2a4fbf27fad5b0aad818991273e61e98b0",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "onkyo",
+        "display_name": "Onkyo / Pioneer / Integra AV Receiver"
+      }
+    },
+    {
+      "id": "openwebif",
+      "name": "OpenWebif for Enigma2",
+      "version": "0.1.0",
+      "author": "Maximilian Schaar",
+      "description": "Local Enigma2 remote for trusted LANs. Optional HTTP Basic authentication.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/openwebif",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin.tar.gz",
+      "sha256": "7acd18169753cfd90001726c31c286031b5192b19b0515bbe4ff8887a51713ee",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-v4-time64.tar.gz",
+          "sha256": "54d72400a9f429922d1b1a25e15df3c3d6816d0518535596069131f11e655ff4",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-linux-arm64.tar.gz",
+          "sha256": "fda771b20a64c4de40ee930edbae8ba71eee45626844bb3d5ab045ca8e2bb351",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-linux-armhf.tar.gz",
+          "sha256": "727e132c573cc7f6499a6fccbd765464cb6e4ec685f61582fa9f52adff06c03f",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/openwebif-v0.1.0/openwebif-plugin-linux-x86_64.tar.gz",
+          "sha256": "d16f56aec0d837674b70bf17c0dd5ef516fba773bcdf009b9e9f4624d5070030",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "enigma2",
+        "display_name": "Enigma2 (OpenWebif)"
       }
     },
     {
@@ -748,459 +310,87 @@
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-ava",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-ava",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin.tar.gz",
       "sha256": "762ce83aef2c96a870534b85fa86a531bf7c96ef37981213af806429c7a5af35",
       "next": [
         {
           "version": "1.0.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-v4-time64.tar.gz",
           "sha256": "9a7d65d1b3629d7e0653b25482a0a2eb281d8ba424f51d74f164e45348ce57b8",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-linux-arm64.tar.gz",
+          "sha256": "4efeb9b0b78259cb16eedd79a386245fc392be569e8035c9501978667c5a114e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-linux-armhf.tar.gz",
+          "sha256": "75a20e4462ae162b84cc0d4c60fb4e7e0efc4d875d53fd6aa4d1f5602185a10a",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-ava-v1.0.0/ps5-ava-plugin-linux-x86_64.tar.gz",
+          "sha256": "e96f68247f127444d7279a7652050f37080d962c4bdc0d6253cdc942c86f50ae",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "ps5",
-        "display_name": "PlayStation 5 (AVA1)",
-        "config_fields": [
-          {
-            "key": "host",
-            "label": "PS5 IP Address / Hostname",
-            "type": "string",
-            "placeholder": "192.168.1.80"
-          },
-          {
-            "key": "port",
-            "label": "AVA1 TCP Port",
-            "type": "number",
-            "default": 9120
-          },
-          {
-            "key": "idle_timeout_s",
-            "label": "Idle Session Timeout (seconds, 0 = stay connected)",
-            "type": "number",
-            "default": 300
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:ps5-ava:PowerOff"
-          },
-          {
-            "name": "Standby",
-            "keyCode": "PLUGIN:ps5-ava:Standby"
-          },
-          {
-            "name": "Reboot",
-            "keyCode": "PLUGIN:ps5-ava:Reboot"
-          },
-          {
-            "name": "Connect",
-            "keyCode": "PLUGIN:ps5-ava:Connect"
-          },
-          {
-            "name": "Disconnect",
-            "keyCode": "PLUGIN:ps5-ava:Disconnect"
-          },
-          {
-            "name": "KillCurrent",
-            "keyCode": "PLUGIN:ps5-ava:KillCurrent"
-          },
-          {
-            "name": "SuspendCurrent",
-            "keyCode": "PLUGIN:ps5-ava:SuspendCurrent"
-          },
-          {
-            "name": "ResumeCurrent",
-            "keyCode": "PLUGIN:ps5-ava:ResumeCurrent"
-          },
-          {
-            "name": "Browser",
-            "keyCode": "PLUGIN:ps5-ava:Browser"
-          },
-          {
-            "name": "Status",
-            "keyCode": "PLUGIN:ps5-ava:Status"
-          }
-        ],
-        "optional_commands": [
-          {
-            "name": "Grand Theft Auto VI",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA38500"
-          },
-          {
-            "name": "NBA 2K27",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA35889"
-          },
-          {
-            "name": "Fortnite",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01922"
-          },
-          {
-            "name": "EA Sports FC 27",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA34015"
-          },
-          {
-            "name": "Call of Duty",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA07950"
-          },
-          {
-            "name": "Grand Theft Auto V",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01720"
-          },
-          {
-            "name": "Tom Clancy's Rainbow Six Siege",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01396"
-          },
-          {
-            "name": "Minecraft",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA17221"
-          },
-          {
-            "name": "Marvel Rivals",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA21669"
-          },
-          {
-            "name": "Cyberpunk 2077",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA03974"
-          },
-          {
-            "name": "Marvel's Spider-Man 2",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA03016"
-          },
-          {
-            "name": "Marvel's Spider-Man Remastered",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01467"
-          },
-          {
-            "name": "Marvel's Spider-Man: Miles Morales",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01411"
-          },
-          {
-            "name": "God of War Ragnarok",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA08329"
-          },
-          {
-            "name": "Elden Ring",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA04609"
-          },
-          {
-            "name": "Astro Bot",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA21564"
-          },
-          {
-            "name": "Baldur's Gate 3",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA14002"
-          },
-          {
-            "name": "Ghost of Tsushima Director's Cut",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA02225"
-          },
-          {
-            "name": "Ghost of Yotei",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA26344"
-          },
-          {
-            "name": "Helldivers 2",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01413"
-          },
-          {
-            "name": "Resident Evil 4",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA07412"
-          },
-          {
-            "name": "Resident Evil Requiem",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA31246"
-          },
-          {
-            "name": "Resident Evil Village",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01556"
-          },
-          {
-            "name": "007 First Light",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA11386"
-          },
-          {
-            "name": "Marvel's Wolverine",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA03671"
-          },
-          {
-            "name": "Clair Obscur: Expedition 33",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA17599"
-          },
-          {
-            "name": "Monster Hunter Wilds",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA07862"
-          },
-          {
-            "name": "Kingdom Come: Deliverance II",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA21704"
-          },
-          {
-            "name": "Death Stranding 2: On the Beach",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA02015"
-          },
-          {
-            "name": "Death Stranding Director's Cut",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01969"
-          },
-          {
-            "name": "Horizon Forbidden West",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01521"
-          },
-          {
-            "name": "Horizon Zero Dawn Remastered",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA13428"
-          },
-          {
-            "name": "Gran Turismo 7",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01317"
-          },
-          {
-            "name": "Final Fantasy VII Rebirth",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA08666"
-          },
-          {
-            "name": "Final Fantasy VII Remake Intergrade",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01903"
-          },
-          {
-            "name": "Final Fantasy XVI",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA10664"
-          },
-          {
-            "name": "Metaphor: ReFantazio",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA20799"
-          },
-          {
-            "name": "Persona 5 Royal",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA05109"
-          },
-          {
-            "name": "Hades II",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA36082"
-          },
-          {
-            "name": "Alan Wake II",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA02572"
-          },
-          {
-            "name": "Stellar Blade",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA13196"
-          },
-          {
-            "name": "Black Myth: Wukong",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA23226"
-          },
-          {
-            "name": "Ratchet & Clank: Rift Apart",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01473"
-          },
-          {
-            "name": "Returnal",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA01284"
-          },
-          {
-            "name": "The Witcher 3: Wild Hunt - Complete Edition",
-            "keyCode": "PLUGIN:ps5-ava:launch:PPSA04021"
-          }
-        ]
+        "display_name": "PlayStation 5 (AVA1)"
       }
     },
     {
       "id": "ps5-remote",
       "name": "PlayStation 5 Remote Play",
-      "version": "1.0.4",
+      "version": "1.1.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and configurable liberation macro). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.4/ps5-remote-plugin.tar.gz",
-      "sha256": "8ec299b78a99380281c52de99ac20c71685c1c5cc547511ef829f446fb605001",
+      "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-remote",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin.tar.gz",
+      "sha256": "5506c7ab8b63352eebecaa2ef4f5bbb53bb7b1b3d3bc280506f8a9f66e22f46d",
       "next": [
         {
-          "version": "1.0.4",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-remote-v1.0.4/ps5-remote-plugin-v4-time64.tar.gz",
-          "sha256": "1b947c6f8d1320072600bf9a8000ef605c1f50ae0b276b11bf743c124af71709",
+          "version": "1.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-v4-time64.tar.gz",
+          "sha256": "4d5a3404500e63f7816c96f962b37dc3d8e0f542ea0930541622707ba5bb75c7",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-arm64.tar.gz",
+          "sha256": "5ba2fd182bd74cad6d06838066c8b43302cbd392d5208fe796ba417b3fc522bd",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-armhf.tar.gz",
+          "sha256": "7aca137e4348ce06b78653a4c7c65015668167bbda33b88d26b2f51aaf2f175f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-x86_64.tar.gz",
+          "sha256": "f937b58cc39284297ea2bca7c24b32182ba66e76a57f6e7db0d092c49b999e58",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "ps5",
-        "display_name": "PlayStation 5 (Remote Play)",
-        "config_fields": [
-          {
-            "key": "host",
-            "label": "PS5 IP Address / Hostname",
-            "type": "string",
-            "placeholder": "192.168.1.80"
-          },
-          {
-            "key": "account_id",
-            "label": "PSN Account ID (base64, 0x-hex, or decimal)",
-            "type": "string",
-            "placeholder": "base64 (12 chars) or 0x..."
-          },
-          {
-            "key": "link_pin",
-            "label": "Link Device PIN (optional one-time 8-digit PIN to auto-pair)",
-            "type": "password",
-            "placeholder": "8-digit PIN from PS5 Link Device"
-          },
-          {
-            "key": "login_pin",
-            "label": "PS5 Console Login Passcode (optional, 4 digits)",
-            "type": "password",
-            "placeholder": "4-digit user login PIN"
-          },
-          {
-            "key": "regist_key",
-            "label": "Registration Key (auto-filled by pairing, or manual)",
-            "type": "string",
-            "placeholder": "auto-filled or manual"
-          },
-          {
-            "key": "morning",
-            "label": "RP-Key / morning (32 hex, auto-filled by pairing, or manual)",
-            "type": "password",
-            "placeholder": "32 lowercase hex chars"
-          },
-          {
-            "key": "idle_timeout_s",
-            "label": "Idle Session Timeout (seconds, 0 = stay connected)",
-            "type": "number",
-            "default": 300
-          },
-          {
-            "key": "probe_port",
-            "label": "Liberation Port Check (TCP port, 0 = always run macro)",
-            "type": "number",
-            "default": 9021
-          },
-          {
-            "key": "liberation_macro",
-            "label": "Liberation Navigation Macro",
-            "type": "string",
-            "default": "home,up,right,cross,right,cross,wait:7000,circle,wait:2000,up,left,cross"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:ps5-remote:PowerOn"
-          },
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:ps5-remote:PowerOff"
-          },
-          {
-            "name": "PowerToggle",
-            "keyCode": "PLUGIN:ps5-remote:PowerToggle"
-          },
-          {
-            "name": "Liberate",
-            "keyCode": "PLUGIN:ps5-remote:Liberate"
-          },
-          {
-            "name": "Connect",
-            "keyCode": "PLUGIN:ps5-remote:Connect"
-          },
-          {
-            "name": "Disconnect",
-            "keyCode": "PLUGIN:ps5-remote:Disconnect"
-          },
-          {
-            "name": "Home",
-            "keyCode": "PLUGIN:ps5-remote:GoHome"
-          },
-          {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:ps5-remote:Up"
-          },
-          {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:ps5-remote:Down"
-          },
-          {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:ps5-remote:Left"
-          },
-          {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:ps5-remote:Right"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:ps5-remote:Cross"
-          },
-          {
-            "name": "Back",
-            "keyCode": "PLUGIN:ps5-remote:Circle"
-          },
-          {
-            "name": "Menu",
-            "keyCode": "PLUGIN:ps5-remote:Options"
-          },
-          {
-            "name": "Cross",
-            "keyCode": "PLUGIN:ps5-remote:Cross"
-          },
-          {
-            "name": "Circle",
-            "keyCode": "PLUGIN:ps5-remote:Circle"
-          },
-          {
-            "name": "Square",
-            "keyCode": "PLUGIN:ps5-remote:Square"
-          },
-          {
-            "name": "Triangle",
-            "keyCode": "PLUGIN:ps5-remote:Triangle"
-          },
-          {
-            "name": "L1",
-            "keyCode": "PLUGIN:ps5-remote:L1"
-          },
-          {
-            "name": "R1",
-            "keyCode": "PLUGIN:ps5-remote:R1"
-          },
-          {
-            "name": "L2",
-            "keyCode": "PLUGIN:ps5-remote:L2"
-          },
-          {
-            "name": "R2",
-            "keyCode": "PLUGIN:ps5-remote:R2"
-          },
-          {
-            "name": "L3",
-            "keyCode": "PLUGIN:ps5-remote:L3"
-          },
-          {
-            "name": "R3",
-            "keyCode": "PLUGIN:ps5-remote:R3"
-          },
-          {
-            "name": "Options",
-            "keyCode": "PLUGIN:ps5-remote:Options"
-          },
-          {
-            "name": "Share",
-            "keyCode": "PLUGIN:ps5-remote:Share"
-          },
-          {
-            "name": "Touchpad",
-            "keyCode": "PLUGIN:ps5-remote:Touchpad"
-          },
-          {
-            "name": "PS",
-            "keyCode": "PLUGIN:ps5-remote:PS"
-          }
-        ]
+        "display_name": "PlayStation 5 (Remote Play)"
       }
     },
     {
@@ -1209,51 +399,48 @@
       "version": "1.2.0",
       "author": "Harmony-NG Community",
       "description": "Wake PlayStation 4 and PlayStation 5 consoles over Bluetooth via DualSense/DualShock controller emulation",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/ps5-wake",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-wake",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.2.0/ps5-wake-plugin.tar.gz",
       "sha256": "eb4ed07078a77f0cd6bc782811cad05980d1122b49c3c4c7f3a6ee33d764a3c1",
       "next": [
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
-          "sha256": "27c9b306337e6b17662b416534e75bb69f145b02a3eec14f16f2302ee517ce88",
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin.tar.gz",
+          "sha256": "68b74231db5cefad219e8b4a3c0c8e37b38fb76b8b9988300936278c5718aee6",
           "min_harmony_version": "4.0.0"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
-          "sha256": "21fcb29362633c064d1d689f118c11d372491553fa83faee19d63401e2ea0ce7",
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-v4-time64.tar.gz",
+          "sha256": "c98c4589b44791622ff34b20b0e31681e97d4bbd4995a8a6e491946b59eb53ea",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-linux-arm64.tar.gz",
+          "sha256": "65eadb784a96a71da8d4527466211ac0b1c3232ad986516bab45d64100edd312",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-linux-armhf.tar.gz",
+          "sha256": "4e90a2e7658e1968f46a4c0dcd3e6489e0c39531a6e21094197adb9f2815f13b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.4.0/ps5-wake-plugin-linux-x86_64.tar.gz",
+          "sha256": "c26c3d6636c7ef954ea2d1e5f94fc90c172efcab921bc7739cd53a8108008a3b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "ps5",
-        "display_name": "PlayStation 5 (BT Wake)",
-        "config_fields": [
-          {
-            "key": "host_mac",
-            "label": "PS5 Bluetooth MAC Address",
-            "type": "string",
-            "placeholder": "AA:BB:CC:DD:EE:FF"
-          },
-          {
-            "key": "controller_mac",
-            "label": "Controller MAC to Spoof",
-            "type": "string",
-            "placeholder": "11:22:33:44:55:66"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:ps5-wake:Wake"
-          },
-          {
-            "name": "Wake",
-            "keyCode": "PLUGIN:ps5-wake:Wake"
-          }
-        ]
+        "display_name": "PlayStation 5 (BT Wake)"
       }
     },
     {
@@ -1262,100 +449,38 @@
       "version": "1.2.2",
       "author": "Harmony-NG Community",
       "description": "Control Roku streaming boxes and Roku TVs over local Wi-Fi via External Control Protocol (ECP)",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/roku-ecp",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/roku-ecp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin.tar.gz",
       "sha256": "fd3f0a53de24fcdb25b7154081d477339441c016c69713d33c3413c7ab95667e",
       "next": [
         {
           "version": "1.2.2",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-v4-time64.tar.gz",
           "sha256": "e6effd252788463c88fcedb9db50954537ec11f03245c7c37c896b97037d0332",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.2.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-linux-arm64.tar.gz",
+          "sha256": "1df0d80beb2245f7ed44a17b6e21709b7c5ef93b6e4fe9c46dac5c9412e3a602",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.2.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-linux-armhf.tar.gz",
+          "sha256": "b9f27511c87e4f6ef9c3ddb1e2770705173255c2fda5460541ab07270e2929ba",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.2.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roku-ecp-v1.2.2/roku-ecp-plugin-linux-x86_64.tar.gz",
+          "sha256": "27b60be240f8971a1162b7bcbb0843551bfacc233eb32d56411c5c6fc6af5732",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "roku",
-        "display_name": "Roku Player / TV",
-        "config_fields": [
-          {
-            "key": "ip_address",
-            "label": "Hostname / IP Address",
-            "type": "string",
-            "placeholder": "192.168.1.50"
-          },
-          {
-            "key": "port",
-            "label": "Port",
-            "type": "number",
-            "default": 8060
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "Home",
-            "keyCode": "PLUGIN:roku-ecp:Home"
-          },
-          {
-            "name": "Back",
-            "keyCode": "PLUGIN:roku-ecp:Back"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:roku-ecp:Select"
-          },
-          {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:roku-ecp:Up"
-          },
-          {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:roku-ecp:Down"
-          },
-          {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:roku-ecp:Left"
-          },
-          {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:roku-ecp:Right"
-          },
-          {
-            "name": "Play",
-            "keyCode": "PLUGIN:roku-ecp:Play"
-          },
-          {
-            "name": "Rev",
-            "keyCode": "PLUGIN:roku-ecp:Rev"
-          },
-          {
-            "name": "Fwd",
-            "keyCode": "PLUGIN:roku-ecp:Fwd"
-          },
-          {
-            "name": "InstantReplay",
-            "keyCode": "PLUGIN:roku-ecp:InstantReplay"
-          },
-          {
-            "name": "VolumeUp",
-            "keyCode": "PLUGIN:roku-ecp:VolumeUp"
-          },
-          {
-            "name": "VolumeDown",
-            "keyCode": "PLUGIN:roku-ecp:VolumeDown"
-          },
-          {
-            "name": "VolumeMute",
-            "keyCode": "PLUGIN:roku-ecp:VolumeMute"
-          },
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:roku-ecp:PowerOff"
-          },
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:roku-ecp:PowerOn"
-          }
-        ]
+        "display_name": "Roku Player / TV"
       }
     },
     {
@@ -1364,266 +489,173 @@
       "version": "1.2.0",
       "author": "Harmony-NG Community",
       "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, power state, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/samsung-tv",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
       "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
       "next": [
         {
           "version": "1.2.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
           "sha256": "9aa79a4d0ac2ed94725d80f72c0dafb311ce12e6d1ddb23745aa1d44f8af969e",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "f53aa4272fface11f14f6d8816b5c44da85ea4ae4c0821ed39171dd9a14d2951",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "abc368cf6e7ef310225075cc6359eaafe2b79e89a1e59f0bed03b5aadf77f253",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "ea8a1ab339aef6ade9452baf4dd9bd0e38421b155e6282d04b2644e7cfdaaf8f",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "samsungtv",
-        "display_name": "Samsung Smart TV",
-        "config_fields": [
-          {
-            "key": "host",
-            "label": "Hostname / IP Address",
-            "type": "string",
-            "placeholder": "192.168.1.70"
-          },
-          {
-            "key": "port",
-            "label": "Port (8002; 8001 for 2016-2017 models)",
-            "type": "number",
-            "default": 8002
-          },
-          {
-            "key": "mac",
-            "label": "MAC Address (optional, for Wake-on-LAN)",
-            "type": "string",
-            "placeholder": "learned while the TV is on"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:samsung-tv:PowerOn"
-          },
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:samsung-tv:PowerOff"
-          },
-          {
-            "name": "PowerToggle",
-            "keyCode": "PLUGIN:samsung-tv:PowerToggle"
-          },
-          {
-            "name": "Connect",
-            "keyCode": "PLUGIN:samsung-tv:Connect"
-          },
-          {
-            "name": "Disconnect",
-            "keyCode": "PLUGIN:samsung-tv:Disconnect"
-          },
-          {
-            "name": "Home",
-            "keyCode": "PLUGIN:samsung-tv:Home"
-          },
-          {
-            "name": "Back",
-            "keyCode": "PLUGIN:samsung-tv:Back"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:samsung-tv:Select"
-          },
-          {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:samsung-tv:Up"
-          },
-          {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:samsung-tv:Down"
-          },
-          {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:samsung-tv:Left"
-          },
-          {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:samsung-tv:Right"
-          },
-          {
-            "name": "VolumeUp",
-            "keyCode": "PLUGIN:samsung-tv:VolumeUp"
-          },
-          {
-            "name": "VolumeDown",
-            "keyCode": "PLUGIN:samsung-tv:VolumeDown"
-          },
-          {
-            "name": "VolumeMute",
-            "keyCode": "PLUGIN:samsung-tv:VolumeMute"
-          },
-          {
-            "name": "ChannelUp",
-            "keyCode": "PLUGIN:samsung-tv:ChannelUp"
-          },
-          {
-            "name": "ChannelDown",
-            "keyCode": "PLUGIN:samsung-tv:ChannelDown"
-          },
-          {
-            "name": "Menu",
-            "keyCode": "PLUGIN:samsung-tv:Menu"
-          },
-          {
-            "name": "Info",
-            "keyCode": "PLUGIN:samsung-tv:Info"
-          },
-          {
-            "name": "Guide",
-            "keyCode": "PLUGIN:samsung-tv:Guide"
-          },
-          {
-            "name": "Play",
-            "keyCode": "PLUGIN:samsung-tv:Play"
-          },
-          {
-            "name": "Pause",
-            "keyCode": "PLUGIN:samsung-tv:Pause"
-          },
-          {
-            "name": "Stop",
-            "keyCode": "PLUGIN:samsung-tv:Stop"
-          },
-          {
-            "name": "FastForward",
-            "keyCode": "PLUGIN:samsung-tv:FastForward"
-          },
-          {
-            "name": "Rewind",
-            "keyCode": "PLUGIN:samsung-tv:Rewind"
-          },
-          {
-            "name": "Record",
-            "keyCode": "PLUGIN:samsung-tv:Record"
-          },
-          {
-            "name": "0",
-            "keyCode": "PLUGIN:samsung-tv:0"
-          },
-          {
-            "name": "1",
-            "keyCode": "PLUGIN:samsung-tv:1"
-          },
-          {
-            "name": "2",
-            "keyCode": "PLUGIN:samsung-tv:2"
-          },
-          {
-            "name": "3",
-            "keyCode": "PLUGIN:samsung-tv:3"
-          },
-          {
-            "name": "4",
-            "keyCode": "PLUGIN:samsung-tv:4"
-          },
-          {
-            "name": "5",
-            "keyCode": "PLUGIN:samsung-tv:5"
-          },
-          {
-            "name": "6",
-            "keyCode": "PLUGIN:samsung-tv:6"
-          },
-          {
-            "name": "7",
-            "keyCode": "PLUGIN:samsung-tv:7"
-          },
-          {
-            "name": "8",
-            "keyCode": "PLUGIN:samsung-tv:8"
-          },
-          {
-            "name": "9",
-            "keyCode": "PLUGIN:samsung-tv:9"
-          },
-          {
-            "name": "Red",
-            "keyCode": "PLUGIN:samsung-tv:Red"
-          },
-          {
-            "name": "Green",
-            "keyCode": "PLUGIN:samsung-tv:Green"
-          },
-          {
-            "name": "Yellow",
-            "keyCode": "PLUGIN:samsung-tv:Yellow"
-          },
-          {
-            "name": "Blue",
-            "keyCode": "PLUGIN:samsung-tv:Blue"
-          },
-          {
-            "name": "Input",
-            "keyCode": "PLUGIN:samsung-tv:Input"
-          },
-          {
-            "name": "HDMI 1",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 1"
-          },
-          {
-            "name": "HDMI 2",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 2"
-          },
-          {
-            "name": "HDMI 3",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 3"
-          },
-          {
-            "name": "HDMI 4",
-            "keyCode": "PLUGIN:samsung-tv:HDMI 4"
-          },
-          {
-            "name": "Exit",
-            "keyCode": "PLUGIN:samsung-tv:Exit"
-          },
-          {
-            "name": "Tools",
-            "keyCode": "PLUGIN:samsung-tv:Tools"
-          },
-          {
-            "name": "Captions",
-            "keyCode": "PLUGIN:samsung-tv:Captions"
-          },
-          {
-            "name": "LastChannel",
-            "keyCode": "PLUGIN:samsung-tv:LastChannel"
-          },
-          {
-            "name": "ChannelList",
-            "keyCode": "PLUGIN:samsung-tv:ChannelList"
-          },
-          {
-            "name": "YouTube",
-            "keyCode": "PLUGIN:samsung-tv:app:youtube"
-          },
-          {
-            "name": "Netflix",
-            "keyCode": "PLUGIN:samsung-tv:app:netflix"
-          },
-          {
-            "name": "Prime Video",
-            "keyCode": "PLUGIN:samsung-tv:app:prime"
-          },
-          {
-            "name": "Disney+",
-            "keyCode": "PLUGIN:samsung-tv:app:disney"
-          },
-          {
-            "name": "Spotify",
-            "keyCode": "PLUGIN:samsung-tv:app:spotify"
-          },
-          {
-            "name": "Apple TV",
-            "keyCode": "PLUGIN:samsung-tv:app:appletv"
-          }
-        ]
+        "display_name": "Samsung Smart TV"
+      }
+    },
+    {
+      "id": "sky-q",
+      "name": "Sky Q",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "derFrink",
+      "description": "Sky Q receivers over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sky-q",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin.tar.gz",
+      "sha256": "8faeb745cc9cc6d69d7fad17f05c61107e64f673f1dad821e4eb6cc90639f328",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-v4-time64.tar.gz",
+          "sha256": "8a9a90db8508a956861fcf93b1974319b0bcb3899e9d007378a184f086244325",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-linux-arm64.tar.gz",
+          "sha256": "ac89ca52b5d3d6ad07c68f4a3b4adb08ac47cc032ad4c8713228894eb964a826",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-linux-armhf.tar.gz",
+          "sha256": "3a7f2180b7d4fadf64c561a0b15111d0f45083b3c162f43f2352840c0fff4e2b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sky-q-v0.1.0/sky-q-plugin-linux-x86_64.tar.gz",
+          "sha256": "055b4e17d6a6ca8fc4912bbb14ef21d634e4f558c6a024e845a0caaaa001cc5b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "sky_q",
+        "display_name": "Sky Q Receiver"
+      }
+    },
+    {
+      "id": "sonos-upnp",
+      "name": "Sonos (UPnP)",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Sonos speakers (S1 and S2) over their local UPnP control: volume that ramps while the key is held, play, pause, skip and seek, My Sonos favourites, line-in and TV, grouping, shuffle, repeat, sleep timer, bass, treble, loudness, night mode and speech enhancement. Finds a room by name and sends each command to the right speaker of its group.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sonos-upnp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin.tar.gz",
+      "sha256": "82644dd2154b6214053ec0152ddbfa2d309017d57bea82d1308d1ee42d0ad498",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-v4-time64.tar.gz",
+          "sha256": "09db40c4630df0ba3e0b9b12d6d69c7d4ea3ff8395e1636fe1e46b32379b3d7f",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-arm64.tar.gz",
+          "sha256": "c9a00f502ab9893c7e4c37c4ff6bc059e50cd7972146d5fb121c16bd29296331",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-armhf.tar.gz",
+          "sha256": "01bf12b2d87de2695c6886ef5e934b27a83350e62756849108ffc4ebc47084d2",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-x86_64.tar.gz",
+          "sha256": "32fd997058d5100903c6f02088922d876d240b8b685ff6adb2fc317d4516ad20",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "sonos",
+        "display_name": "Sonos Speaker"
+      }
+    },
+    {
+      "id": "sony-audio",
+      "name": "Sony Audio Receiver (AVR)",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Two-way local network control, Wake-on-LAN, and SSDP auto-discovery for Sony Audio Control API receivers, soundbars, and speakers (STR-AN1000, TA-AN1000, STR-AZ, STR-DN, HT-A, HT-ST, HT-Z, HT-G, SRS).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-audio",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin.tar.gz",
+      "sha256": "da5484f252c1e6ff8f0ad7fe9dab0cae62138bafc44b12fbf3fd148244946f2a",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-v4-time64.tar.gz",
+          "sha256": "3699b5c699c34d7493e8a1b756ad8a2290b108a27f553700e294a351be471d41",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-arm64.tar.gz",
+          "sha256": "4726b8f98b357060704796e3326c526dff64b92f2d877a5bdcfc8667a6832735",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-armhf.tar.gz",
+          "sha256": "a81e026a38a0a2c128eef7d69bc1fd1c5e57d33f639bd9cad9ae7c3346e9bc70",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-x86_64.tar.gz",
+          "sha256": "acc51bb2ef3e589a2e114a4ee573d164d460814a0f3fc1a89dbabd6b7f87301d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "sonyaudio",
+        "display_name": "Sony Audio Receiver / Soundbar"
       }
     },
     {
@@ -1632,242 +664,38 @@
       "version": "1.0.1",
       "author": "Harmony-NG Community",
       "description": "Control Sony Bravia TVs (2013 and later) with their IP control API and a pre-shared key: every remote key, power on and off, HDMI inputs, text, and Wake-on-LAN.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/sony-bravia",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-bravia",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
       "sha256": "56bc952a3922806c5bd5a9f9bffc419ab50c04fd55dcebdc590039884661d38c",
       "next": [
         {
           "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
           "sha256": "1c85237ab310f2e598356f042bbebc0a1fe7978be9db917a28b2b0b60d38ec04",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-arm64.tar.gz",
+          "sha256": "9ca47194e1470e9f46464e3df8e849bc58fedc6031946891316dc1b90db28eaa",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-armhf.tar.gz",
+          "sha256": "dfc328f85743eb4faef8e994b797baf650890b581d04fd7521f1bba41436cf4a",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-x86_64.tar.gz",
+          "sha256": "225090e1e31ae1d4a5b68b323a883fd7f667db708c78f58440ec051d18c9f17c",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "sonybravia",
-        "display_name": "Sony Bravia TV",
-        "config_fields": [
-          {
-            "key": "host",
-            "label": "Hostname / IP Address",
-            "type": "string",
-            "placeholder": "192.168.1.90"
-          },
-          {
-            "key": "psk",
-            "label": "Pre-Shared Key (TV: Network > IP control)",
-            "type": "password",
-            "placeholder": "0000"
-          },
-          {
-            "key": "mac",
-            "label": "MAC Address (optional, for Wake-on-LAN)",
-            "type": "string",
-            "placeholder": "learned while the TV is on"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:sony-bravia:PowerOn"
-          },
-          {
-            "name": "PowerOff",
-            "keyCode": "PLUGIN:sony-bravia:PowerOff"
-          },
-          {
-            "name": "PowerToggle",
-            "keyCode": "PLUGIN:sony-bravia:PowerToggle"
-          },
-          {
-            "name": "Home",
-            "keyCode": "PLUGIN:sony-bravia:Home"
-          },
-          {
-            "name": "Back",
-            "keyCode": "PLUGIN:sony-bravia:Back"
-          },
-          {
-            "name": "Select",
-            "keyCode": "PLUGIN:sony-bravia:Select"
-          },
-          {
-            "name": "DirectionUp",
-            "keyCode": "PLUGIN:sony-bravia:Up"
-          },
-          {
-            "name": "DirectionDown",
-            "keyCode": "PLUGIN:sony-bravia:Down"
-          },
-          {
-            "name": "DirectionLeft",
-            "keyCode": "PLUGIN:sony-bravia:Left"
-          },
-          {
-            "name": "DirectionRight",
-            "keyCode": "PLUGIN:sony-bravia:Right"
-          },
-          {
-            "name": "VolumeUp",
-            "keyCode": "PLUGIN:sony-bravia:VolumeUp"
-          },
-          {
-            "name": "VolumeDown",
-            "keyCode": "PLUGIN:sony-bravia:VolumeDown"
-          },
-          {
-            "name": "VolumeMute",
-            "keyCode": "PLUGIN:sony-bravia:VolumeMute"
-          },
-          {
-            "name": "Volume",
-            "keyCode": "PLUGIN:sony-bravia:Volume",
-            "range": [
-              0,
-              100
-            ]
-          },
-          {
-            "name": "ChannelUp",
-            "keyCode": "PLUGIN:sony-bravia:ChannelUp"
-          },
-          {
-            "name": "ChannelDown",
-            "keyCode": "PLUGIN:sony-bravia:ChannelDown"
-          },
-          {
-            "name": "Menu",
-            "keyCode": "PLUGIN:sony-bravia:Menu"
-          },
-          {
-            "name": "Info",
-            "keyCode": "PLUGIN:sony-bravia:Info"
-          },
-          {
-            "name": "Guide",
-            "keyCode": "PLUGIN:sony-bravia:Guide"
-          },
-          {
-            "name": "Play",
-            "keyCode": "PLUGIN:sony-bravia:Play"
-          },
-          {
-            "name": "Pause",
-            "keyCode": "PLUGIN:sony-bravia:Pause"
-          },
-          {
-            "name": "Stop",
-            "keyCode": "PLUGIN:sony-bravia:Stop"
-          },
-          {
-            "name": "FastForward",
-            "keyCode": "PLUGIN:sony-bravia:FastForward"
-          },
-          {
-            "name": "Rewind",
-            "keyCode": "PLUGIN:sony-bravia:Rewind"
-          },
-          {
-            "name": "Record",
-            "keyCode": "PLUGIN:sony-bravia:Record"
-          },
-          {
-            "name": "0",
-            "keyCode": "PLUGIN:sony-bravia:0"
-          },
-          {
-            "name": "1",
-            "keyCode": "PLUGIN:sony-bravia:1"
-          },
-          {
-            "name": "2",
-            "keyCode": "PLUGIN:sony-bravia:2"
-          },
-          {
-            "name": "3",
-            "keyCode": "PLUGIN:sony-bravia:3"
-          },
-          {
-            "name": "4",
-            "keyCode": "PLUGIN:sony-bravia:4"
-          },
-          {
-            "name": "5",
-            "keyCode": "PLUGIN:sony-bravia:5"
-          },
-          {
-            "name": "6",
-            "keyCode": "PLUGIN:sony-bravia:6"
-          },
-          {
-            "name": "7",
-            "keyCode": "PLUGIN:sony-bravia:7"
-          },
-          {
-            "name": "8",
-            "keyCode": "PLUGIN:sony-bravia:8"
-          },
-          {
-            "name": "9",
-            "keyCode": "PLUGIN:sony-bravia:9"
-          },
-          {
-            "name": "Red",
-            "keyCode": "PLUGIN:sony-bravia:Red"
-          },
-          {
-            "name": "Green",
-            "keyCode": "PLUGIN:sony-bravia:Green"
-          },
-          {
-            "name": "Yellow",
-            "keyCode": "PLUGIN:sony-bravia:Yellow"
-          },
-          {
-            "name": "Blue",
-            "keyCode": "PLUGIN:sony-bravia:Blue"
-          },
-          {
-            "name": "Input",
-            "keyCode": "PLUGIN:sony-bravia:Input"
-          },
-          {
-            "name": "HDMI 1",
-            "keyCode": "PLUGIN:sony-bravia:HDMI 1"
-          },
-          {
-            "name": "HDMI 2",
-            "keyCode": "PLUGIN:sony-bravia:HDMI 2"
-          },
-          {
-            "name": "HDMI 3",
-            "keyCode": "PLUGIN:sony-bravia:HDMI 3"
-          },
-          {
-            "name": "HDMI 4",
-            "keyCode": "PLUGIN:sony-bravia:HDMI 4"
-          },
-          {
-            "name": "Exit",
-            "keyCode": "PLUGIN:sony-bravia:Exit"
-          },
-          {
-            "name": "Options",
-            "keyCode": "PLUGIN:sony-bravia:Options"
-          },
-          {
-            "name": "Captions",
-            "keyCode": "PLUGIN:sony-bravia:Captions"
-          },
-          {
-            "name": "Netflix",
-            "keyCode": "PLUGIN:sony-bravia:Netflix"
-          },
-          {
-            "name": "ActionMenu",
-            "keyCode": "PLUGIN:sony-bravia:ActionMenu"
-          }
-        ]
+        "display_name": "Sony Bravia TV"
       }
     },
     {
@@ -1876,57 +704,93 @@
       "version": "1.1.0",
       "author": "Harmony-NG Community",
       "description": "Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 or Pro Controller 2",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/switch2-wake",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/switch2-wake",
       "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.1.0/switch2-wake-plugin.tar.gz",
       "sha256": "286fc1e20942149dd201f60acce35eb5a8214896daeca8f522ac57b3ce5a88c0",
       "next": [
         {
           "version": "1.2.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
           "sha256": "4d9ab87f068f31d7d6ad794e4a16098b11ff6f7b4ef8c56c709f672d9f3a7b3f",
           "min_harmony_version": "4.0.0"
         },
         {
           "version": "1.2.0",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
           "sha256": "b65eaa671a82b3d03339c8c9981283dc229fe49130ec8c98a8d34ca973e1bdac",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-linux-arm64.tar.gz",
+          "sha256": "00da8759cfda90be12b50c8c43a3ed24b3617155b520c9e291d6685af07b05f5",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-linux-armhf.tar.gz",
+          "sha256": "56e90954b1ec83c4ec41c69ad047fe174ae3cb1294deaf3fc8293275e857cedc",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-linux-x86_64.tar.gz",
+          "sha256": "f75b1e472efb39a7f506128992809a8efcf573cf1148ea6c7343dc79b586436c",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "switch2",
-        "display_name": "Nintendo Switch 2 (BT Wake)",
-        "config_fields": [
-          {
-            "key": "switch_mac",
-            "label": "Switch 2 Bluetooth MAC Address",
-            "type": "string",
-            "placeholder": "98:E2:55:99:1F:97"
-          },
-          {
-            "key": "controller_mac",
-            "label": "Paired Controller MAC Address",
-            "type": "string",
-            "placeholder": "11:22:33:44:55:66"
-          },
-          {
-            "key": "controller_pid",
-            "label": "Controller Type (2066 Joy-Con 2 L, 2067 Joy-Con 2 R, 2069 Pro Controller 2)",
-            "type": "string",
-            "placeholder": "2066"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:switch2-wake:Wake"
-          },
-          {
-            "name": "Wake",
-            "keyCode": "PLUGIN:switch2-wake:Wake"
-          }
-        ]
+        "display_name": "Nintendo Switch 2 (BT Wake)"
+      }
+    },
+    {
+      "id": "wiim",
+      "name": "WiiM / LinkPlay",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "derFrink",
+      "description": "WiiM streamers and speakers (Mini, Pro, Amp, Ultra, Sound, ...) and other LinkPlay devices over their local HTTP API: play, pause, skip, volume that steps while a key is held, mute, presets 1-12, inputs, and the device's state (playing, volume, mute, source).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wiim",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin.tar.gz",
+      "sha256": "a6d56ce37dd16059894633e4d6314890268a1fe44c912e29a4df247fb51d8e42",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-v4-time64.tar.gz",
+          "sha256": "ef595a88933a51b3a6b2fe0c2dc4acfa13254406ef692a15dab434ebdd396e90",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-linux-arm64.tar.gz",
+          "sha256": "f886c3daa88aa227dc0588b2cb1b0e25bf11085a7e5fd2c130400b920aa1705a",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-linux-armhf.tar.gz",
+          "sha256": "c659cfe7e5e7e44edf4875db09598d013574cf85bac5a8db01c74c460ddacde8",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.0/wiim-plugin-linux-x86_64.tar.gz",
+          "sha256": "fa53bc3b919b013f5e548661cb735907078c7b1b7d6bcaae0cf1ab75a2befa5d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "wiim",
+        "display_name": "WiiM / LinkPlay Streamer"
       }
     },
     {
@@ -1935,46 +799,38 @@
       "version": "1.0.1",
       "author": "Harmony-NG Community",
       "description": "Turn on PCs, NAS, TVs and consoles with Wake-on-LAN. Add a Wake-on-LAN device, or give any device a command with keyCode PLUGIN:wol:<MAC>.",
-      "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/wol",
-      "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wol",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
       "sha256": "d6f9cff38c531a6749fa7df40d4b55a30fb122d92c15e4a15422f030c4b95e49",
       "next": [
         {
           "version": "1.0.1",
-          "download_url": "https://github.com/iranl/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
           "sha256": "2c40a4f72074ba76dc9becf79ef6f6dd5beba88accc618af693467ad415e9a34",
           "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-linux-arm64.tar.gz",
+          "sha256": "b7e9385b9d60bc4bd7b9b1ff997bd9994a3f83dc63adaeb1d0335b6972b5a3d8",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-linux-armhf.tar.gz",
+          "sha256": "6c9968142c5d15d3e4d6543ae28236cc15985546dc18f73fadb583d557b6411f",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-linux-x86_64.tar.gz",
+          "sha256": "83dcb675261afac652a21bb650d326a3dbbbc43fedc41542356d86252861d4f2",
+          "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "wol",
-        "display_name": "Wake-on-LAN Device",
-        "config_fields": [
-          {
-            "key": "mac",
-            "label": "MAC Address",
-            "type": "string",
-            "placeholder": "AA:BB:CC:DD:EE:FF"
-          },
-          {
-            "key": "host",
-            "label": "Hostname / IP Address (optional, for Find MAC)",
-            "type": "string",
-            "placeholder": "192.168.1.20"
-          },
-          {
-            "key": "broadcast",
-            "label": "Broadcast Address (optional)",
-            "type": "string",
-            "placeholder": "255.255.255.255"
-          }
-        ],
-        "default_commands": [
-          {
-            "name": "PowerOn",
-            "keyCode": "PLUGIN:wol:PowerOn"
-          }
-        ]
+        "display_name": "Wake-on-LAN Device"
       }
     }
   ]

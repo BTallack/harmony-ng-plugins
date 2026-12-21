@@ -48,4 +48,19 @@ for e in (p1, p2, p3):
             same_min = [b for b in e['next'] if 'platform' not in b and b.get('min_harmony_version') == n.get('min_harmony_version')]
             ref = same_min[0] if same_min else e
             assert gr.version_tuple(n['version']) <= gr.version_tuple(ref['version']), (n, ref)
+
+# catalog_device_definition strips config_fields/commands and keeps only pre-install display fields
+full_manifest = {
+    'id': 'p',
+    'device_definition': {
+        'device_type': 'tv',
+        'display_name': 'My TV',
+        'config_fields': [{'key': 'host', 'label': 'IP', 'type': 'string'}],
+        'default_commands': [{'name': 'PowerOn', 'keyCode': 'PLUGIN:p:PowerOn'}],
+        'optional_commands': [{'name': 'Mute', 'keyCode': 'PLUGIN:p:Mute'}],
+    },
+}
+assert gr.catalog_device_definition(full_manifest) == {'device_type': 'tv', 'display_name': 'My TV'}
+assert gr.catalog_device_definition({'id': 'p', 'device_definition': {}}) is None
+assert gr.catalog_device_definition({'id': 'p'}) is None
 print('[+] gen_repository top level and next releases: all checks passed')

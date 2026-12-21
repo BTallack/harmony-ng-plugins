@@ -27,9 +27,11 @@ import json
 import os
 import sys
 
-BASE = 'https://github.com/iranl/harmony-ng-plugins'
+BASE = 'https://github.com/Harmony-NG/harmony-ng-plugins'
 RELEASE_KEYS = ('version', 'download_url', 'sha256', 'min_harmony_version')
+CATALOG_DD_KEYS = ('device_type', 'display_name')
 TIME64 = 'v4-time64'
+EXTRA_PLATFORMS = (TIME64, 'linux-arm64', 'linux-armhf', 'linux-x86_64')
 
 
 def next_blocks(entry):
@@ -43,6 +45,16 @@ def version_tuple(v):
 
 def release_of(entry):
     return {k: entry[k] for k in RELEASE_KEYS if k in entry}
+
+
+def catalog_device_definition(manifest):
+    """Keep only pre-install display fields from device_definition; the Hub reads the rest from
+    the installed plugin's manifest.json."""
+    dd = (manifest or {}).get('device_definition')
+    if not isinstance(dd, dict):
+        return None
+    slim = {k: dd[k] for k in CATALOG_DD_KEYS if k in dd}
+    return slim or None
 
 
 def place_release(entry, prev):
@@ -64,17 +76,25 @@ def place_release(entry, prev):
     return placed
 
 
-def add_time64(entry, prev, block):
-    """The v4-time64 release block at the end of entry's "next", after the time64 blocks of prev
-    with a lower minimum (as place_release keeps v4 releases for Hubs below a raised minimum)"""
+def add_platform_block(entry, prev, block, platform):
+    """Add a platform-specific release block at the end of entry's "next", keeping blocks of prev
+    for the same platform with a lower minimum."""
     new_min = version_tuple(block.get('min_harmony_version'))
-    kept = [n for n in next_blocks(prev) if n.get('platform') == TIME64
+    non_plat = [n for n in next_blocks(entry) if 'platform' not in n]
+    other_plat = [n for n in next_blocks(entry) if n.get('platform') not in (None, platform)]
+    kept = [n for n in next_blocks(prev) if n.get('platform') == platform
             and version_tuple(n.get('min_harmony_version')) < new_min]
     placed = {k: v for k, v in entry.items() if k not in ('next', 'device_definition')}
-    placed['next'] = [n for n in next_blocks(entry) if 'platform' not in n] + kept + [block]
+    placed['next'] = non_plat + other_plat + kept + [block]
     if 'device_definition' in entry:
         placed['device_definition'] = entry['device_definition']
     return placed
+
+
+def add_time64(entry, prev, block):
+    """The v4-time64 release block at the end of entry's "next", after the time64 blocks of prev
+    with a lower minimum (as place_release keeps v4 releases for Hubs below a raised minimum)"""
+    return add_platform_block(entry, prev, block, TIME64)
 
 
 def main():
@@ -97,19 +117,21 @@ def main():
         entry['download_url'] = f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin.tar.gz'
         with open(archive, 'rb') as f:
             entry['sha256'] = hashlib.sha256(f.read()).hexdigest()
-        if 'device_definition' in m:
-            entry['device_definition'] = m['device_definition']
+        dd = catalog_device_definition(m)
+        if dd:
+            entry['device_definition'] = dd
         placed = place_release(entry, previous.get(pid))
-        t64 = os.path.join(archives, f'{pid}-plugin-{TIME64}.tar.gz')
-        if os.path.isfile(t64):
-            block = {'version': m['version'],
-                     'download_url': f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin-{TIME64}.tar.gz'}
-            with open(t64, 'rb') as f:
-                block['sha256'] = hashlib.sha256(f.read()).hexdigest()
-            if 'min_harmony_version' in m:
-                block['min_harmony_version'] = m['min_harmony_version']
-            block['platform'] = TIME64
-            placed = add_time64(placed, previous.get(pid), block)
+        for plat in EXTRA_PLATFORMS:
+            plat_archive = os.path.join(archives, f'{pid}-plugin-{plat}.tar.gz')
+            if os.path.isfile(plat_archive):
+                block = {'version': m['version'],
+                         'download_url': f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin-{plat}.tar.gz'}
+                with open(plat_archive, 'rb') as f:
+                    block['sha256'] = hashlib.sha256(f.read()).hexdigest()
+                if 'min_harmony_version' in m:
+                    block['min_harmony_version'] = m['min_harmony_version']
+                block['platform'] = plat
+                placed = add_platform_block(placed, previous.get(pid), block, plat)
         plugins.append(placed)
     repo['plugins'] = plugins
     with open(repo_path, 'w', encoding='utf-8', newline='\n') as f:
