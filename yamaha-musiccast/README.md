@@ -10,8 +10,9 @@ Two-way local network control, native UDP push events, Wake-on-LAN, and SSDP aut
 
 ## Features
 - **Native UDP push events:** Advertises an ephemeral UDP port via `X-AppName: MusicCast/1.0` and `X-AppPort` headers (renewed every 5 minutes) for instant `device_state` updates with zero aggressive polling; slow fallback poll covers networks blocking inbound UDP.
-- **Dynamic volume scaling:** Reads actual `max_volume` from `getStatus` (`161` on AVRs, `60` on soundbars), clamps `Volume` slider values, and normalizes `0.0..1.0`.
-- **NetUSB playback state:** Reports `"playing": "playing"|"paused"|"stopped"` on `spotify`, `airplay`, `net_radio`, `server`, `usb`, `tidal`, `deezer`, `qobuz`, `pandora`, and `bluetooth`.
+- **Dynamic volume scaling:** Maps the `0–100%` `Volume` slider linearly onto `max_volume` read from `getStatus` (`161` on AVRs, `60` on soundbars) and normalizes reported volume to `0.0..1.0`.
+- **NetUSB playback state:** Reports `"playing": "playing"|"paused"|"idle"` (`stop` maps to `"idle"` per Hub `device_state.c`) on `spotify`, `airplay`, `net_radio`, `server`, `usb`, `tidal`, `deezer`, `qobuz`, `pandora`, and `bluetooth`.
+- **Two-way `device_state` hardening:** Streams loopback `GET /api/inventory` (`HTTP/1.0`, no total response size cap, string-aware `inputs` parsing), reports **only** devices with `"stateSource": "plugin"`, backs off on offline receivers (`15 s` → `30 s` → `60 s`), re-resolves hostnames to match UDP push source IPs, and strictly obeys the Hub's ≥1.1 s rate limit.
 - **Multi-zone:** Supports `main`, `zone2`, `zone3`, `zone4` (also accepts `1`..`4`).
 - **Wake-on-LAN:** Auto-learns MAC from ARP (`mac-<host>`) and falls back to WoL on `PowerOn` when unreachable (plus explicit `WakeOnLan`).
 - **Auto-discovery & probing:**

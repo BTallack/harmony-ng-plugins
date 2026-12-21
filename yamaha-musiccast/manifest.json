@@ -13,7 +13,8 @@
   ],
   "pairing": {
     "supported": true,
-    "type": "discover",
+    "type": "listen",
+    "requires_host": false,
     "timeout_s": 10,
     "title": "Discover Yamaha MusicCast",
     "button_label": "Auto-discover on LAN",
@@ -55,7 +56,7 @@
       { "name": "PowerToggle", "keyCode": "PLUGIN:yamaha-musiccast:PowerToggle" },
       { "name": "VolumeUp", "keyCode": "PLUGIN:yamaha-musiccast:VolumeUp" },
       { "name": "VolumeDown", "keyCode": "PLUGIN:yamaha-musiccast:VolumeDown" },
-      { "name": "Volume", "keyCode": "PLUGIN:yamaha-musiccast:Volume", "range": [0, 161] },
+      { "name": "Volume", "keyCode": "PLUGIN:yamaha-musiccast:Volume", "range": [0, 100] },
       { "name": "MuteOn", "keyCode": "PLUGIN:yamaha-musiccast:MuteOn" },
       { "name": "MuteOff", "keyCode": "PLUGIN:yamaha-musiccast:MuteOff" },
       { "name": "MuteToggle", "keyCode": "PLUGIN:yamaha-musiccast:MuteToggle" },

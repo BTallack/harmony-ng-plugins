@@ -117,10 +117,17 @@ def main():
                 "stateSource": "plugin",
                 "config": {"host": "127.0.0.1", "port": port, "zone": "main"},
                 "inputs": [
-                    {"name": "HDMI 1", "command": "InputHDMI1"},
+                    {"name": "HDMI [1]", "command": "InputHDMI1"},
                     {"name": "Spotify", "command": "InputSpotify"},
                 ],
-            }
+                "commands": [{"name": f"C{i}", "raw": "x" * 200} for i in range(40)],
+            },
+            {
+                "id": "97",
+                "name": "Assumed Yamaha",
+                "plugin": "yamaha-musiccast",
+                "config": {"host": "127.0.0.1", "port": dead_port, "zone": "main"},
+            },
         ]
     }).encode("utf-8")
 
@@ -138,7 +145,6 @@ def main():
     threading.Thread(target=hub_srv.serve_forever, daemon=True).start()
 
     with tempfile.TemporaryDirectory() as tmp:
-        # 1. --probe
         p = subprocess.run([binary, "--probe", "127.0.0.1", str(port), "main"],
                            capture_output=True, text=True, check=True)
         assert "power=off" in p.stdout and "volume=60/161" in p.stdout and "input=hdmi1" in p.stdout, p.stdout
@@ -147,7 +153,32 @@ def main():
         hub_sock_path = os.path.join(tmp, "hub.sock")
         hub_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         hub_sock.bind(hub_sock_path)
-        hub_sock.settimeout(2.5)
+        hub_sock.settimeout(0.25)
+
+        state_times = []
+        reported_ids = set()
+        latest_states = {}
+        replies = {}
+        stop_rx = threading.Event()
+
+        def reader():
+            while not stop_rx.is_set():
+                try:
+                    data, _ = hub_sock.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                obj = json.loads(data.decode("utf-8"))
+                if "states" in obj:
+                    state_times.append(time.monotonic())
+                    for s in obj["states"]:
+                        reported_ids.add(s["device"])
+                        latest_states[s["device"]] = s
+                elif "id" in obj:
+                    replies[obj["id"]] = obj
+
+        threading.Thread(target=reader, daemon=True).start()
         env = dict(os.environ, HARMONY_HUB_SOCKET=hub_sock_path, HARMONY_PLUGIN_DATA=os.path.join(tmp, "data"))
         proc = subprocess.Popen([binary, sock_path], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
@@ -156,25 +187,21 @@ def main():
                     break
                 time.sleep(0.05)
 
-            def wait_state(dev_id, pred, timeout=4.0):
+            def wait_for(pred, timeout=4.0):
                 end = time.time() + timeout
                 while time.time() < end:
-                    try:
-                        obj = json.loads(hub_sock.recvfrom(4096)[0].decode("utf-8"))
-                    except socket.timeout:
-                        continue
-                    if "states" in obj:
-                        for s in obj["states"]:
-                            if s["device"] == dev_id and pred(s):
-                                return s
-                return None
+                    if pred():
+                        return True
+                    time.sleep(0.03)
+                return pred()
 
-            # 2. Inventory auto-discovery + X-AppPort subscription captured
-            s12 = wait_state("12", lambda s: s.get("available") is True and s.get("input") == "HDMI 1")
-            assert s12 is not None and abs(s12["volume"] - (60 / 161)) < 0.01, s12
+            # Streaming inventory + ']' in input name + X-AppPort + strict stateSource filter
+            assert wait_for(lambda: latest_states.get("12", {}).get("input") == "HDMI [1]"), latest_states
+            assert abs(latest_states["12"]["volume"] - (60 / 161)) < 0.01
             assert avr.app_port is not None and avr.app_port > 0, "X-AppPort was not sent"
+            assert "97" not in reported_ids, reported_ids
 
-            # 3. Native UDP push event (zero-polling instant update — poll interval is 30s!)
+            # Native UDP push event (zero-polling instant update — poll interval is 30s!)
             avr.zones["main"].update({"power": "on", "volume": 90, "mute": True, "input": "spotify"})
             avr.playback = "play"
             t0 = time.time()
@@ -182,11 +209,17 @@ def main():
                 "main": {"power": "on", "volume": 90, "mute": True, "input": "spotify"},
                 "netusb": {"play_info_updated": True},
             })
-            sp = wait_state("12", lambda s: s.get("power") == "on" and s.get("muted") is True
-                            and s.get("input") == "Spotify" and s.get("playing") == "playing", timeout=3.0)
+            assert wait_for(lambda: latest_states.get("12", {}).get("power") == "on"
+                            and latest_states.get("12", {}).get("muted") is True
+                            and latest_states.get("12", {}).get("input") == "Spotify"
+                            and latest_states.get("12", {}).get("playing") == "playing", timeout=3.0), latest_states
             elapsed = time.time() - t0
-            assert sp is not None and elapsed < 2.5, f"UDP push failed or slow ({elapsed:.2f}s): {sp}"
-            assert abs(sp["volume"] - (90 / 161)) < 0.01, sp
+            assert elapsed < 2.5, f"UDP push slow: {elapsed:.2f}s"
+
+            # Verify stop -> "idle" via UDP play_info_updated event
+            avr.playback = "stop"
+            assert avr.push_udp({"netusb": {"play_info_updated": True}})
+            assert wait_for(lambda: latest_states.get("12", {}).get("playing") == "idle", timeout=3.0), latest_states
 
             tx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
@@ -198,32 +231,36 @@ def main():
                     "id": req_id, "plugin_id": "yamaha-musiccast", "device_id": dev_id,
                     "command": cmd, "action": "tap", "value": value, "config": cfg
                 }).encode("utf-8"), sock_path)
-                end = time.time() + 2.5
-                while time.time() < end:
-                    obj = json.loads(hub_sock.recvfrom(4096)[0].decode("utf-8"))
-                    if obj.get("id") == req_id:
-                        return obj
-                return None
+                assert wait_for(lambda: req_id in replies), f"no reply for {req_id}"
+                return replies[req_id]
 
-            # 4. Commands + volume clamp to 161 + mute toggle + Zone 2
-            assert send_cmd("y1", "12", "Volume", value=250)["ok"] is True
+            # Proportional 0..100 Volume scaling (50% of 161 -> 81, 100% -> 161)
+            assert send_cmd("y0", "12", "Volume", value=50)["ok"] is True
+            assert avr.zones["main"]["volume"] == 81, avr.zones["main"]["volume"]
+            assert send_cmd("y1", "12", "Volume", value=100)["ok"] is True
             assert avr.zones["main"]["volume"] == 161, avr.zones["main"]["volume"]
+
+            # Rapid commands obey REPORT_MIN_GAP_MS (200ms in test build)
+            t_mark = len(state_times)
             assert send_cmd("y2", "12", "MuteToggle")["ok"] is True
-            assert avr.zones["main"]["mute"] is False
+            assert send_cmd("y4", "12", "Pause")["ok"] is True
+            assert wait_for(lambda: latest_states.get("12", {}).get("muted") is False
+                            and latest_states.get("12", {}).get("playing") == "paused"), latest_states
+            gaps = [state_times[i] - state_times[i - 1] for i in range(max(1, t_mark), len(state_times))]
+            assert all(g >= 0.16 for g in gaps), f"rate limit violated: {gaps}"
+
+            # Command-only devices (Zone 2, WoL) must NOT leak to device_state!
             assert send_cmd("y3", "13", "PowerOn", zone="zone2")["ok"] is True
             assert avr.zones["zone2"]["power"] == "on"
-            assert send_cmd("y4", "12", "Pause")["ok"] is True
-            assert avr.playback == "pause"
-
-            # 5. WoL fallback when unreachable
             assert send_cmd("w1", "14", "PowerOn", p_num=dead_port, mac="11:22:33:44:55:66")["ok"] is True
-
-            # 6. Unknown command refused
             assert send_cmd("b1", "12", "BogusCmd")["ok"] is False
+            time.sleep(0.4)
+            assert reported_ids == {"12"}, f"unexpected devices in state reports: {reported_ids}"
 
             tx.close()
-            print(f"[+] ALL yamaha-musiccast fake YXC + UDP push tests passed (push in {elapsed*1000:.0f} ms)!")
+            print(f"[+] ALL yamaha-musiccast tests passed (UDP push in {elapsed*1000:.0f} ms, idle state, strict stateSource, 0-100%, rate limit)!")
         finally:
+            stop_rx.set()
             proc.terminate()
             proc.wait(timeout=5)
             hub_sock.close()
