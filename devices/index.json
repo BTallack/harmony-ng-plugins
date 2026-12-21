@@ -57,6 +57,18 @@
       "plugin": "fire-tv"
     },
     {
+      "id": "hisense-m2se-pro",
+      "name": "Hisense M2SE Pro projector",
+      "manufacturer": "Hisense",
+      "model": "M2SE Pro",
+      "category": "tv",
+      "description": "Hisense M2SE Pro laser projector over Bluetooth, with the Hisense remote identity the projector accepts for direct keyboard input: Home, navigation, volume and app keys.",
+      "transports": [
+        "bt"
+      ],
+      "file": "devices/hisense-m2se-pro.json"
+    },
+    {
       "id": "insignia-fire-tv",
       "name": "Insignia Fire TV",
       "manufacturer": "Insignia",
