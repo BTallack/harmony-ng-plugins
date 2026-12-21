@@ -11,7 +11,7 @@ import device_templates as dt  # noqa: E402
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 path = os.path.join(root, 'devices', 'denon-avr.json')
 good = json.load(open(path, encoding='utf-8'))
-assert dt.check(path, good, {'sony-bravia'}) == [], 'the shipped template passes'
+assert dt.check(path, good, {'sony-bravia', 'denon-avr'}) == [], 'the shipped template passes'
 
 bad_cases = {
     'unknown transport': lambda t: t['transports'].update({'fax': {}}),
@@ -30,7 +30,7 @@ bad_cases = {
 for what, mutate in bad_cases.items():
     t = copy.deepcopy(good)
     mutate(t)
-    assert dt.check(path, t, {'sony-bravia'}), 'not refused: ' + what
+    assert dt.check(path, t, {'sony-bravia', 'denon-avr'}), 'not refused: ' + what
 print('device template checks ok (%d refusals)' % len(bad_cases))
 
 # bt.settings: a minimal template of its own, independent of the shipped ones and their plugins

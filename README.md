@@ -23,6 +23,7 @@ This repository contains official reference plugins, curated device templates, p
 | **Sony Audio Receiver (AVR)** | `sony-audio` | Sony AV receivers (STR-AN1000, STR-AZ, STR-DN) over the Audio Control API (TCP 10000): discrete power, volume, mute, slider, inputs, sound fields, multi-zone, and live two-way state. | `sonyaudio` |
 | **Onkyo / Pioneer / Integra AV Receiver (eISCP)** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state. | `onkyo` |
 | **Yamaha MusicCast Receiver** | `yamaha-musiccast` | Yamaha MusicCast receivers, soundbars, and speakers over YXC JSON REST with native UDP push events, NetUSB playback state, multi-zone, Wake-on-LAN, and SSDP discovery. | `yamahamusiccast` |
+| **Denon / Marantz AV Receiver** | `denon-avr` | Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery. | `denonavr` |
 | **Wake-on-LAN** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
 | **Apple TV (Companion Link)** | `apple-tv` | Apple TV HD & 4K (tvOS 13+): remote keys with holds, apps, power, Wake-on-LAN. 4-digit PIN pairing & mDNS port discovery. | `appletv` |
 | **Sonos (UPnP)** | `sonos-upnp` | Sonos speakers (S1 and S2) over local UPnP: volume that ramps while the key is held, rooms by name with group routing, My Sonos favourites, line-in and TV, grouping, play modes, sleep timer, sound settings. | `sonos` |
@@ -40,7 +41,7 @@ Ready-made combined device configurations for Harmony-NG ([`devices/index.json`]
 | Template | ID | Description | Transports | Category |
 | :--- | :--- | :--- | :--- | :--- |
 | **Apple TV** | `apple-tv` | Apple TV HD and 4K over the network with the `apple-tv` Companion Link plugin (PIN pairing, apps, power, Wake-on-LAN). | Plugin, IR | `media` |
-| **Denon / Marantz AV receiver** | `denon-avr` | Network control of Denon and Marantz AV receivers over Telnet (port 23) or HTTP (port 8080). | TCP, HTTP, IR | `receiver` |
+| **Denon / Marantz AV receiver** | `denon-avr` | Denon and Marantz AV receivers with the two-way `denon-avr` plugin (Telnet push + HTTP XML fallback + WoL), raw Telnet (port 23), HTTP (port 8080), or IR. | Plugin, TCP, HTTP, IR | `receiver` |
 | **Android TV / Google TV** | `android-tv` | Android TV and Google TV over LAN with `android-tv` (Remote v2) and optional `android-adb` fallback commands. | Plugin | `media` |
 | **Amazon Fire TV** | `fire-tv` | Fire TV sticks, cubes and TVs with the `fire-tv` plugin, optional `android-adb` commands, and infrared for power and volume. | Plugin, IR | `media` |
 | **Kodi Media Center** | `kodi` | Kodi media centers over JSON-RPC (HTTP, port 8080 by default) or Bluetooth. | HTTP, BT | `media` |
