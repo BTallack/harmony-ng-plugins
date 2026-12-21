@@ -338,6 +338,12 @@ def main():
             assert wait_for(lambda: avr.z2 == "ON")
             assert send_cmd("z2", "6", "InputBluRay", zone=2)["ok"] is True
             assert wait_for(lambda: avr.z2_in == "BD")
+            # Command-only Telnet socket must close after CMD_ONLY_IDLE_MS (400 ms in test build)
+            # while the stateSource=plugin device keeps its single persistent slot open.
+            assert wait_for(lambda: len(avr.clients) == 1, timeout=3.0), f"expected 1 client, got {len(avr.clients)}"
+            # Sending another command reopens cleanly.
+            assert send_cmd("z3", "6", "InputDVD", zone=2)["ok"] is True
+            assert wait_for(lambda: avr.z2_in == "DVD")
             assert send_cmd("h1", "7", "PowerOn", port=dead_port, http_port=h_port)["ok"] is True
             assert wait_for(lambda: "PWON" in avr.http_cmds and "ZMON" in avr.http_cmds)
             assert send_cmd("w1", "8", "PowerOn", port=dead_port, http_port=dead_port, mac="11:22:33:44:55:66")["ok"] is True

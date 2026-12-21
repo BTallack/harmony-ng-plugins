@@ -42,6 +42,9 @@
 #ifndef SILENCE_MS
 #define SILENCE_MS 45000
 #endif
+#ifndef CMD_ONLY_IDLE_MS
+#define CMD_ONLY_IDLE_MS 15000
+#endif
 #ifndef HTTP_POLL_ACTIVE_MS
 #define HTTP_POLL_ACTIVE_MS 3000
 #endif
@@ -179,6 +182,7 @@ typedef struct {
     size_t tx_len;
     uint64_t tx_since_ms;
     uint64_t last_rx_ms;
+    uint64_t last_cmd_ms;
     uint64_t last_keepalive_ms;
     uint64_t next_http_poll_ms;
     int http_fails;
@@ -209,13 +213,15 @@ typedef struct {
 
 static denon_dev_t s_devs[MAX_DEVS];
 static int s_ndevs = 0;
-static avr_inv_t s_inv __attribute__((unused)) = { .fd = -1 };
+#ifndef DENON_AVR_TEST
+static avr_inv_t s_inv = { .fd = -1 };
+#endif
 static int s_report_dirty = 0;
 static uint64_t s_dirty_first_ms = 0;
 static uint64_t s_dirty_last_ms = 0;
-static uint64_t s_last_report_ms __attribute__((unused)) = 0;
-static uint64_t s_session __attribute__((unused)) = 1;
-static uint64_t s_seq __attribute__((unused)) = 0;
+static uint64_t s_last_report_ms = 0;
+static uint64_t s_session = 1;
+static uint64_t s_seq = 0;
 
 static void mark_dirty(void) {
     uint64_t now = plg_mono_ms();
@@ -1275,6 +1281,7 @@ static void handle_dgram(const char *buf) {
     denon_dev_t *d = upsert_dev(m.device_id[0] ? m.device_id : "0", m.host, (int)cp, http_port,
                                 http_explicit, (int)cz, force_http, mac, 0);
     if (!d) { plg_reply(-1, &m, 0, "device limit reached"); return; }
+    d->last_cmd_ms = plg_mono_ms();
 
     if (!d->force_http && d->sock < 0 && !d->connecting && !d->telnet_unreachable) {
         int fd = plg_tcp_connect(d->host, d->port, CONNECT_TIMEOUT_MS);
@@ -1302,7 +1309,21 @@ static void handle_dgram(const char *buf) {
 static void tick_devices(uint64_t now) {
     for (int i = 0; i < s_ndevs; i++) {
         denon_dev_t *d = &s_devs[i];
-        if (!d->report_state) continue;
+        if (!d->report_state) {
+            if (d->connecting && now >= d->connect_deadline_ms) {
+                dev_abort_connect(d);
+            }
+            if (d->sock >= 0) {
+                if (d->tx_len > 0) dev_flush_tx(d);
+                if (d->sock >= 0 && now - d->last_rx_ms >= SILENCE_MS) {
+                    dev_close(d, 0);
+                } else if (d->sock >= 0 && d->tx_len == 0 && d->last_cmd_ms &&
+                           now - d->last_cmd_ms >= CMD_ONLY_IDLE_MS) {
+                    dev_close(d, 0);
+                }
+            }
+            continue;
+        }
         if (d->force_http) {
             if (now >= d->next_http_poll_ms) http_poll_state(d);
             continue;
