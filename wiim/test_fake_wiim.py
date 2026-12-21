@@ -180,6 +180,12 @@ check('SetVolume', reply(send('SetVolume', value=25))['ok'] and wiim.vol == 25)
 check('SetVolume capped at max_volume', reply(send('SetVolume', value=90))['ok'] and wiim.vol == 30)
 check('MuteToggle on', reply(send('MuteToggle'))['ok'] and wiim.mute == 1)
 check('MuteToggle off', reply(send('MuteToggle'))['ok'] and wiim.mute == 0)
+check('MuteOn, then MuteToggle unmutes', reply(send('MuteOn'))['ok'] and wiim.mute == 1
+      and reply(send('MuteToggle'))['ok'] and wiim.mute == 0)
+k = len(wiim.calls)
+r13, r0 = reply(send('Preset13')), reply(send('Preset', value=0))
+check('presets outside 1-12 refused without a request', r13['ok'] is False and r13.get('reason') == 'preset must be 1 to 12'
+      and r0['ok'] is False and r0.get('reason') == 'preset must be 1 to 12' and len(wiim.calls) == k)
 check('Preset3', reply(send('Preset3'))['ok'] and 'MCUKeyShortClick:3' in wiim.calls)
 # source switches are spaced SOURCE_GAP_MS (1 s in this build): the next ones wait their turn
 check('Preset with value', reply(send('Preset', value=11))['ok'] and wait_for(lambda: 'MCUKeyShortClick:11' in wiim.calls, 3))

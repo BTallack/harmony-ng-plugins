@@ -1,8 +1,9 @@
 # WiiM / LinkPlay Plugin
 
-Controls WiiM streamers and speakers (Mini, Pro, Pro Plus, Amp, Amp Pro, Ultra, Sound, ...) over
-their local HTTP API, without the WiiM app or any cloud. Other LinkPlay devices (Arylic, Audio
-Pro, ...) speak the same API and should work too, but are untested.
+Controls WiiM streamers and speakers over their local HTTP API, without the WiiM app or any
+cloud. Tested on a WiiM Sound (firmware Linkplay.5.2.838059). The other WiiM models (Mini, Pro,
+Pro Plus, Amp, Amp Pro, Ultra, ...) and other LinkPlay devices (Arylic, Audio Pro, ...) speak the
+same API and should work too, but are untested.
 
 A WiiM has no infrared receiver, so the Hub cannot reach it any other way.
 
@@ -67,7 +68,9 @@ A device whose state source is the plugin is read every 4 seconds (`getPlayerSta
   remote and screen too, until it was restarted. A switch within 3 seconds of the last one waits
   until then, and a newer one replaces it: `Preset1`, `Preset2`, `Preset3` pressed quickly play
   preset 1, then preset 3. The same switch again is dropped, and `Pause`, `Stop` or `PowerOff`
-  drop a waiting one. A waiting switch is answered `ok` at once.
+  drop a waiting one. A waiting switch is answered `ok` at once: the reply means the plugin
+  accepted it, not that the device switched. When it is dropped or the device refuses it later,
+  only the plugin's log says so.
 - On a Hub the plugin uses about 0.9 MB of memory and 0.2 % CPU with one device.
 
 ## Not covered

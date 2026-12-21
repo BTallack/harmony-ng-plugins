@@ -35,7 +35,7 @@
 #ifndef HEARTBEAT_MS
 #define HEARTBEAT_MS 25000
 #endif
-#define REPORT_GAP_MS 2000 /* the Hub wants changes coalesced over 2 s (API 13.4) */
+#define REPORT_GAP_MS 2000 /* changes coalesced over 2 s (the Hub takes one report a second at most) */
 #define AFTER_CMD_MS 800     /* the state is read again this long after a command */
 #define KEEPALIVE_MS 4500    /* an idle connection is closed after this (the device closes it at 5 s) */
 #define VOLUME_FRESH_MS 3000
@@ -53,8 +53,7 @@ typedef struct {
     /* connection */
     int fd;                  /* -1: closed */
     tls_conn_t *tc;          /* allocated on the first HTTPS request */
-    br_ssl_session_parameters sess;
-    int has_sess;
+    br_ssl_session_parameters sess; /* resumed on a new connection (session_id_len 0: none) */
     uint64_t last_use;
     /* state */
     int known, available, volume, muted;
@@ -94,25 +93,11 @@ static int conn_open(wdev_t *d) {
         close(fd);
         return -1;
     }
-    tls_conn_t *t = d->tc;
-    memset(&t->x, 0, sizeof(t->x));
-    t->x.vtable = &tls_x_vtable; /* no pin: any certificate (see the top of this file) */
-    t->fd = fd;
-    tls_client_init(&t->sc);
-    br_ssl_engine_set_x509(&t->sc.eng, &t->x.vtable);
-    br_ssl_engine_set_buffer(&t->sc.eng, t->iobuf, sizeof(t->iobuf), 1);
-    if (d->has_sess) br_ssl_engine_set_session_parameters(&t->sc.eng, &d->sess);
-    br_ssl_client_reset(&t->sc, NULL, d->has_sess);
-    br_sslio_init(&t->ioc, &t->sc.eng, tls_sock_read, &t->fd, tls_sock_write, &t->fd);
-    if (br_sslio_flush(&t->ioc) != 0) {
-        printf("[-] " ID ": %s: TLS handshake failed (BearSSL error %d)\n", d->host, br_ssl_engine_last_error(&t->sc.eng));
-        close(fd);
-        t->fd = -1;
-        d->has_sess = 0;
+    /* no pin: any certificate (see the top of this file) */
+    if (tls_open_session(d->tc, fd, NULL, &d->sess) != 0) {
+        printf("[-] " ID ": %s: no TLS connection\n", d->host);
         return -1;
     }
-    br_ssl_engine_get_session_parameters(&t->sc.eng, &d->sess);
-    d->has_sess = 1;
     d->fd = fd;
     return 0;
 }
@@ -293,7 +278,7 @@ static int read_status(wdev_t *d) {
     }
     if (!known || was != d->available || vol != d->volume || muted != d->muted || playing != d->playing ||
         strcmp(app, d->app) != 0)
-        s_dirty = d->report;
+        s_dirty |= d->report;
     return d->available ? 0 : -1;
 }
 
@@ -344,7 +329,7 @@ static void set_addr(wdev_t *d, const char *host, int port, int https) {
     snprintf(d->host, sizeof(d->host), "%s", host);
     d->port = port;
     d->https = https;
-    d->has_sess = 0;
+    memset(&d->sess, 0, sizeof(d->sess));
     d->known = d->available = 0;
     d->volume = d->muted = -1;
     d->status_at = d->next_poll = 0;
@@ -458,7 +443,7 @@ static int volume(wdev_t *d, const plg_msg_t *m, const char *buf, int dir) {
     snprintf(cmd, sizeof(cmd), "setPlayerCmd:vol:%d", v);
     if (wiim_cmd(d, cmd) != 0) return -1;
     d->volume = v;
-    s_dirty = d->report;
+    s_dirty |= d->report;
     return 0;
 }
 
@@ -518,7 +503,7 @@ static void send_held(void) {
         snprintf(cmd, sizeof(cmd), "%s", d->src_held);
         int held;
         if (source(d, cmd, &held) == 0) {
-            s_dirty = d->report;
+            s_dirty |= d->report;
             if (d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
         }
     }
@@ -572,10 +557,12 @@ static void handle(int fd, const char *buf) {
         rc = strcmp(v, "false") == 0 || strcmp(v, "0") == 0 ? 0 : wiim_cmd(d, "setPlayerCmd:pause");
     } else if (plg_prefix(c, "Preset") && (plg_streq(c, "Preset") || atoi(c + 6) > 0)) {
         long n = plg_streq(c, "Preset") ? m.value : atol(c + 6);
-        if (n >= 1 && n <= 12) {
-            snprintf(cmd, sizeof(cmd), "MCUKeyShortClick:%ld", n);
-            rc = source(d, cmd, &held);
+        if (n < 1 || n > 12) {
+            plg_reply(fd, &m, 0, "preset must be 1 to 12");
+            return;
         }
+        snprintf(cmd, sizeof(cmd), "MCUKeyShortClick:%ld", n);
+        rc = source(d, cmd, &held);
     } else if (plg_prefix(c, "Input:") && c[6]) {
         snprintf(cmd, sizeof(cmd), "setPlayerCmd:switchmode:%.64s", c + 6);
         rc = source(d, cmd, &held);
@@ -592,6 +579,7 @@ static void handle(int fd, const char *buf) {
                 } else {
                     if (plg_streq(sc, "setPlayerCmd:pause") || plg_streq(sc, "setPlayerCmd:stop")) d->src_held[0] = '\0';
                     rc = wiim_cmd(d, sc);
+                    if (rc == 0 && plg_prefix(sc, "setPlayerCmd:mute:")) d->muted = sc[18] == '1';
                 }
                 break;
             }
@@ -604,7 +592,7 @@ static void handle(int fd, const char *buf) {
     }
     if (held) printf("[*] " ID ": %s %s waits (source switches are spaced %d ms)\n", d->host, c, SOURCE_GAP_MS);
     if (rc == 0 && !held) {
-        s_dirty = d->report;
+        s_dirty |= d->report;
         if (d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
     }
     plg_reply(fd, &m, rc == 0, rc == 0 ? "" : d->available || !d->known ? "the device refused or did not answer" : "offline");

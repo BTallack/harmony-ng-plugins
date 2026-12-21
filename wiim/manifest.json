@@ -18,7 +18,7 @@
     "supported": true,
     "type": "listen",
     "requires_host": true,
-    "timeout_s": 5,
+    "timeout_s": 10,
     "title": "Check the WiiM device",
     "button_label": "Check",
     "host_label": "WiiM IP Address",
