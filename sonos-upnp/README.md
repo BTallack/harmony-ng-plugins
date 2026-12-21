@@ -87,6 +87,10 @@ speaker does not have (night mode on a Connect) is logged and skipped.
 - A repeat that waited more than 1 s in the Hub's queue is dropped.
 - A request with no answer within 2 s is logged, and the commands and volume steps waiting for
   that speaker are dropped (no burst when it comes back). Other speakers' commands go on.
+- **Sequences.** The plugin answers every command, so a sequence step with `stopOnError` stops when
+  the speaker's address is missing, the command is unknown, too many commands wait, or the speaker
+  was away the last time it was asked and still does not answer. Otherwise the answer is that the
+  command was accepted, before the speaker has carried it out.
 - `max_volume` is checked against the volume the plugin last saw; a volume raised past it
   elsewhere is set back to it on the next volume up.
 - Nothing is stored on the Hub. Log: `/tmp/plugins/sonos-upnp.log`, one line per command.

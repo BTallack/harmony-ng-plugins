@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sonos-upnp against a fake Sonos (UPnP SOAP over HTTP on 127.0.0.1, a free port). The plugin
 is built with -DSONOS_TIMEOUT_MS=1000. Usage: test_fake_sonos.py <bin> <work>"""
-import http.server, os, re, sys, threading, time
+import http.server, json, os, re, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
@@ -70,7 +70,23 @@ class H(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
 srv.daemon_threads = True
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-p = Plugin(BIN, WORK, 'sonos-upnp')
+os.makedirs(WORK, exist_ok=True)
+hub_sock = os.path.join(WORK, 'hub.sock')
+if os.path.exists(hub_sock):
+    os.unlink(hub_sock)
+rx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+rx.bind(hub_sock)
+replies = {}
+
+
+def listen():
+    while True:
+        d = json.loads(rx.recv(8192))
+        replies.setdefault(d.get('id'), []).append(d)
+
+
+threading.Thread(target=listen, daemon=True).start()
+p = Plugin(BIN, WORK, 'sonos-upnp', {'HARMONY_HUB_SOCKET': hub_sock})
 cfg = {'host': '127.0.0.1', 'port': srv.server_address[1], 'volume_step': 2, 'hold_step': 2}
 
 
@@ -85,6 +101,20 @@ def secs(t):
 
 def seeks(c):
     return [a['Target'] for n, a in c if n == 'Seek']
+
+
+def answer(command, action='tap', ok=True, reason='', config=None, **f):
+    """The plugin's one answer to a command with an id is this one"""
+    answer.n += 1
+    i = 'r%d' % answer.n
+    p.send(command, action, id=i, config=cfg if config is None else config, **f)
+    wait_for(lambda: i in replies)
+    time.sleep(0.05)
+    got = replies.get(i, [])
+    return len(got) == 1 and got[0]['ok'] is ok and reason in got[0].get('reason', '') and bool(got[0].get('reason')) != ok
+
+
+answer.n = 0
 
 
 def settle(t=0.4):
@@ -235,7 +265,50 @@ try:
     check('still running', p.proc.poll() is None)
 
     p.send('Nope', config=cfg)
-    check('unknown command logged', wait_for(lambda: p.logged("unknown command 'Nope'")))
+    check('unknown command logged', wait_for(lambda: p.logged('Nope refused: unknown command')))
+
+    # 8. replies to commands with an id
+    settle()
+    check('no reply to a command without an id', None not in replies and not replies)
+    for cmd in ('Next', 'VolumeUp', 'SeekForward', 'MuteOff', 'Rewind', 'Favorite:Jazz'):
+        check('%s -> accepted' % cmd, answer(cmd))
+    check('press, repeat and release -> accepted', all(answer('FastForward', a) for a in ('press', 'repeat', 'release')))
+    check('unknown command -> refused', answer('Nope', ok=False, reason='unknown command'))
+    check('Join: with no room -> refused', answer('Join:', ok=False, reason='needs a name'))
+    check('Favorite 0 -> refused', answer('Favorite', ok=False, reason='needs a number', value=0))
+    check('no host -> refused', answer('Next', ok=False, reason='needs its speaker', config={'port': 1}))
+    check('stale repeat -> refused', answer('VolumeUp', 'repeat', ok=False, reason='waited too long', ts=mono_ms() - 1500))
+    settle(1)
+
+    Sonos.delay = 0.8  # one in flight, 16 waiting
+    check('one command in flight -> accepted', answer('MuteOn'))
+    ids = ['q%d' % i for i in range(16)]
+    for i in ids:
+        p.send('MuteOn', id=i, config=cfg)
+    check('no room in the queue -> refused', answer('MuteOff', ok=False, reason='too many commands'))
+    check('16 commands wait -> accepted', all(replies.get(i, [{}])[0].get('ok') is True for i in ids))
+    Sonos.delay = 0.0
+    wait_for(lambda: len(Sonos.calls) >= 17, 5)
+    c = settle()
+    check('the refused one is not sent', len(c) == 17 and all(a == {'InstanceID': '0', 'Channel': 'Master', 'DesiredMute': '1'}
+                                                              for _, a in c))
+
+    Sonos.silent = True
+    check('speaker not known to be away -> accepted', answer('MuteOn'))
+    time.sleep(1.3)
+    t = time.time()
+    check('speaker known to be away, still silent -> refused', answer('MuteOn', ok=False, reason='does not answer'))
+    check('and within the 2 s the Hub waits (%.1f s)' % (time.time() - t), time.time() - t < 1.95)
+    ids = ['h%d' % i for i in range(10)]
+    for i in ids:
+        p.send('VolumeUp', 'repeat', id=i, config=cfg)
+    check('many at once -> one refusal each', wait_for(lambda: all(i in replies for i in ids)) and not time.sleep(0.3)
+          and all(len(replies[i]) == 1 and not replies[i][0]['ok'] for i in ids))
+    time.sleep(1)
+    Sonos.silent = False
+    Sonos.take()
+    check('it is back -> the first command is accepted', answer('Next'))
+    check('and sent', [a for a, _ in settle()] == ['Next'])
 finally:
     rc = p.stop()
 check('stops on SIGTERM', rc == 0)
