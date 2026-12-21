@@ -13,7 +13,8 @@
   ],
   "pairing": {
     "supported": true,
-    "type": "discover",
+    "type": "listen",
+    "requires_host": false,
     "timeout_s": 10,
     "title": "Discover Denon / Marantz AVR",
     "button_label": "Auto-discover on LAN",
@@ -49,6 +50,12 @@
         "default": 1
       },
       {
+        "key": "transport",
+        "label": "Control Transport (auto = Telnet + HTTP fallback, http = HTTP only)",
+        "type": "string",
+        "default": "auto"
+      },
+      {
         "key": "mac",
         "label": "MAC Address for Wake-on-LAN (optional, auto-learned)",
         "type": "string",
@@ -61,7 +68,7 @@
       { "name": "PowerToggle", "keyCode": "PLUGIN:denon-avr:PowerToggle" },
       { "name": "VolumeUp", "keyCode": "PLUGIN:denon-avr:VolumeUp" },
       { "name": "VolumeDown", "keyCode": "PLUGIN:denon-avr:VolumeDown" },
-      { "name": "Volume", "keyCode": "PLUGIN:denon-avr:Volume", "range": [0, 98] },
+      { "name": "Volume", "keyCode": "PLUGIN:denon-avr:Volume", "range": [0, 100] },
       { "name": "MuteOn", "keyCode": "PLUGIN:denon-avr:MuteOn" },
       { "name": "MuteOff", "keyCode": "PLUGIN:denon-avr:MuteOff" },
       { "name": "MuteToggle", "keyCode": "PLUGIN:denon-avr:MuteToggle" },
@@ -91,6 +98,7 @@
       { "name": "WakeOnLan", "keyCode": "PLUGIN:denon-avr:WakeOnLan" },
       { "name": "MainZoneOn", "keyCode": "PLUGIN:denon-avr:MainZoneOn" },
       { "name": "MainZoneOff", "keyCode": "PLUGIN:denon-avr:MainZoneOff" },
+      { "name": "SystemStandby", "keyCode": "PLUGIN:denon-avr:SystemStandby" },
       { "name": "InputAux2", "keyCode": "PLUGIN:denon-avr:InputAux2" },
       { "name": "Input8K", "keyCode": "PLUGIN:denon-avr:Input8K" },
       { "name": "InputUSB", "keyCode": "PLUGIN:denon-avr:InputUSB" },

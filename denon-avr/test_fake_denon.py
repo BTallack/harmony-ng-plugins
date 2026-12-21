@@ -28,6 +28,7 @@ class FakeDenon:
         self.inp = "SAT/CBL"
         self.sound = "MOVIE"
         self.clients = []
+        self.telnet_cmds = []
         self.http_cmds = []
         self.lock = threading.Lock()
 
@@ -45,6 +46,7 @@ class FakeDenon:
 
     def handle_cmd(self, cmd):
         with self.lock:
+            self.telnet_cmds.append(cmd)
             if cmd == "PW?":
                 return [f"PW{self.power}"]
             if cmd == "ZM?":
@@ -59,8 +61,13 @@ class FakeDenon:
                 return [f"MS{self.sound}"]
             if cmd == "PWON":
                 self.power = "ON"
+                return ["PWON"]
+            if cmd == "ZMON":
                 self.zm = "ON"
-                return ["PWON", "ZMON"]
+                return ["ZMON"]
+            if cmd == "ZMOFF":
+                self.zm = "OFF"
+                return ["ZMOFF"]
             if cmd == "PWSTANDBY":
                 self.power = "STANDBY"
                 self.zm = "OFF"
@@ -135,7 +142,7 @@ def start_telnet(avr):
     def handle_client(conn):
         buf = b""
         try:
-            conn.sendall(b"\xff\xfb\x01")  # Telnet IAC WILL ECHO
+            conn.sendall(b"\xff\xfb\x01")
             while True:
                 data = conn.recv(1024)
                 if not data:
@@ -205,10 +212,17 @@ def main():
                 "stateSource": "plugin",
                 "config": {"host": "127.0.0.1", "port": t_port, "http_port": h_port, "zone": 1},
                 "inputs": [
-                    {"name": "Cable Box", "command": "InputCable"},
+                    {"name": "Cable [Box]", "command": "InputCable"},
                     {"name": "Apple TV", "command": "InputMediaPlayer"},
                 ],
-            }
+                "commands": [{"name": f"C{i}", "raw": "x" * 200} for i in range(40)],
+            },
+            {
+                "id": "97",
+                "name": "Assumed Denon",
+                "plugin": "denon-avr",
+                "config": {"host": "127.0.0.1", "port": dead_port, "http_port": dead_port, "zone": 1},
+            },
         ]
     }).encode("utf-8")
 
@@ -226,7 +240,6 @@ def main():
     threading.Thread(target=hub_srv.serve_forever, daemon=True).start()
 
     with tempfile.TemporaryDirectory() as tmp:
-        # 1. --probe
         p = subprocess.run([binary, "--probe", "127.0.0.1", str(t_port), "1"],
                            capture_output=True, text=True, check=True)
         assert "power=off" in p.stdout and "volume=40.0/80.0" in p.stdout and "input=SAT/CBL" in p.stdout, p.stdout
@@ -235,7 +248,30 @@ def main():
         hub_sock_path = os.path.join(tmp, "hub.sock")
         hub_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         hub_sock.bind(hub_sock_path)
-        hub_sock.settimeout(2.5)
+        hub_sock.settimeout(0.25)
+
+        reported_ids = set()
+        latest_states = {}
+        replies = {}
+        stop_rx = threading.Event()
+
+        def reader():
+            while not stop_rx.is_set():
+                try:
+                    data, _ = hub_sock.recvfrom(4096)
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                obj = json.loads(data.decode("utf-8"))
+                if "states" in obj:
+                    for s in obj["states"]:
+                        reported_ids.add(s["device"])
+                        latest_states[s["device"]] = s
+                elif "id" in obj:
+                    replies[obj["id"]] = obj
+
+        threading.Thread(target=reader, daemon=True).start()
         env = dict(os.environ, HARMONY_HUB_SOCKET=hub_sock_path, HARMONY_PLUGIN_DATA=os.path.join(tmp, "data"))
         proc = subprocess.Popen([binary, sock_path], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
@@ -244,27 +280,25 @@ def main():
                     break
                 time.sleep(0.05)
 
-            def wait_state(dev_id, pred, timeout=4.0):
+            def wait_for(pred, timeout=4.0):
                 end = time.time() + timeout
                 while time.time() < end:
-                    try:
-                        obj = json.loads(hub_sock.recvfrom(4096)[0].decode("utf-8"))
-                    except socket.timeout:
-                        continue
-                    if "states" in obj:
-                        for s in obj["states"]:
-                            if s["device"] == dev_id and pred(s):
-                                return s
-                return None
+                    if pred():
+                        return True
+                    time.sleep(0.03)
+                return pred()
 
-            # 2. Inventory auto-connect + friendly input mapping
-            s5 = wait_state("5", lambda s: s.get("available") is True and s.get("input") == "Cable Box")
-            assert s5 is not None and abs(s5["volume"] - 0.5) < 0.01, s5
+            # Streaming inventory + ']' in input name + strict stateSource filter
+            assert wait_for(lambda: latest_states.get("5", {}).get("input") == "Cable [Box]"), latest_states
+            assert abs(latest_states["5"]["volume"] - 0.5) < 0.01
+            assert "97" not in reported_ids, reported_ids
 
-            # 3. Unsolicited push from receiver (half-dB MV455 + MUON + SIMPLAY)
+            # Unsolicited push from receiver (half-dB MV455 + MUON + SIMPLAY)
             avr.broadcast("PWON\rZMON\rMV455\rMUON\rSIMPLAY")
-            s5p = wait_state("5", lambda s: s.get("power") == "on" and s.get("muted") is True and s.get("input") == "Apple TV")
-            assert s5p is not None and abs(s5p["volume"] - (45.5 / 80.0)) < 0.01, s5p
+            assert wait_for(lambda: latest_states.get("5", {}).get("power") == "on"
+                            and latest_states.get("5", {}).get("muted") is True
+                            and latest_states.get("5", {}).get("input") == "Apple TV"), latest_states
+            assert abs(latest_states["5"]["volume"] - (45.5 / 80.0)) < 0.01
 
             tx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
 
@@ -278,48 +312,43 @@ def main():
                     "id": req_id, "plugin_id": "denon-avr", "device_id": dev_id,
                     "command": cmd, "action": "tap", "value": value, "config": cfg
                 }).encode("utf-8"), sock_path)
-                end = time.time() + 2.5
-                while time.time() < end:
-                    obj = json.loads(hub_sock.recvfrom(4096)[0].decode("utf-8"))
-                    if obj.get("id") == req_id:
-                        return obj
-                return None
+                assert wait_for(lambda: req_id in replies), f"no reply for {req_id}"
+                return replies[req_id]
 
-            # 4. Commands + volume clamping to MVMAX 80
-            assert send_cmd("d1", "5", "Volume", value=99)["ok"] is True
-            assert wait_state("5", lambda s: abs(s.get("volume", 0) - 1.0) < 0.01) is not None
+            # Proportional 0..100 Volume (50% of MVMAX 80 -> MV40, 100% -> MV80)
+            assert send_cmd("d0", "5", "Volume", value=50)["ok"] is True
+            assert wait_for(lambda: abs(latest_states.get("5", {}).get("volume", 0) - 0.5) < 0.01)
+            assert send_cmd("d1", "5", "Volume", value=100)["ok"] is True
+            assert wait_for(lambda: abs(latest_states.get("5", {}).get("volume", 0) - 1.0) < 0.01)
             assert send_cmd("d2", "5", "MuteToggle")["ok"] is True
-            assert wait_state("5", lambda s: s.get("muted") is False) is not None
-            assert send_cmd("d3", "5", "PowerToggle")["ok"] is True
-            assert wait_state("5", lambda s: s.get("power") == "off") is not None
+            assert wait_for(lambda: latest_states.get("5", {}).get("muted") is False)
 
-            def wait_cond(pred, timeout=2.0):
-                end = time.time() + timeout
-                while time.time() < end:
-                    if pred():
-                        return True
-                    time.sleep(0.02)
-                return pred()
+            # Zone 1 PowerOff sends ZMOFF (preserves Zone 2), PowerOn sends PWON+ZMON, SystemStandby sends PWSTANDBY
+            assert send_cmd("d3", "5", "PowerOff")["ok"] is True
+            assert wait_for(lambda: latest_states.get("5", {}).get("power") == "off")
+            assert "ZMOFF" in avr.telnet_cmds
+            assert send_cmd("d4", "5", "PowerOn")["ok"] is True
+            assert wait_for(lambda: latest_states.get("5", {}).get("power") == "on")
+            assert "PWON" in avr.telnet_cmds and "ZMON" in avr.telnet_cmds
+            assert send_cmd("d5", "5", "SystemStandby")["ok"] is True
+            assert wait_for(lambda: "PWSTANDBY" in avr.telnet_cmds)
 
-            # 5. Zone 2 control
+            # Command-only devices (Zone 2, HTTP fallback, WoL) must NOT leak to device_state
             assert send_cmd("z1", "6", "PowerOn", zone=2)["ok"] is True
-            assert wait_cond(lambda: avr.z2 == "ON"), f"z2={avr.z2}"
+            assert wait_for(lambda: avr.z2 == "ON")
             assert send_cmd("z2", "6", "InputBluRay", zone=2)["ok"] is True
-            assert wait_cond(lambda: avr.z2_in == "BD"), f"z2_in={avr.z2_in}"
-
-            # 6. HTTP XML fallback when Telnet is refused
+            assert wait_for(lambda: avr.z2_in == "BD")
             assert send_cmd("h1", "7", "PowerOn", port=dead_port, http_port=h_port)["ok"] is True
-            assert wait_cond(lambda: "PWON" in avr.http_cmds), avr.http_cmds
-
-            # 7. WoL fallback when both Telnet and HTTP are unreachable
+            assert wait_for(lambda: "PWON" in avr.http_cmds and "ZMON" in avr.http_cmds)
             assert send_cmd("w1", "8", "PowerOn", port=dead_port, http_port=dead_port, mac="11:22:33:44:55:66")["ok"] is True
-
-            # 8. Unknown command refused
             assert send_cmd("b1", "5", "BogusCmd")["ok"] is False
+            time.sleep(0.4)
+            assert reported_ids == {"5"}, f"unexpected devices in state reports: {reported_ids}"
 
             tx.close()
             print("[+] ALL denon-avr fake Denon/Marantz E2E tests passed!")
         finally:
+            stop_rx.set()
             proc.terminate()
             proc.wait(timeout=5)
             hub_sock.close()

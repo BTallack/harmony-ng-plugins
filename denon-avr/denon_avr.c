@@ -5,12 +5,14 @@
  * - Single poll() event loop, non-blocking TCP sockets, zero external deps.
  * - Unsolicited Telnet push updates (PW/ZM/Z2/Z3/MV/MVMAX/MU/SI/MS) immediately
  *   update device_state (power, input, normalized 0.0..1.0 volume with 0.5 dB
- *   resolution, muted) and report via HARMONY_HUB_SOCKET.
- * - Denon/Marantz receivers accept only one concurrent Telnet client; if Telnet
- *   is refused or transport="http" is configured, commands and state polling fall
- *   back transparently to /goform/formiPhoneAppDirect.xml and XML status endpoints.
+ *   resolution, muted) and report via HARMONY_HUB_SOCKET within the 1/s limit.
+ * - Denon/Marantz receivers accept only one concurrent Telnet client; set
+ *   config.transport="http" if another tool holds port 23.
+ * - Streams GET /api/inventory incrementally (HTTP/1.0, no total size cap) and
+ *   reports only devices with stateSource == "plugin" (never command-only ones).
  */
 #include "wol.h"
+#include <ctype.h>
 
 #define ID "denon-avr"
 #define DEFAULT_TELNET_PORT 23
@@ -20,7 +22,6 @@
 #define MAX_INPUTS 32
 #define RX_BUF 2048
 #define TX_BUF 1024
-#define MAX_PENDING 4
 #define DEFAULT_MAX_VOL_TENTHS 980
 
 #ifndef CONNECT_TIMEOUT_MS
@@ -56,8 +57,8 @@
 #ifndef REPORT_HEARTBEAT_MS
 #define REPORT_HEARTBEAT_MS 25000
 #endif
-#ifndef INV_REFRESH_MS
-#define INV_REFRESH_MS 30000
+#ifndef INVENTORY_MS
+#define INVENTORY_MS 60000
 #endif
 #ifndef HUB_API_PORT
 #define HUB_API_PORT 8089
@@ -69,32 +70,32 @@ typedef struct {
 } map_entry_t;
 
 static const map_entry_t s_inputs[] = {
-    {"InputTV",          "TV"},
-    {"InputBluRay",      "BD"},
-    {"InputBD",          "BD"},
-    {"InputDVD",         "DVD"},
-    {"InputGame",        "GAME"},
-    {"InputMediaPlayer", "MPLAY"},
-    {"InputMPlay",       "MPLAY"},
-    {"InputCable",       "SAT/CBL"},
-    {"InputSat/Cbl",     "SAT/CBL"},
-    {"InputSATCBL",      "SAT/CBL"},
-    {"InputAux1",        "AUX1"},
-    {"InputAux2",        "AUX2"},
-    {"InputBluetooth",   "BT"},
-    {"InputBT",          "BT"},
-    {"InputTuner",       "TUNER"},
-    {"InputNetwork",     "NET"},
-    {"InputHEOS",        "HEOS"},
-    {"InputPhono",       "PHONO"},
-    {"InputCD",          "CD"},
-    {"Input8K",          "8K"},
-    {"InputUSB",         "USB/IPOD"},
+    {"InputTV",            "TV"},
+    {"InputBluRay",        "BD"},
+    {"InputBD",            "BD"},
+    {"InputDVD",           "DVD"},
+    {"InputGame",          "GAME"},
+    {"InputMediaPlayer",   "MPLAY"},
+    {"InputMPlay",         "MPLAY"},
+    {"InputCable",         "SAT/CBL"},
+    {"InputSat/Cbl",       "SAT/CBL"},
+    {"InputSATCBL",        "SAT/CBL"},
+    {"InputAux1",          "AUX1"},
+    {"InputAux2",          "AUX2"},
+    {"InputBluetooth",     "BT"},
+    {"InputBT",            "BT"},
+    {"InputTuner",         "TUNER"},
+    {"InputNetwork",       "NET"},
+    {"InputHEOS",          "HEOS"},
+    {"InputPhono",         "PHONO"},
+    {"InputCD",            "CD"},
+    {"Input8K",            "8K"},
+    {"InputUSB",           "USB/IPOD"},
     {"InputInternetRadio", "IRADIO"},
-    {"InputMediaServer", "SERVER"},
-    {"InputSpotify",     "SPOTIFY"},
-    {"InputPandora",     "PANDORA"},
-    {"InputHDRadio",     "HDRADIO"},
+    {"InputMediaServer",   "SERVER"},
+    {"InputSpotify",       "SPOTIFY"},
+    {"InputPandora",       "PANDORA"},
+    {"InputHDRadio",       "HDRADIO"},
     {NULL, NULL}
 };
 
@@ -138,6 +139,7 @@ static const map_entry_t s_direct_cmds[] = {
     {"Info",          "MNINF"},
     {"MainZoneOn",    "ZMON"},
     {"MainZoneOff",   "ZMOFF"},
+    {"SystemStandby", "PWSTANDBY"},
     {NULL, NULL}
 };
 
@@ -156,7 +158,7 @@ typedef struct {
     int force_http;        /* 1 when config.transport == "http" */
     char mac[24];
     int mac_learned;
-    int state_enabled;
+    int report_state;      /* 1 ONLY when inventory reports stateSource == "plugin" */
     int seen_in_inv;
     int n_inputs;
     dev_input_t inputs[MAX_INPUTS];
@@ -172,15 +174,14 @@ typedef struct {
     size_t rx_len;
     char line[256];
     size_t line_len;
-    int iac_state;         /* 0 normal, 1 saw IAC, 2 saw IAC cmd waiting for option */
+    int iac_state;
     char tx[TX_BUF];
     size_t tx_len;
     uint64_t tx_since_ms;
     uint64_t last_rx_ms;
     uint64_t last_keepalive_ms;
-    uint64_t last_http_poll_ms;
-    plg_msg_t pending[MAX_PENDING];
-    int npending;
+    uint64_t next_http_poll_ms;
+    int http_fails;
     int telnet_unreachable;
 
     /* Live state */
@@ -189,22 +190,32 @@ typedef struct {
     int muted;             /* -1 unknown, 0 off, 1 on */
     int vol_tenths;        /* -1 unknown, 0..985 (455 = 45.5) */
     int max_vol_tenths;    /* default 980 (98.0) */
-    char input_code[64];   /* e.g. "SAT/CBL", "BD" */
-    char input_name[64];   /* mapped friendly name or command name */
+    char input_code[64];
+    char input_name[64];
     char sound_mode[48];
-    int toggle_pending;    /* 1=power toggle, 2=mute toggle (waiting for query) */
+    int toggle_pending;    /* 1=power toggle, 2=mute toggle */
     uint64_t toggle_until_ms;
 } denon_dev_t;
 
+/* Non-blocking streaming /api/inventory parser (no total response size cap). */
+typedef struct {
+    int fd;
+    int sent, nl, depth, in_str, esc, ok;
+    int cap_mode;          /* 0 = skip, 1 = config {...}, 2 = inputs [...] */
+    size_t hdr, len, clen, ilen;
+    uint64_t deadline, next;
+    char head[13], dev[4096], cfg[4096], inputs[4096];
+} avr_inv_t;
+
 static denon_dev_t s_devs[MAX_DEVS];
 static int s_ndevs = 0;
+static avr_inv_t s_inv __attribute__((unused)) = { .fd = -1 };
 static int s_report_dirty = 0;
 static uint64_t s_dirty_first_ms = 0;
 static uint64_t s_dirty_last_ms = 0;
-static uint64_t s_last_report_ms = 0;
-static uint64_t s_last_inv_ms __attribute__((unused)) = 0;
-static uint64_t s_session = 1;
-static uint64_t s_seq = 0;
+static uint64_t s_last_report_ms __attribute__((unused)) = 0;
+static uint64_t s_session __attribute__((unused)) = 1;
+static uint64_t s_seq __attribute__((unused)) = 0;
 
 static void mark_dirty(void) {
     uint64_t now = plg_mono_ms();
@@ -311,8 +322,6 @@ static void url_encode(const char *in, char *out, size_t out_sz) {
     out[o] = '\0';
 }
 
-/* Send an ASCII command via Denon/Marantz HTTP API.
- * Returns 0 on success, -1 on HTTP error, -2 if unreachable. */
 static int http_send_cmd(denon_dev_t *d, const char *ascii_cmd) {
     char enc[192], path[256], resp[512];
     url_encode(ascii_cmd, enc, sizeof(enc));
@@ -342,7 +351,6 @@ static void xml_tag_raw(const char *xml, const char *tag, char *out, size_t sz) 
     out[n] = '\0';
 }
 
-/* Extract <Tag><value>...</value></Tag> (or bare <Tag>...</Tag>). */
 static void xml_tag_val(const char *xml, const char *tag, char *out, size_t sz) {
     char block[160];
     xml_tag_raw(xml, tag, block, sizeof(block));
@@ -385,8 +393,8 @@ static int apply_http_xml(denon_dev_t *d, const char *xml) {
     }
 
     d->available = 1;
-    if (d->power != old_p || d->muted != old_m || d->vol_tenths != old_v ||
-        d->available != old_av || strcmp(d->input_name, old_in) != 0) {
+    if (d->report_state && (d->power != old_p || d->muted != old_m || d->vol_tenths != old_v ||
+        d->available != old_av || strcmp(d->input_name, old_in) != 0)) {
         mark_dirty();
     }
     return 0;
@@ -402,18 +410,27 @@ static int http_poll_state(denon_dev_t *d) {
         code = plg_http(d->host, LEGACY_HTTP_PORT, "GET", path, "", NULL, xml, sizeof(xml), HTTP_TIMEOUT_MS);
         if (code >= 0) d->http_port = LEGACY_HTTP_PORT;
     }
+    uint64_t now = plg_mono_ms();
     if (code != 200) {
+        d->http_fails++;
+        int shift = d->http_fails > 3 ? 2 : (d->http_fails - 1);
+        uint64_t backoff = (uint64_t)HTTP_POLL_IDLE_MS << shift;
+        if (backoff > 60000) backoff = 60000;
+        d->next_http_poll_ms = now + backoff;
         if (d->available && d->sock < 0) {
             d->available = 0;
-            mark_dirty();
+            if (d->report_state) mark_dirty();
         }
         return -1;
     }
+    d->http_fails = 0;
     if (!d->mac_learned) {
         wol_learn(plg_data_dir(ID), d->host);
         d->mac_learned = 1;
     }
-    return apply_http_xml(d, xml);
+    apply_http_xml(d, xml);
+    d->next_http_poll_ms = now + (d->power == 1 ? HTTP_POLL_ACTIVE_MS : HTTP_POLL_IDLE_MS);
+    return 0;
 }
 
 static void dev_flush_tx(denon_dev_t *d) {
@@ -429,7 +446,7 @@ static void dev_flush_tx(denon_dev_t *d) {
             close(d->sock);
             d->sock = -1;
             dev_reset_conn_state(d);
-            mark_dirty();
+            if (d->report_state) mark_dirty();
             return;
         }
     }
@@ -449,17 +466,13 @@ static int dev_send_telnet(denon_dev_t *d, const char *ascii_cmd) {
 
 static void dev_close(denon_dev_t *d, int report) {
     dev_abort_connect(d);
-    for (int i = 0; i < d->npending; i++) {
-        plg_reply(-1, &d->pending[i], 0, "receiver did not answer");
-    }
-    d->npending = 0;
     if (d->sock >= 0) {
         close(d->sock);
         d->sock = -1;
         dev_reset_conn_state(d);
         if (d->available) {
             d->available = 0;
-            if (report) mark_dirty();
+            if (report && d->report_state) mark_dirty();
         }
     }
 }
@@ -471,7 +484,8 @@ static int build_ascii_command(int zone, int max_vol_tenths, const char *cmd, lo
         return 0;
     }
     if (plg_streq(cmd, "PowerOff")) {
-        snprintf(out, out_sz, "%s", zone == 2 ? "Z2OFF" : zone == 3 ? "Z3OFF" : "PWSTANDBY");
+        /* Zone 1 uses ZMOFF so Zone 2/3 listeners stay on; use SystemStandby for PWSTANDBY. */
+        snprintf(out, out_sz, "%s", zone == 2 ? "Z2OFF" : zone == 3 ? "Z3OFF" : "ZMOFF");
         return 0;
     }
     if (plg_streq(cmd, "VolumeUp")) {
@@ -483,12 +497,14 @@ static int build_ascii_command(int zone, int max_vol_tenths, const char *cmd, lo
         return 0;
     }
     if (plg_streq(cmd, "Volume")) {
+        /* Slider range is 0..100 (percent) mapped linearly onto 0..(max_vol_tenths/10). */
         int cap = max_vol_tenths > 0 ? (max_vol_tenths / 10) : 98;
         if (value < 0) value = 0;
-        if (value > cap) value = cap;
-        if (zone == 2) snprintf(out, out_sz, "Z2%02ld", value);
-        else if (zone == 3) snprintf(out, out_sz, "Z3%02ld", value);
-        else snprintf(out, out_sz, "MV%02ld", value);
+        if (value > 100) value = 100;
+        long target = (value * (long)cap + 50) / 100;
+        if (zone == 2) snprintf(out, out_sz, "Z2%02ld", target);
+        else if (zone == 3) snprintf(out, out_sz, "Z3%02ld", target);
+        else snprintf(out, out_sz, "MV%02ld", target);
         return 0;
     }
     if (plg_streq(cmd, "MuteOn")) {
@@ -538,6 +554,12 @@ static int is_reserved_zone_suffix(const char *s) {
         if (plg_prefix(s, prefs[i])) return 1;
     }
     return 0;
+}
+
+static int is_exact_mute_line(int zone, const char *line) {
+    if (zone == 2) return strcmp(line, "Z2MUON") == 0 || strcmp(line, "Z2MUOFF") == 0;
+    if (zone == 3) return strcmp(line, "Z3MUON") == 0 || strcmp(line, "Z3MUOFF") == 0;
+    return strcmp(line, "MUON") == 0 || strcmp(line, "MUOFF") == 0;
 }
 
 static void apply_line(denon_dev_t *d, const char *line) {
@@ -592,16 +614,25 @@ static void apply_line(denon_dev_t *d, const char *line) {
     }
 
     if (d->toggle_pending && d->toggle_until_ms && plg_mono_ms() < d->toggle_until_ms) {
-        if (d->toggle_pending == 1 && (strncmp(line, "PW", 2) == 0 || strncmp(line, "ZM", 2) == 0 ||
-            ((d->zone == 2 || d->zone == 3) && (strcmp(line + 2, "ON") == 0 || strcmp(line + 2, "OFF") == 0)))) {
+        int is_pwr = (d->zone == 1)
+            ? (strcmp(line, "PWON") == 0 || strcmp(line, "PWSTANDBY") == 0 ||
+               strcmp(line, "ZMON") == 0 || strcmp(line, "ZMOFF") == 0)
+            : (strlen(line) >= 4 && strncmp(line, d->zone == 2 ? "Z2" : "Z3", 2) == 0 &&
+               (strcmp(line + 2, "ON") == 0 || strcmp(line + 2, "OFF") == 0));
+        if (d->toggle_pending == 1 && is_pwr) {
             if (d->power >= 0) {
-                char cmd[32];
-                build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
-                dev_send_telnet(d, cmd);
+                if (d->zone == 1 && !d->power) {
+                    dev_send_telnet(d, "PWON");
+                    dev_send_telnet(d, "ZMON");
+                } else {
+                    char cmd[32];
+                    build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
+                    dev_send_telnet(d, cmd);
+                }
             }
             d->toggle_pending = 0;
             d->toggle_until_ms = 0;
-        } else if (d->toggle_pending == 2 && strstr(line, "MU")) {
+        } else if (d->toggle_pending == 2 && is_exact_mute_line(d->zone, line)) {
             if (d->muted >= 0) {
                 char cmd[32];
                 build_ascii_command(d->zone, d->max_vol_tenths, d->muted ? "MuteOff" : "MuteOn", 0, cmd, sizeof(cmd));
@@ -612,13 +643,12 @@ static void apply_line(denon_dev_t *d, const char *line) {
         }
     }
 
-    if (d->available != old_av || d->power != old_p || d->muted != old_m ||
-        d->vol_tenths != old_v || d->max_vol_tenths != old_mv || strcmp(d->input_name, old_in) != 0) {
+    if (d->report_state && (d->available != old_av || d->power != old_p || d->muted != old_m ||
+        d->vol_tenths != old_v || d->max_vol_tenths != old_mv || strcmp(d->input_name, old_in) != 0)) {
         mark_dirty();
     }
 }
 
-/* Feed raw Telnet bytes: strip 3-byte IAC sequences (0xFF cmd opt), split on '\r', ignore '\n'. */
 static void dev_rx_feed(denon_dev_t *d, const unsigned char *data, size_t n) {
     for (size_t i = 0; i < n; i++) {
         unsigned char c = data[i];
@@ -627,7 +657,7 @@ static void dev_rx_feed(denon_dev_t *d, const unsigned char *data, size_t n) {
                 d->iac_state = 0;
                 if (d->line_len + 1 < sizeof(d->line)) d->line[d->line_len++] = (char)c;
             } else if (c >= 0xFB && c <= 0xFE) {
-                d->iac_state = 2; /* WILL/WONT/DO/DONT followed by option byte */
+                d->iac_state = 2;
             } else {
                 d->iac_state = 0;
             }
@@ -725,9 +755,32 @@ static int run_command_on_dev(denon_dev_t *d, const plg_msg_t *m, int *used_wol,
         return -1;
     }
 
+    if (plg_streq(m->command, "PowerOn") && d->zone == 1) {
+        if (!d->force_http && d->sock >= 0) {
+            if (dev_send_telnet(d, "PWON") == 0 && dev_send_telnet(d, "ZMON") == 0) return 0;
+        }
+        int hrc = http_send_cmd(d, "PWON");
+        if (hrc == 0) {
+            (void)http_send_cmd(d, "ZMON");
+            if (!d->mac_learned) { wol_learn(plg_data_dir(ID), d->host); d->mac_learned = 1; }
+            if (d->report_state) d->next_http_poll_ms = 0;
+            return 0;
+        }
+        if (wol_wake(plg_data_dir(ID), d->host, d->mac, NULL, 0) == 0) {
+            printf("[*] " ID ": sent Wake-on-LAN to %s\n", d->host);
+            if (used_wol) *used_wol = 1;
+            return 0;
+        }
+        snprintf(err, err_sz, hrc == -2 ? "receiver unreachable" : "command failed");
+        return -1;
+    }
+
     if (plg_streq(m->command, "PowerToggle") || plg_streq(m->command, "Power")) {
         if (d->sock >= 0 && !d->force_http) {
             if (d->power >= 0) {
+                if (d->zone == 1 && !d->power) {
+                    return (dev_send_telnet(d, "PWON") == 0 && dev_send_telnet(d, "ZMON") == 0) ? 0 : -1;
+                }
                 char cmd[32];
                 build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
                 return dev_send_telnet(d, cmd);
@@ -738,6 +791,11 @@ static int run_command_on_dev(denon_dev_t *d, const plg_msg_t *m, int *used_wol,
             return 0;
         }
         if (http_poll_state(d) == 0 && d->power >= 0) {
+            if (d->zone == 1 && !d->power) {
+                int r = http_send_cmd(d, "PWON");
+                if (r == 0) (void)http_send_cmd(d, "ZMON");
+                return r == 0 ? 0 : -1;
+            }
             char cmd[32];
             build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
             return http_send_cmd(d, cmd) == 0 ? 0 : -1;
@@ -774,22 +832,13 @@ static int run_command_on_dev(denon_dev_t *d, const plg_msg_t *m, int *used_wol,
     }
 
     if (!d->force_http && d->sock >= 0) {
-        if (dev_send_telnet(d, ascii) == 0) {
-            /* Update optimistic Power state quickly for Zone 1 PWSTANDBY */
-            return 0;
-        }
+        if (dev_send_telnet(d, ascii) == 0) return 0;
     }
 
     int hrc = http_send_cmd(d, ascii);
     if (hrc == 0) {
         if (!d->mac_learned) { wol_learn(plg_data_dir(ID), d->host); d->mac_learned = 1; }
-        http_poll_state(d);
-        return 0;
-    }
-
-    if (plg_streq(m->command, "PowerOn") && wol_wake(plg_data_dir(ID), d->host, d->mac, NULL, 0) == 0) {
-        printf("[*] " ID ": sent Wake-on-LAN to %s\n", d->host);
-        if (used_wol) *used_wol = 1;
+        if (d->report_state) d->next_http_poll_ms = 0;
         return 0;
     }
 
@@ -812,8 +861,46 @@ static const char *find_obj_end(const char *start) {
     return NULL;
 }
 
+static void parse_inputs_list(const char *inputs_json, dev_input_t *out, int *n_out, int max_in) {
+    *n_out = 0;
+    if (!inputs_json || inputs_json[0] != '[') return;
+    const char *p = inputs_json + 1;
+    while (*p && *n_out < max_in) {
+        while (*p && *p != '{' && *p != ']') {
+            if (*p == '"') {
+                p++;
+                while (*p && *p != '"') {
+                    if (*p == '\\' && p[1]) p++;
+                    p++;
+                }
+                if (*p == '"') p++;
+                continue;
+            }
+            p++;
+        }
+        if (*p != '{') break;
+        const char *oe = find_obj_end(p);
+        if (!oe) break;
+        size_t olen = (size_t)(oe - p + 1);
+        char ibuf[512];
+        if (olen >= sizeof(ibuf)) olen = sizeof(ibuf) - 1;
+        memcpy(ibuf, p, olen);
+        ibuf[olen] = '\0';
+        char iname[64], icmd[64];
+        plg_json_str(ibuf, "name", iname, sizeof(iname));
+        plg_json_str(ibuf, "command", icmd, sizeof(icmd));
+        if (iname[0]) {
+            snprintf(out[*n_out].name, sizeof(out[0].name), "%s", iname);
+            snprintf(out[*n_out].command, sizeof(out[0].command), "%s", icmd);
+            (*n_out)++;
+        }
+        p = oe + 1;
+    }
+}
+
 static denon_dev_t *upsert_dev(const char *dev_id, const char *host, int port, int http_port,
-                               int http_explicit, int zone, int force_http, const char *mac) {
+                               int http_explicit, int zone, int force_http, const char *mac,
+                               int from_inventory) {
     if (!dev_id || !dev_id[0] || !host || !host[0]) return NULL;
     denon_dev_t *d = NULL;
     for (int i = 0; i < s_ndevs; i++) {
@@ -830,7 +917,11 @@ static denon_dev_t *upsert_dev(const char *dev_id, const char *host, int port, i
         d->muted = -1;
         d->vol_tenths = -1;
         d->max_vol_tenths = DEFAULT_MAX_VOL_TENTHS;
-        d->state_enabled = 1;
+        d->report_state = from_inventory ? 1 : 0;
+        d->seen_in_inv = from_inventory ? 1 : 0;
+    } else if (from_inventory) {
+        d->report_state = 1;
+        d->seen_in_inv = 1;
     }
     int changed = (strcmp(d->host, host) != 0 || d->port != port || d->force_http != force_http);
     if (strcmp(d->host, host) != 0) d->mac_learned = 0;
@@ -845,135 +936,160 @@ static denon_dev_t *upsert_dev(const char *dev_id, const char *host, int port, i
     return d;
 }
 
-static void refresh_inventory(void) {
-    int fd = plg_tcp_connect("127.0.0.1", HUB_API_PORT, 1000);
-    if (fd < 0) return;
-    char req[128];
-    snprintf(req, sizeof(req),
-             "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n",
-             HUB_API_PORT);
-    if (plg_send_all(fd, req, strlen(req)) != 0) { close(fd); return; }
+static void on_inv_device(const char *dev, const char *cfg, const char *inputs) {
+    char plug[48], ss[24];
+    plg_json_str(dev, "plugin", plug, sizeof(plug));
+    plg_json_str(dev, "stateSource", ss, sizeof(ss));
+    if (strcmp(plug, ID) != 0 || !plg_streq(ss, "plugin")) return;
 
-    size_t cap = 65536, len = 0;
-    char *buf = malloc(cap);
-    if (!buf) { close(fd); return; }
-    for (;;) {
-        if (len + 4096 >= cap) {
-            if (cap >= 262144) break;
-            cap *= 2;
-            char *nb = realloc(buf, cap);
-            if (!nb) break;
-            buf = nb;
-        }
-        ssize_t r = recv(fd, buf + len, cap - 1 - len, 0);
-        if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) break;
-        len += (size_t)r;
+    char dev_id[64], host[128], mac[24], transport[16];
+    plg_json_str(dev, "id", dev_id, sizeof(dev_id));
+    const char *psrc = cfg[0] ? cfg : dev;
+    plg_json_str(psrc, "host", host, sizeof(host));
+    if (!host[0]) plg_json_str(psrc, "ip_address", host, sizeof(host));
+    plg_json_str(psrc, "mac", mac, sizeof(mac));
+    plg_json_str(psrc, "transport", transport, sizeof(transport));
+    long cp = plg_json_int(psrc, "port", DEFAULT_TELNET_PORT);
+    long chp = plg_json_int(psrc, "http_port", -1);
+    int http_explicit = (chp > 0 && chp <= 65535) ? 1 : 0;
+    int http_port = http_explicit ? (int)chp : DEFAULT_HTTP_PORT;
+    long cz = plg_json_int(psrc, "zone", 1);
+    int force_http = plg_streq(transport, "http") ? 1 : 0;
+
+    denon_dev_t *d = upsert_dev(dev_id, host, (int)cp, http_port, http_explicit,
+                                (int)cz, force_http, mac, 1);
+    if (d && inputs && inputs[0]) {
+        parse_inputs_list(inputs, d->inputs, &d->n_inputs, MAX_INPUTS);
     }
-    close(fd);
-    buf[len] = '\0';
-    char *body = strstr(buf, "\r\n\r\n");
-    if (!body) { free(buf); return; }
-    body += 4;
-    const char *p = strstr(body, "\"devices\":");
-    if (!p || !(p = strchr(p, '['))) { free(buf); return; }
-    p++;
-
-    for (int i = 0; i < s_ndevs; i++) s_devs[i].seen_in_inv = 0;
-    while (*p) {
-        const char *os = strchr(p, '{');
-        if (!os) break;
-        const char *oe = find_obj_end(os);
-        if (!oe) break;
-        size_t olen = (size_t)(oe - os + 1);
-        char *obj = malloc(olen + 1);
-        if (!obj) break;
-        memcpy(obj, os, olen);
-        obj[olen] = '\0';
-
-        char plug[48], ss[24];
-        plg_json_str(obj, "plugin", plug, sizeof(plug));
-        plg_json_str(obj, "stateSource", ss, sizeof(ss));
-        int state_disabled = (plg_streq(ss, "hub") || plg_streq(ss, "ir") || plg_streq(ss, "none"));
-        if (strcmp(plug, ID) == 0 && !state_disabled) {
-            char dev_id[64], host[128], mac[24], transport[16];
-            plg_json_str(obj, "id", dev_id, sizeof(dev_id));
-            const char *cfg = strstr(obj, "\"config\":");
-            const char *psrc = cfg ? cfg : obj;
-            plg_json_str(psrc, "host", host, sizeof(host));
-            if (!host[0]) plg_json_str(psrc, "ip_address", host, sizeof(host));
-            plg_json_str(psrc, "mac", mac, sizeof(mac));
-            plg_json_str(psrc, "transport", transport, sizeof(transport));
-            long cp = plg_json_int(psrc, "port", DEFAULT_TELNET_PORT);
-            long chp = plg_json_int(psrc, "http_port", -1);
-            int http_explicit = (chp > 0 && chp <= 65535) ? 1 : 0;
-            int http_port = http_explicit ? (int)chp : DEFAULT_HTTP_PORT;
-            long cz = plg_json_int(psrc, "zone", 1);
-            int force_http = plg_streq(transport, "http") ? 1 : 0;
-
-            denon_dev_t *d = upsert_dev(dev_id, host, (int)cp, http_port, http_explicit,
-                                        (int)cz, force_http, mac);
-            if (d) {
-                d->seen_in_inv = 1;
-                d->state_enabled = 1;
-                const char *ins = strstr(obj, "\"inputs\":");
-                if (ins) {
-                    const char *ia = strchr(ins, '[');
-                    const char *ie = ia ? strchr(ia, ']') : NULL;
-                    if (ia && ie) {
-                        d->n_inputs = 0;
-                        const char *ip = ia + 1;
-                        while (ip < ie && d->n_inputs < MAX_INPUTS) {
-                            const char *io = strchr(ip, '{');
-                            if (!io || io >= ie) break;
-                            const char *ioe = strchr(io, '}');
-                            if (!ioe || ioe > ie) break;
-                            size_t ilen = (size_t)(ioe - io + 1);
-                            char ibuf[256];
-                            if (ilen >= sizeof(ibuf)) ilen = sizeof(ibuf) - 1;
-                            memcpy(ibuf, io, ilen);
-                            ibuf[ilen] = '\0';
-                            char iname[64], icmd[64];
-                            plg_json_str(ibuf, "name", iname, sizeof(iname));
-                            plg_json_str(ibuf, "command", icmd, sizeof(icmd));
-                            if (iname[0]) {
-                                snprintf(d->inputs[d->n_inputs].name, sizeof(d->inputs[0].name), "%s", iname);
-                                snprintf(d->inputs[d->n_inputs].command, sizeof(d->inputs[0].command), "%s", icmd);
-                                d->n_inputs++;
-                            }
-                            ip = ioe + 1;
-                        }
-                    }
-                }
-            }
-        }
-        free(obj);
-        p = oe + 1;
-    }
-    free(buf);
-
-    int w = 0;
-    for (int i = 0; i < s_ndevs; i++) {
-        if (s_devs[i].seen_in_inv) {
-            if (w != i) s_devs[w] = s_devs[i];
-            w++;
-        } else {
-            dev_close(&s_devs[i], 0);
-        }
-    }
-    s_ndevs = w;
 }
 
-static void maybe_report(int force) {
+static void avr_inv_start(avr_inv_t *v) {
+    struct sockaddr_in sin;
+    memset(v, 0, sizeof(*v));
+    v->next = plg_mono_ms() + INVENTORY_MS;
+    v->deadline = plg_mono_ms() + 5000;
+    for (int i = 0; i < s_ndevs; i++) s_devs[i].seen_in_inv = 0;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons(HUB_API_PORT);
+    sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    v->fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (v->fd < 0) {
+        v->next = plg_mono_ms() + 5000;
+        return;
+    }
+    fcntl(v->fd, F_SETFL, fcntl(v->fd, F_GETFL, 0) | O_NONBLOCK);
+    if (connect(v->fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
+        close(v->fd);
+        v->fd = -1;
+        v->next = plg_mono_ms() + 5000;
+    }
+}
+
+static void avr_inv_char(avr_inv_t *v, char c) {
+    if (v->hdr < sizeof(v->head) - 1) v->head[v->hdr++] = c;
+    if (v->nl < 2) {
+        if (c != '\r') v->nl = (c == '\n') ? v->nl + 1 : 0;
+        return;
+    }
+    if (!v->in_str && isspace((unsigned char)c)) return;
+    int keep = (v->depth == 3);
+    int in_cfg = (v->depth >= 4 && v->cap_mode == 1);
+    int in_inp = (v->depth >= 4 && v->cap_mode == 2);
+
+    if (v->in_str) {
+        if (v->esc) v->esc = 0;
+        else if (c == '\\') v->esc = 1;
+        else if (c == '"') v->in_str = 0;
+    } else if (c == '"') {
+        v->in_str = 1;
+    } else if (c == '{' || c == '[') {
+        v->depth++;
+        if (v->depth == 3) {
+            v->len = v->clen = v->ilen = 0;
+            v->cap_mode = 0;
+        } else if (v->depth == 4) {
+            if (c == '{' && v->len >= 9 && memcmp(v->dev + v->len - 9, "\"config\":", 9) == 0) {
+                v->cap_mode = 1;
+                in_cfg = 1;
+            } else if (c == '[' && v->len >= 9 && memcmp(v->dev + v->len - 9, "\"inputs\":", 9) == 0) {
+                v->cap_mode = 2;
+                in_inp = 1;
+            }
+            keep = 1;
+        }
+    } else if ((c == '}' || c == ']') && v->depth > 0) {
+        v->depth--;
+        if (v->depth == 3) {
+            keep = 1;
+            v->cap_mode = 0;
+        } else if (v->depth == 2) {
+            if (v->len < sizeof(v->dev) - 1 && v->clen < sizeof(v->cfg) - 1) {
+                v->dev[v->len] = '\0';
+                v->cfg[v->clen] = '\0';
+                v->inputs[v->ilen] = '\0';
+                on_inv_device(v->dev, v->cfg,
+                              v->ilen < sizeof(v->inputs) - 1 ? v->inputs : "");
+            }
+        } else if (v->depth == 0) {
+            v->ok = 1;
+        }
+    }
+
+    if (keep && v->len < sizeof(v->dev) - 1) v->dev[v->len++] = c;
+    if (in_cfg && v->clen < sizeof(v->cfg) - 1) v->cfg[v->clen++] = c;
+    if (in_inp && v->ilen < sizeof(v->inputs) - 1) v->inputs[v->ilen++] = c;
+}
+
+static void prune_unseen_report_devs(void) {
+    int w = 0, removed = 0;
+    for (int i = 0; i < s_ndevs; i++) {
+        if (s_devs[i].report_state && !s_devs[i].seen_in_inv) {
+            dev_close(&s_devs[i], 0);
+            removed = 1;
+            continue;
+        }
+        if (w != i) s_devs[w] = s_devs[i];
+        w++;
+    }
+    s_ndevs = w;
+    if (removed) mark_dirty();
+}
+
+static int avr_inv_step(avr_inv_t *v, short revents) {
+    static const char get[] = "GET /api/inventory HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    int over = plg_mono_ms() >= v->deadline;
+    if (!over && !revents) return 0;
+    if (!over && !v->sent) {
+        v->sent = (send(v->fd, get, sizeof(get) - 1, MSG_NOSIGNAL) == (ssize_t)sizeof(get) - 1);
+        if (v->sent) return 0;
+        over = 1;
+    }
+    if (!over) {
+        char buf[4096];
+        ssize_t n = recv(v->fd, buf, sizeof(buf), 0);
+        if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+        for (ssize_t i = 0; i < n && !v->ok; i++) avr_inv_char(v, buf[i]);
+        if (n > 0 && !v->ok) return 0;
+    }
+    close(v->fd);
+    v->fd = -1;
+    if (v->ok && v->hdr == sizeof(v->head) - 1 && strncmp(v->head + 8, " 200", 4) == 0) {
+        prune_unseen_report_devs();
+        return 1;
+    }
+    v->next = plg_mono_ms() + 5000;
+    return 0;
+}
+
+static void maybe_report(void) {
     const char *hub_sock = getenv("HARMONY_HUB_SOCKET");
     if (s_ndevs == 0 || !hub_sock || !hub_sock[0]) return;
     uint64_t now = plg_mono_ms();
     int due_heartbeat = (s_last_report_ms && now - s_last_report_ms >= REPORT_HEARTBEAT_MS);
-    if (!force && !due_heartbeat) {
-        if (!s_report_dirty) return;
-        if (s_last_report_ms && now - s_last_report_ms < REPORT_MIN_GAP_MS) return;
-        if (now - s_dirty_last_ms < REPORT_SETTLE_MS && now - s_dirty_first_ms < 2000) return;
-    }
+    if (!s_report_dirty && !due_heartbeat) return;
+    if (s_last_report_ms && now - s_last_report_ms < REPORT_MIN_GAP_MS) return;
+    if (!due_heartbeat && now - s_dirty_last_ms < REPORT_SETTLE_MS && now - s_dirty_first_ms < 2000) return;
 
     char states[3072];
     size_t pos = 0;
@@ -981,7 +1097,7 @@ static void maybe_report(int force) {
     int count = 0;
     for (int i = 0; i < s_ndevs && pos + 256 < sizeof(states); i++) {
         const denon_dev_t *d = &s_devs[i];
-        if (!d->state_enabled) continue;
+        if (!d->report_state) continue;
         char esc_id[128], esc_in[128];
         plg_json_escape(d->device_id, esc_id, sizeof(esc_id));
         plg_json_escape(d->input_name, esc_in, sizeof(esc_in));
@@ -1005,7 +1121,11 @@ static void maybe_report(int force) {
         }
         states[pos++] = '}';
     }
-    if (count > 0 && pos + 2 < sizeof(states)) {
+    if (count == 0) {
+        s_report_dirty = 0;
+        return;
+    }
+    if (pos + 2 < sizeof(states)) {
         states[pos++] = ']';
         states[pos] = '\0';
         s_seq++;
@@ -1153,10 +1273,9 @@ static void handle_dgram(const char *buf) {
     int force_http = plg_streq(transport, "http") ? 1 : 0;
 
     denon_dev_t *d = upsert_dev(m.device_id[0] ? m.device_id : "0", m.host, (int)cp, http_port,
-                                http_explicit, (int)cz, force_http, mac);
+                                http_explicit, (int)cz, force_http, mac, 0);
     if (!d) { plg_reply(-1, &m, 0, "device limit reached"); return; }
 
-    /* Try opening a quick synchronous Telnet link on the first command if not connected & not force_http */
     if (!d->force_http && d->sock < 0 && !d->connecting && !d->telnet_unreachable) {
         int fd = plg_tcp_connect(d->host, d->port, CONNECT_TIMEOUT_MS);
         if (fd >= 0) {
@@ -1178,20 +1297,14 @@ static void handle_dgram(const char *buf) {
     int used_wol = 0;
     int rc = run_command_on_dev(d, &m, &used_wol, err, sizeof(err));
     plg_reply(-1, &m, rc == 0, rc == 0 ? "" : err);
-    if (rc == 0 && !used_wol && d->force_http) {
-        maybe_report(0);
-    }
 }
 
 static void tick_devices(uint64_t now) {
     for (int i = 0; i < s_ndevs; i++) {
         denon_dev_t *d = &s_devs[i];
+        if (!d->report_state) continue;
         if (d->force_http) {
-            uint64_t interval = d->power == 1 ? HTTP_POLL_ACTIVE_MS : HTTP_POLL_IDLE_MS;
-            if (!d->last_http_poll_ms || now - d->last_http_poll_ms >= interval) {
-                d->last_http_poll_ms = now;
-                http_poll_state(d);
-            }
+            if (now >= d->next_http_poll_ms) http_poll_state(d);
             continue;
         }
         if (d->connecting && now >= d->connect_deadline_ms) {
@@ -1205,13 +1318,8 @@ static void tick_devices(uint64_t now) {
             if (!d->last_connect_try_ms || now - d->last_connect_try_ms >= wait) {
                 dev_start_connect(d, now);
             }
-            /* Fallback HTTP poll while Telnet is unavailable */
-            if (d->telnet_unreachable) {
-                uint64_t interval = d->power == 1 ? HTTP_POLL_ACTIVE_MS : HTTP_POLL_IDLE_MS;
-                if (!d->last_http_poll_ms || now - d->last_http_poll_ms >= interval) {
-                    d->last_http_poll_ms = now;
-                    http_poll_state(d);
-                }
+            if (d->telnet_unreachable && now >= d->next_http_poll_ms) {
+                http_poll_state(d);
             }
         }
         if (d->sock >= 0) {
@@ -1300,18 +1408,22 @@ int main(int argc, char **argv) {
     s_session = (uint64_t)time(NULL) * 1000ULL + (plg_mono_ms() % 1000ULL);
     if (s_session == 0) s_session = 1;
 
-    refresh_inventory();
-    s_last_inv_ms = plg_mono_ms();
-    tick_devices(s_last_inv_ms);
+    avr_inv_start(&s_inv);
 
     while (plg_running) {
-        struct pollfd pfds[1 + MAX_DEVS];
-        int pmap[1 + MAX_DEVS];
+        struct pollfd pfds[2 + MAX_DEVS];
+        int pmap[2 + MAX_DEVS];
         int nfds = 0;
         pfds[nfds].fd = hub_fd;
         pfds[nfds].events = POLLIN;
         pmap[nfds] = -1;
         nfds++;
+        if (s_inv.fd >= 0) {
+            pfds[nfds].fd = s_inv.fd;
+            pfds[nfds].events = s_inv.sent ? POLLIN : POLLOUT;
+            pmap[nfds] = -2;
+            nfds++;
+        }
         for (int i = 0; i < s_ndevs; i++) {
             denon_dev_t *d = &s_devs[i];
             if (d->sock >= 0) {
@@ -1326,7 +1438,7 @@ int main(int argc, char **argv) {
                 nfds++;
             }
         }
-        int pr = poll(pfds, (nfds_t)nfds, 250);
+        int pr = poll(pfds, (nfds_t)nfds, 100);
         uint64_t now = plg_mono_ms();
         if (pr > 0) {
             for (int k = 0; k < nfds; k++) {
@@ -1335,6 +1447,8 @@ int main(int argc, char **argv) {
                     char buf[4096];
                     ssize_t n = recv(hub_fd, buf, sizeof(buf) - 1, 0);
                     if (n > 0) { buf[n] = '\0'; handle_dgram(buf); }
+                } else if (pmap[k] == -2 && s_inv.fd >= 0) {
+                    avr_inv_step(&s_inv, pfds[k].revents);
                 } else if (pmap[k] >= 0) {
                     denon_dev_t *d = &s_devs[pmap[k]];
                     if (d->connecting && pfds[k].fd == d->cfd) {
@@ -1372,15 +1486,17 @@ int main(int argc, char **argv) {
                     }
                 }
             }
+        } else if (s_inv.fd >= 0) {
+            avr_inv_step(&s_inv, 0);
         }
         now = plg_mono_ms();
-        if (now - s_last_inv_ms >= INV_REFRESH_MS) {
-            s_last_inv_ms = now;
-            refresh_inventory();
+        if (s_inv.fd < 0 && now >= s_inv.next) {
+            avr_inv_start(&s_inv);
         }
         tick_devices(now);
-        maybe_report(0);
+        maybe_report();
     }
+    if (s_inv.fd >= 0) close(s_inv.fd);
     for (int i = 0; i < s_ndevs; i++) dev_close(&s_devs[i], 0);
     close(hub_fd);
     unlink(sock_path);

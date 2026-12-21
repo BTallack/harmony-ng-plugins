@@ -10,11 +10,13 @@ Two-way local network control, Wake-on-LAN, and SSDP auto-discovery for **Denon*
 
 ## Receiver Prerequisite
 - Enable **Network → Network Control → Always On** so the receiver stays reachable in standby for network `PowerOn`.
-- Denon/Marantz receivers allow only **one concurrent Telnet client** on port `23`. If another integration holds port `23`, `denon-avr` automatically falls back to HTTP XML (`/goform/formiPhoneAppDirect.xml` and `MainZoneXmlStatus.xml`). Set `"transport": "http"` in device config if you prefer HTTP-only mode.
+- **Single Telnet slot:** Denon/Marantz receivers accept only **one concurrent Telnet client** on port `23`. Running `denon-avr` in default (`auto`) mode will occupy that slot and lock out Home Assistant's `denonavr` integration or raw TCP tools on port `23`. If you share the receiver with another integration, set `"transport": "http"` in device config so `denon-avr` uses only the HTTP XML API (`8080` / `80`) and leaves Telnet free.
 
 ## Features
-- **Push-based live `device_state`:** Instant updates over Telnet (`PW`, `ZM`, `Z2`, `Z3`, `MV`, `MVMAX`, `MU`, `SI`, `MS`) including half-dB volume resolution (`MV455` = `45.5`).
-- **HTTP XML fallback:** Automatic fallback to port `8080` (2016+) and port `80` (2012–2015) when Telnet is refused or disabled.
+- **Push-based live `device_state`:** Streams loopback `GET /api/inventory` (`HTTP/1.0`, no total response size cap, string-aware `inputs` parsing), reports **only** devices with `"stateSource": "plugin"` (never ad-hoc command-only devices), and delivers instant Telnet updates (`PW`, `ZM`, `Z2`, `Z3`, `MV`, `MVMAX`, `MU`, `SI`, `MS`) including half-dB volume resolution (`MV455` = `45.5`) while respecting the Hub's ≥1.1 s rate limit.
+- **Safe multi-zone power:** Zone 1 `PowerOff` sends `ZMOFF` (turns off Main Zone without killing Zone 2/3 listeners), and Zone 1 `PowerOn` sends `PWON` + `ZMON`. Use `SystemStandby` (`PWSTANDBY`) to power off all zones.
+- **Proportional `0–100%` volume slider:** Maps `0–100%` linearly onto `0..(MVMAX/10)` (e.g. `50%` → `MV40` when `MVMAX 80`).
+- **HTTP XML fallback:** Automatic fallback to port `8080` (2016+) and port `80` (2012–2015) with offline backoff when Telnet is refused or `"transport": "http"` is set.
 - **Multi-zone:** `zone` = `1` (Main), `2`, or `3`.
 - **Wake-on-LAN:** Auto-learns MAC from ARP (`mac-<host>`) and wakes unreachable receivers on `PowerOn` (or explicit `WakeOnLan`).
 - **Auto-discovery & probing:**

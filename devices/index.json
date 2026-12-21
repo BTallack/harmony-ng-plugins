@@ -34,10 +34,9 @@
       "manufacturer": "Denon",
       "model": "AVR-X / SR / NR (2016 and later)",
       "category": "receiver",
-      "description": "Network control of Denon and Marantz AV receivers with the two-way denon-avr plugin (Telnet push + HTTP XML fallback + WoL), raw Telnet (port 23), HTTP (port 8080), or infrared.",
+      "description": "Network control of Denon and Marantz AV receivers with the two-way denon-avr plugin (Telnet push + HTTP XML fallback + WoL), HTTP (port 8080), or infrared.",
       "transports": [
         "plugin",
-        "tcp",
         "http",
         "ir"
       ],
