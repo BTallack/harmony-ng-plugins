@@ -121,7 +121,7 @@ static uint64_t s_topo_at; /* when s_m was read; 0: read it again before the nex
  * (in no layout), and its host name's lookup (dns_ip empty: failed) */
 static struct {
     char host[64], uuid[40], at[16], dns_ip[16];
-    int at_port, vol;
+    int at_port, vol, vol_group; /* vol_group: vol is the group's (group_volume) */
     uint64_t vol_at, direct_until, dns_until;
 } s_alias[MAX_ALIASES];
 
@@ -1047,7 +1047,8 @@ static void step(int code, const char *resp, const char *err) {
         a = alias_get(j->host);
         if (st == 0) {
             /* with a cap, up steps go no further than it from the last known volume */
-            if (j->maxvol < 100 && j->arg > 0 && s_alias[a].vol_at && plg_mono_ms() - s_alias[a].vol_at < 10000) {
+            if (j->maxvol < 100 && j->arg > 0 && s_alias[a].vol_at && s_alias[a].vol_group == j->group &&
+                plg_mono_ms() - s_alias[a].vol_at < 10000) {
                 if (s_alias[a].vol >= j->maxvol) {
                     printf("[*] " ID ": volume at max_volume %d\n", j->maxvol);
                     job_end();
@@ -1073,6 +1074,7 @@ static void step(int code, const char *resp, const char *err) {
             printf("[*] " ID ": %svolume %+ld -> %ld\n", j->group ? "group " : "", j->arg, n);
             if (n >= 0) {
                 s_alias[a].vol = (int)n;
+                s_alias[a].vol_group = j->group;
                 s_alias[a].vol_at = plg_mono_ms();
             }
             if (j->maxvol < 100 && n > j->maxvol) {
@@ -1101,6 +1103,7 @@ static void step(int code, const char *resp, const char *err) {
         printf("[*] " ID ": %sSetVolume %ld\n", j->group ? "group " : "", j->arg);
         a = alias_get(j->host);
         s_alias[a].vol = (int)j->arg;
+        s_alias[a].vol_group = j->group;
         s_alias[a].vol_at = plg_mono_ms();
         job_end();
         return;
@@ -1558,6 +1561,10 @@ static void handle(const char *buf) {
     if (plg_prefix(m.command, "Favorite:") || plg_prefix(m.command, "Join:")) {
         j.cmd = plg_prefix(m.command, "Favorite:") ? C_FAV_NAME : C_JOIN;
         snprintf(j.text, sizeof(j.text), "%s", strchr(m.command, ':') + 1);
+        if (!j.text[0]) {
+            printf("[-] " ID ": %s needs a name after the colon\n", m.command);
+            return;
+        }
         push(&j);
         return;
     }

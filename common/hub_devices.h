@@ -82,7 +82,8 @@ PLG_FN void inv_char(inv_t *v, char c, void (*device)(const char *dev, const cha
         if (v->depth == 3) v->len = v->clen = 0;
         if (v->depth == 4) {
             size_t n = v->len;
-            v->skip = !(c == '{' && n >= 9 && memcmp(v->dev + n - 9, "\"config\":", 9) == 0);
+            /* full: the device is dropped at its end anyway, and dev no longer ends in the key */
+            v->skip = n >= sizeof(v->dev) - 1 || !(c == '{' && n >= 9 && memcmp(v->dev + n - 9, "\"config\":", 9) == 0);
             keep = 1; /* the bracket itself, so that the next key follows a closed value */
         }
     } else if ((c == '}' || c == ']') && v->depth > 0) {
@@ -91,6 +92,10 @@ PLG_FN void inv_char(inv_t *v, char c, void (*device)(const char *dev, const cha
         if (v->depth == 2 && v->len < sizeof(v->dev) - 1 && v->clen < sizeof(v->cfg) - 1) {
             v->dev[v->len] = v->cfg[v->clen] = '\0';
             device(v->dev, v->cfg);
+        } else if (v->depth == 2) {
+            static int said; /* once: the list is read again every minute */
+            if (!said) printf("[-] a device in the Hub's list is too large to read, skipped\n");
+            said = 1;
         }
         if (v->depth == 0) v->ok = 1;
     }
