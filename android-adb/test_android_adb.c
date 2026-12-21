@@ -37,6 +37,15 @@ int main(int argc, char **argv) {
     assert(adb_map_keycode("5", &repeat) == 12 && !repeat);
     assert(adb_map_keycode("Unknown", &repeat) == -1);
 
+    /* Every key on the virtual remote is a key of input keyevent too, the fallback */
+    assert(adb_map_usage("Select") == 0x41 && adb_map_usage("Home") == 0x223 && adb_map_usage("Back") == 0x224);
+    assert(adb_map_usage("Pause") == 0 && adb_map_usage("PowerToggle") == 0 && adb_map_usage("5") == 0);
+    const char *names[] = {"Menu", "OK", "DirectionUp", "Down", "Left", "DirectionRight", "Play", "PlayPause",
+                           "Stop", "Rewind", "FastForward", "Next", "Previous", "Mute", "VolumeUp", "VolumeDown"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+        assert(adb_map_usage(names[i]) > 0 && adb_map_keycode(names[i], &repeat) > 0);
+    assert(strlen(HID_REGISTER) < ADB_MAXDATA);
+
     char q[64], small[8];
     assert(adb_shell_quote("it's ok", q, sizeof(q), 0) == 0 && strcmp(q, "'it'\\''s ok'") == 0);
     assert(adb_shell_quote("a b", q, sizeof(q), 1) == 0 && strcmp(q, "'a%sb'") == 0);
