@@ -75,7 +75,7 @@ for n, (c, extra) in enumerate([('VolumeUp', {'action': 'press'}), ('VolumeDown'
                                 ('Rewind', {'action': 'repeat'}), ('FastForward', {'action': 'release'}),
                                 ('PowerOff', {}), ('Play', {}), ('SeekBack', {}), ('pair', {'action': 'start_pair'}),
                                 ('Nope', {})]):
-    m = {'plugin_id': 'music-assistant', 'command': c, 'action': 'tap', 'ts': 0,
+    m = {'id': 'r%d' % n, 'plugin_id': 'music-assistant', 'command': c, 'action': 'tap', 'ts': 0,
          'config': {'host': '127.0.0.1', 'port': 8095, 'token': 'tok', 'player': 'Living Room',
                     'max_volume': 50, 'group_volume': n % 2 == 0, 'seek_step': 30}}
     m.update(extra)
