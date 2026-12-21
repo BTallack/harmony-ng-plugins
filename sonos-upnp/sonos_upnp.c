@@ -425,16 +425,14 @@ static int alias_get(const char *host) {
 /* Replies that wait: commands taken for a speaker that was away */
 static const char AWAY[] = "the speaker does not answer";
 static int s_sock = -1;
-static struct { plg_msg_t m; uint64_t at; } s_held[8];
+static struct { plg_msg_t m; int port; uint64_t at; } s_held[8];
 static int s_nheld;
 
-/* Sends the held replies of host (NULL: of any host, once they waited HELD_MS; a speaker found at
- * another address after that still gets the command) */
+/* Sends the held replies of host */
 static void held_reply(const char *host, int ok) {
     int kept = 0;
     for (int i = 0; i < s_nheld; i++) {
-        if (host ? strcmp(s_held[i].m.host, host) == 0 : plg_mono_ms() - s_held[i].at >= HELD_MS)
-            plg_reply(s_sock, &s_held[i].m, ok, ok ? NULL : AWAY);
+        if (strcmp(s_held[i].m.host, host) == 0) plg_reply(s_sock, &s_held[i].m, ok, ok ? NULL : AWAY);
         else s_held[kept++] = s_held[i];
     }
     s_nheld = kept;
@@ -465,6 +463,18 @@ static void drop_for(const job_t *j) {
     if (s_seek.arg && same_dev(&s_seek, j)) n++, s_seek.arg = 0;
     if (s_scan.active && same_dev(&s_scan.skip, j)) s_scan.active = 0;
     printf("[-] " ID ": %s not answering, %d waiting command(s) for it dropped\n", j->host, n);
+}
+
+/* A reply waited HELD_MS: refused, so what still waits for that speaker is dropped. Only the
+ * command in flight goes on: it may find the speaker at a new address. */
+static void held_expire(void) {
+    while (s_nheld && plg_mono_ms() - s_held[0].at >= HELD_MS) {
+        job_t j;
+        memset(&j, 0, sizeof(j));
+        snprintf(j.host, sizeof(j.host), "%s", s_held[0].m.host);
+        j.port = s_held[0].port;
+        drop_for(&j);
+    }
 }
 
 /* ---- Group layout ---- */
@@ -595,7 +605,7 @@ static void req_close(void) {
     s_req.fd = -1;
 }
 
-/* Starts a SOAP request to ip:port. -1 when it could not start (logged). */
+/* Starts a SOAP request to ip:port. -1 when it could not connect, -2 when it is too large (logged). */
 static int request(const char *ip, int port, int svc, const char *action, const char *args) {
     struct sockaddr_in sin;
     memset(&sin, 0, sizeof(sin));
@@ -618,7 +628,7 @@ static int request(const char *ip, int port, int svc, const char *action, const 
                        s_svc[svc].path, ip, port, sv, action, b, s_body);
     if (n < 0 || (size_t)n >= sizeof(s_out)) {
         printf("[-] " ID ": %s request too large, not sent\n", action);
-        return -1;
+        return -2;
     }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
@@ -650,6 +660,7 @@ static void job_end(void) {
         state_done();
         return;
     }
+    held_reply(s_job.host, 1); /* it needed no request; a speaker that is away was refused before this */
     for (int i = 0; i < s_nst; i++) /* a command may have changed it */
         if (same_dev(&s_st[i].job, &s_job)) s_st[i].due = plg_mono_ms() + STATE_AFTER_KEY_MS;
 }
@@ -664,11 +675,16 @@ static void soap(int to_coord, int svc, const char *action, const char *fmt, ...
     va_start(ap, fmt);
     int n = vsnprintf(args, sizeof(args), fmt, ap);
     va_end(ap);
-    if (n < 0 || (size_t)n >= sizeof(args) ||
-        request(to_coord ? s_cur.cip : s_cur.pip, to_coord ? s_cur.cport : s_cur.pport, svc, action, args) != 0) {
-        if (n >= 0 && (size_t)n >= sizeof(args)) printf("[-] " ID ": %s arguments too large, not sent\n", action);
-        job_end();
+    int rc = -2;
+    if (n >= 0 && (size_t)n < sizeof(args))
+        rc = request(to_coord ? s_cur.cip : s_cur.pip, to_coord ? s_cur.cport : s_cur.pport, svc, action, args);
+    else printf("[-] " ID ": %s arguments too large, not sent\n", action);
+    if (rc == 0) return;
+    if (rc == -1) { /* as when no answer comes */
+        s_topo_at = 0;
+        drop_for(&s_job);
     }
+    job_end();
 }
 
 static void topo_done(int ok, int no_answer);
@@ -1617,6 +1633,7 @@ static void handle(const char *buf) {
     int a = why || !m.id[0] ? -1 : alias_find(m.host);
     if (a >= 0 && s_alias[a].away) { /* run_command saw that there is room */
         s_held[s_nheld].m = m;
+        s_held[s_nheld].port = (int)plg_json_num(buf, "port", 1400, 1, 65535);
         s_held[s_nheld++].at = plg_mono_ms();
     } else {
         plg_reply(s_sock, &m, !why, why);
@@ -1697,7 +1714,7 @@ int main(int argc, char **argv) {
     while (plg_running) {
         if (s_scan.active && plg_mono_ms() - s_scan.last > SCAN_DEADLINE_MS) scan_end();
         next();
-        held_reply(NULL, 0);
+        held_expire();
         struct pollfd p[4] = {{.fd = fd, .events = POLLIN}, {.fd = -1}, {.fd = -1}, {.fd = -1}};
         int timeout = state_work(fd);
         if (s_scan.active && (timeout < 0 || timeout > SCAN_DEADLINE_MS / 4))

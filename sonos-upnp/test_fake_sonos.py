@@ -309,6 +309,28 @@ try:
     Sonos.take()
     check('it is back -> the first command is accepted', answer('Next'))
     check('and sent', [a for a, _ in settle()] == ['Next'])
+
+    Sonos.volume, cap = 30, dict(cfg, max_volume=30)
+    p.send('SetVolume', value=30, config=cap)
+    settle()
+    Sonos.silent = True
+    p.send('MuteOn', config=cfg)
+    time.sleep(1.3)
+    Sonos.silent = False
+    Sonos.take()
+    check('back, a command with nothing to send -> accepted', answer('VolumeUp', config=cap) and settle() == [])
+
+    gone = dict(cfg, host='127.0.0.2')  # refused or no answer
+    p.send('Next', config=gone)
+    check('second speaker away', wait_for(lambda: p.logged('127.0.0.2 not answering'), 4))
+    Sonos.delay = 0.8
+    for _ in range(4):
+        p.send('MuteOn', config=cfg)
+    check('command behind a busy speaker, its own away -> refused', answer('Next', ok=False, reason='does not answer', config=gone))
+    check('and dropped, not run later', p.logged('127.0.0.2 not answering, 1 waiting'))
+    Sonos.delay = 0.0
+    wait_for(lambda: len(Sonos.calls) >= 4, 5)
+    check("the busy speaker's commands go on", [a for a, _ in settle()] == ['SetMute'] * 4)
 finally:
     rc = p.stop()
 check('stops on SIGTERM', rc == 0)
