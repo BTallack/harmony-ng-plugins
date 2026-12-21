@@ -420,8 +420,6 @@ static int poll_dev_status(yxc_dev_t *d, int subscribe) {
         return rc;
     }
     d->poll_fails = 0;
-    /* Re-resolve source IP on successful poll so hostname changes still match UDP events. */
-    plg_resolve_ipv4_text(d->host, d->ip_text);
     if (!d->mac_learned) {
         wol_learn(plg_data_dir(ID), d->host);
         d->mac_learned = 1;
@@ -588,12 +586,15 @@ static yxc_dev_t *upsert_dev(const char *dev_id, const char *host, int port,
         d->report_state = 1;
         d->seen_in_inv = 1;
     }
-    if (strcmp(d->host, host) != 0) {
+    int host_changed = (strcmp(d->host, host) != 0);
+    if (host_changed) {
         d->mac_learned = 0;
         d->next_poll_ms = 0;
         d->next_sub_ms = 0;
         d->poll_fails = 0;
         snprintf(d->host, sizeof(d->host), "%s", host);
+    }
+    if (d->report_state && (host_changed || from_inventory || !d->ip_text[0])) {
         plg_resolve_ipv4_text(d->host, d->ip_text);
     }
     d->port = (port > 0 && port <= 65535) ? port : DEFAULT_PORT;
@@ -971,13 +972,30 @@ static void handle_udp_packet(int udp_fd) {
     pkt[n] = '\0';
     char ip[16];
     if (!inet_ntop(AF_INET, &from.sin_addr, ip, sizeof(ip))) return;
+    int matched = 0;
     for (int i = 0; i < s_ndevs; i++) {
         if (!s_devs[i].report_state) continue;
-        if (!s_devs[i].ip_text[0]) plg_resolve_ipv4_text(s_devs[i].host, s_devs[i].ip_text);
         if (s_devs[i].ip_text[0] && strcmp(s_devs[i].ip_text, ip) == 0) {
+            matched = 1;
             int flags = apply_udp_event(&s_devs[i], pkt);
             if (flags & 1) poll_dev_status(&s_devs[i], 0);
             if ((flags & 2) && s_devs[i].power == 1) poll_netusb(&s_devs[i]);
+        }
+    }
+    if (!matched) {
+        static uint64_t s_last_udp_resolve_ms = 0;
+        uint64_t now = plg_mono_ms();
+        if (!s_last_udp_resolve_ms || now - s_last_udp_resolve_ms >= 30000) {
+            s_last_udp_resolve_ms = now;
+            for (int i = 0; i < s_ndevs; i++) {
+                if (!s_devs[i].report_state) continue;
+                plg_resolve_ipv4_text(s_devs[i].host, s_devs[i].ip_text);
+                if (s_devs[i].ip_text[0] && strcmp(s_devs[i].ip_text, ip) == 0) {
+                    int flags = apply_udp_event(&s_devs[i], pkt);
+                    if (flags & 1) poll_dev_status(&s_devs[i], 0);
+                    if ((flags & 2) && s_devs[i].power == 1) poll_netusb(&s_devs[i]);
+                }
+            }
         }
     }
     maybe_report();
@@ -1088,6 +1106,7 @@ int main(int argc, char **argv) {
         }
         /* Poll at most one due report_state device per tick with offline backoff. */
         yxc_dev_t *best = NULL;
+        uint64_t best_due = 0;
         int best_sub = 0;
         for (int i = 0; i < s_ndevs; i++) {
             yxc_dev_t *d = &s_devs[i];
@@ -1095,8 +1114,9 @@ int main(int argc, char **argv) {
             int need_sub = (now >= d->next_sub_ms);
             uint64_t due = (need_sub && d->next_sub_ms < d->next_poll_ms) ? d->next_sub_ms : d->next_poll_ms;
             if (now < due) continue;
-            if (!best || due < best->next_poll_ms) {
+            if (!best || due < best_due) {
                 best = d;
+                best_due = due;
                 best_sub = need_sub;
             }
         }
