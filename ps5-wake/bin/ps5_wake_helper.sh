@@ -212,6 +212,8 @@ try:
             else:
                 print("[-] ps5-wake: page timeout", file=sys.stderr)
 finally:
+    for _sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(_sig, signal.SIG_IGN)
     if spoofed:
         try:
             if s is None:
