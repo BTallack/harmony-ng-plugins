@@ -16,7 +16,8 @@
 
 #define ID "sony-audio"
 #define HTTP_MS 1500
-#define POLL_INTERVAL_MS 5000
+#define POLL_ACTIVE_MS 2000
+#define POLL_IDLE_MS 10000
 #define HEARTBEAT_MS 25000
 #define MIN_REPORT_GAP_MS 1050
 #define INV_REFRESH_MS 30000
@@ -36,15 +37,19 @@ typedef struct {
 } input_map_t;
 
 static const input_map_t s_inputs[] = {
-    {"InputGAME",     "extInput:game"},
-    {"InputMEDIABOX", "extInput:mediaBox"},
-    {"InputBDDVD",    "extInput:bd-dvd"},
-    {"InputSATCATV",  "extInput:sat-catv"},
-    {"InputVIDEO",    "extInput:video"},
-    {"InputAUX",      "extInput:line"},
-    {"InputSACDCD",   "extInput:sacd-cd"},
-    {"InputBT",       "extInput:btAudio"},
-    {"InputTV",       "extInput:tv"},
+    {"InputGAME",      "extInput:game"},
+    {"InputMEDIABOX",  "extInput:mediaBox"},
+    {"InputBDDVD",     "extInput:bd-dvd"},
+    {"InputBd/Dvd",    "extInput:bd-dvd"},
+    {"InputSATCATV",   "extInput:sat-catv"},
+    {"InputSat/Catv",  "extInput:sat-catv"},
+    {"InputVIDEO",     "extInput:video"},
+    {"InputAUX",       "extInput:line"},
+    {"InputSACDCD",    "extInput:sacd-cd"},
+    {"InputSa-Cd/Cd",  "extInput:sacd-cd"},
+    {"InputBT",        "extInput:btAudio"},
+    {"InputBluetooth", "extInput:btAudio"},
+    {"InputTV",        "extInput:tv"},
     {NULL, NULL}
 };
 
@@ -305,6 +310,10 @@ static void refresh_inventory(void) {
     if (!p) { free(buf); return; }
     p++;
 
+    /* mark existing devices unseen; prune any removed from the Hub after scan */
+    int seen[MAX_DEVS];
+    memset(seen, 0, sizeof(seen));
+
     while (*p) {
         const char *os = strchr(p, '{');
         if (!os) break;
@@ -321,29 +330,36 @@ static void refresh_inventory(void) {
         if (strcmp(plug, ID) == 0) {
             char dev_id[32], host[64];
             plg_json_str(obj, "id", dev_id, sizeof(dev_id));
-            plg_json_str(obj, "host", host, sizeof(host));
-            int port = SONY_AUDIO_PORT, zone = 1;
             const char *cfg = strstr(obj, "\"config\":");
+            host[0] = '\0';
             if (cfg) {
-                long cp = plg_json_int(cfg, "port", SONY_AUDIO_PORT);
-                long cz = plg_json_int(cfg, "zone", 1);
-                if (cp >= 1 && cp <= 65535) port = (int)cp;
-                if (cz >= 1 && cz <= 3) zone = (int)cz;
+                plg_json_str(cfg, "host", host, sizeof(host));
+                if (!host[0]) plg_json_str(cfg, "ip_address", host, sizeof(host));
             }
+            if (!host[0]) plg_json_str(obj, "host", host, sizeof(host));
+            if (!host[0]) plg_json_str(obj, "ip_address", host, sizeof(host));
+            int port = SONY_AUDIO_PORT, zone = 1;
+            const char *psrc = cfg ? cfg : obj;
+            long cp = plg_json_int(psrc, "port", SONY_AUDIO_PORT);
+            long cz = plg_json_int(psrc, "zone", 1);
+            if (cp >= 1 && cp <= 65535) port = (int)cp;
+            if (cz >= 1 && cz <= 3) zone = (int)cz;
             if (dev_id[0] && host[0]) {
-                avr_dev_t *d = NULL;
+                int idx = -1;
                 for (int i = 0; i < s_n_devs; i++) {
-                    if (strcmp(s_devs[i].id, dev_id) == 0) { d = &s_devs[i]; break; }
+                    if (strcmp(s_devs[i].id, dev_id) == 0) { idx = i; break; }
                 }
-                if (!d && s_n_devs < MAX_DEVS) {
-                    d = &s_devs[s_n_devs++];
-                    memset(d, 0, sizeof(*d));
-                    snprintf(d->id, sizeof(d->id), "%s", dev_id);
-                    d->max_volume = 74;
-                    d->volume = -1;
-                    snprintf(d->power, sizeof(d->power), "unknown");
+                if (idx < 0 && s_n_devs < MAX_DEVS) {
+                    idx = s_n_devs++;
+                    memset(&s_devs[idx], 0, sizeof(s_devs[idx]));
+                    snprintf(s_devs[idx].id, sizeof(s_devs[idx].id), "%s", dev_id);
+                    s_devs[idx].max_volume = 74;
+                    s_devs[idx].volume = -1;
+                    snprintf(s_devs[idx].power, sizeof(s_devs[idx].power), "unknown");
                 }
-                if (d) {
+                if (idx >= 0) {
+                    avr_dev_t *d = &s_devs[idx];
+                    seen[idx] = 1;
                     snprintf(d->host, sizeof(d->host), "%s", host);
                     d->port = port;
                     d->zone = zone;
@@ -377,7 +393,6 @@ static void refresh_inventory(void) {
                             }
                         }
                     }
-                    /* Build uri->command mapping for renamed commands like InputGame -> InputGAME */
                 }
             }
         }
@@ -385,6 +400,16 @@ static void refresh_inventory(void) {
         p = oe + 1;
     }
     free(buf);
+
+    /* Remove devices that are no longer owned by sony-audio */
+    int w = 0;
+    for (int i = 0; i < s_n_devs; i++) {
+        if (seen[i]) {
+            if (w != i) s_devs[w] = s_devs[i];
+            w++;
+        }
+    }
+    s_n_devs = w;
 }
 
 static void report_all_states(int force) {
@@ -491,7 +516,7 @@ static int parse_zone_cfg(const char *buf) {
     return (z >= 1 && z <= 3) ? (int)z : 1;
 }
 
-static int execute_command(const char *host, int port, int zone, const char *cmd, long value,
+static int execute_command(const char *host, int port, int zone, int max_vol, const char *cmd, long value,
                            int is_repeat, int is_release, char *err_out, size_t err_sz) {
     char out_uri[48], params[256], esc[128], resp[1024];
     err_out[0] = '\0';
@@ -541,8 +566,9 @@ static int execute_command(const char *host, int port, int zone, const char *cmd
         return 0;
     }
     if (plg_streq(cmd, "Volume")) {
+        int cap = max_vol > 0 ? max_vol : 74;
         if (value < 0) value = 0;
-        if (value > 100) value = 100;
+        if (value > cap) value = cap;
         snprintf(params, sizeof(params), "{\"output\":\"%s\",\"volume\":\"%ld\"}", out_uri, value);
         if (rpc(host, port, "audio", "setAudioVolume", "1.1", params, resp, sizeof(resp)) != 0) {
             snprintf(err_out, err_sz, "setAudioVolume failed");
@@ -613,9 +639,10 @@ static void handle_dgram(const char *buf) {
     plg_json_str(buf, "device_id", dev_id, sizeof(dev_id));
     int port = parse_port_cfg(buf);
     int zone = parse_zone_cfg(buf);
-    upsert_dev(dev_id, m.host, port, zone);
+    avr_dev_t *d = upsert_dev(dev_id, m.host, port, zone);
+    int max_vol = d ? d->max_volume : 74;
 
-    int rc = execute_command(m.host, port, zone, m.command, m.value,
+    int rc = execute_command(m.host, port, zone, max_vol, m.command, m.value,
                              m.is_repeat, m.is_release, err, sizeof(err));
     send_reply(req_id, rc == 0, rc == 0 ? "" : err);
     if (rc == 0 && !m.is_repeat && !m.is_release) {
@@ -669,7 +696,15 @@ int main(int argc, char **argv) {
             s_last_inv_ms = now;
             refresh_inventory();
         }
-        if (s_n_devs > 0 && now - s_last_poll_ms >= POLL_INTERVAL_MS) {
+        int any_active = 0;
+        for (int i = 0; i < s_n_devs; i++) {
+            if (s_devs[i].available && strcmp(s_devs[i].power, "on") == 0) {
+                any_active = 1;
+                break;
+            }
+        }
+        uint64_t poll_ms = any_active ? POLL_ACTIVE_MS : POLL_IDLE_MS;
+        if (s_n_devs > 0 && now - s_last_poll_ms >= poll_ms) {
             s_last_poll_ms = now;
             report_all_states(0);
         }

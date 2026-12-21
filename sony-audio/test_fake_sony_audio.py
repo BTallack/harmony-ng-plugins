@@ -159,7 +159,10 @@ def main():
             msgs = send_cmd("r2", "VolumeUp")
             assert avr.volume[1] == 29
 
-            msgs = send_cmd("r3", "Volume", value=40)
+            msgs = send_cmd("r3", "Volume", value=99)
+            assert avr.volume[1] == 74, f"expected clamp to maxVolume 74, got {avr.volume[1]}"
+
+            msgs = send_cmd("r3b", "Volume", value=40)
             assert avr.volume[1] == 40
 
             msgs = send_cmd("r4", "VolumeMute")
@@ -173,6 +176,10 @@ def main():
 
             msgs = send_cmd("r7", "InputTV", zone=2)
             assert avr.input_uri[2] == "extInput:tv"
+
+            # Verify input alias InputMediaBox / InputBd/Dvd work too
+            msgs = send_cmd("r_alias", "InputBd/Dvd")
+            assert avr.input_uri[1] == "extInput:bd-dvd"
 
             # Verify unknown command returns ok=false reply
             tx.sendto(json.dumps({

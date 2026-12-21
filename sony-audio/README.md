@@ -9,10 +9,18 @@ In the receiver's settings (or Sony Music Center / Home Entertainment Connect ap
 
 ## Features
 - **Commands:** `PowerOn`, `PowerOff`, `PowerToggle`, `VolumeUp`, `VolumeDown`, `VolumeMute`/`Mute`, `MuteOn`, `MuteOff`, `Volume` (range slider `0–74`), discrete inputs (`InputGAME`, `InputMEDIABOX`, `InputBDDVD`, `InputSATCATV`, `InputVIDEO`, `InputAUX`, `InputSACDCD`, `InputBT`, `InputTV`, or `Input:<uri>`), and sound fields (`Sound2chStereo`, `SoundDirect`, `SoundAFD`, `SoundMultiStereo`, `SoundMovie`, `SoundDolby`, `SoundDTSX`, `SoundAudioEnhancer`, or `SoundField:<value>`).
-- **Two-way `device_state` reporting:** Reports `available`, `power`, `input`, normalized `volume` (`0.0–1.0`), and `muted` back to `HARMONY_HUB_SOCKET` immediately after commands, on state change (5 s poll, ≥1 s rate limit), and on a 25 s heartbeat.
+- **Two-way `device_state` reporting:** Auto-discovers owned devices and their configured `inputs` from loopback `GET http://127.0.0.1:8089/api/inventory` on startup (and every 30 s, pruning removed devices). Maps Sony URIs (`extInput:game`, etc.) to friendly configured input names (`GAME`, etc.), polls every **2 s** while active (10 s in standby/offline), rate-limits reports to ≥1 s, and sends a 25 s heartbeat.
+- **Volume clamping:** Clamps `Volume` slider values to the receiver's reported `maxVolume` (`0–74` on `STR-AN1000`).
 - **Command replies:** Echoes request `id` back to `HARMONY_HUB_SOCKET` (`plugin_reply`).
 - **Multi-zone:** Configure `zone` (`1` = Main Zone, `2`, `3`).
 - **Read-only live probe:** `./bin/sony_audio --probe <ip> [port] [zone]`.
+
+## Combining with an existing IR receiver device
+To upgrade an existing IR receiver (keeping IR-only menu/navigation keys intact):
+1. Set `"type": "Combined"`, `"transports": ["plugin", "ir"]`, `"plugin": "sony-audio"`, `"stateSource": "plugin"`, and `"config": {"host": "<AVR_IP>", "port": 10000, "zone": 1}`.
+2. Point power, volume, mute, input, and sound field commands to `PLUGIN:sony-audio:<Command>` (keeping exact command names so existing activities and remote maps continue working unchanged).
+3. Add `"inputs"` entries matching your receiver's input command names (e.g. `{"name": "GAME", "command": "InputGame"}`).
+4. Set `"isPowerAlwaysOn": false` with `PowerOn` / `PowerOff` sequences once **Network / Bluetooth Standby** is enabled on the receiver.
 
 ## Testing
 ```sh
