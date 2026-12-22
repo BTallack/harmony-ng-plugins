@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """sonos-upnp against a fake Sonos (UPnP SOAP over HTTP on 127.0.0.1, a free port). The plugin
-is built with -DSONOS_TIMEOUT_MS=1000. Usage: test_fake_sonos.py <bin> <work>"""
+is built with -DSONOS_TIMEOUT_MS=1000 -DSSDP_ADDR='"127.0.0.1"' -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600
+-include scripts/slow_resolve.h -DPLG_RESOLVE=slow_resolve. Usage: test_fake_sonos.py <bin> <work>"""
 import http.server, json, os, re, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
@@ -263,6 +264,47 @@ try:
     p.send('Next', config=cfg)
     check('after the timeout -> still receiving, Next sent', [a for a, _ in settle()] == ['Next'])
     check('still running', p.proc.poll() is None)
+
+    # Steps that wait when a newer command overrides them
+    def behind_mute(*cmds):
+        """The requests that cmds give, sent while a MuteOn is in flight"""
+        settle()
+        Sonos.volume, Sonos.reltime, Sonos.delay = 10, '0:01:00', 0.4
+        p.send('MuteOn', config=cfg)
+        time.sleep(0.15)
+        for cmd, f in cmds:
+            p.send(cmd, **dict({'config': cfg}, **f))
+        time.sleep(0.8 + 0.4 * 2 * len(cmds))
+        Sonos.delay = 0.0
+        return [a for a, _ in settle()][1:]
+
+    up, vol20, fwd = ('VolumeUp', {}), ('SetVolume', {'value': 20}), ('SeekForward', {})
+    c = behind_mute(up, vol20)
+    check('VolumeUp then SetVolume 20 -> 20 (got %d)' % Sonos.volume, Sonos.volume == 20 and c == ['SetVolume'])
+    c = behind_mute(up, vol20, up)
+    check('VolumeUp after SetVolume 20 still runs -> 22 (got %d)' % Sonos.volume, Sonos.volume == 22)
+    c = behind_mute(up, ('SetVolume', {'value': 20, 'config': dict(cfg, group_volume=True)}))
+    check("a group's SetVolume keeps the speaker's own steps", c == ['SetGroupVolume', 'SetRelativeVolume'])
+    c = behind_mute(up, ('Next', {}))
+    check('Next keeps the volume steps', c == ['Next', 'SetRelativeVolume'])
+    for cmd in ('Next', 'Stop', 'Favorite1', 'Favorite:Jazz', 'LineIn', 'TV', 'Join:Den', 'Leave', 'FastForward'):
+        c = behind_mute(fwd, (cmd, {}))
+        check('SeekForward then %s -> no Seek' % cmd, 'Seek' not in c and 'GetPositionInfo' not in c)
+    c = behind_mute(fwd, ('Previous', {}))
+    check('SeekForward then Previous -> only its own restart', c == ['GetPositionInfo', 'Seek'] and Sonos.reltime == '0:00:00')
+    c = behind_mute(('Next', {}), fwd)
+    check('SeekForward after Next still runs', c == ['Next', 'GetPositionInfo', 'Seek'])
+    c = behind_mute(fwd, vol20)
+    check('SetVolume keeps the seek', c == ['SetVolume', 'GetPositionInfo', 'Seek'])
+
+    # A host name whose lookup hangs (slow_resolve.h) holds up no other speaker
+    p.send('Next', config=dict(cfg, host='kitchen.example'))
+    time.sleep(1)
+    t = time.time()
+    p.send('Next', config=cfg)
+    check('a lookup that hangs -> another speaker is still served',
+          wait_for(lambda: Sonos.calls, 12) and time.time() - t < 1.5)
+    check('and the name is given up', p.logged("'kitchen.example' is not a speaker"))
 
     p.send('Nope', config=cfg)
     check('unknown command logged', wait_for(lambda: p.logged('Nope refused: unknown command')))

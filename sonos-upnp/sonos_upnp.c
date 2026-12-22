@@ -54,6 +54,7 @@
 #ifndef HELD_MS
 #define HELD_MS 1800 /* a reply waits this long for a speaker that was away: the Hub waits 2 s for it */
 #endif
+#define LOOKUP_MS 500 /* a host name's lookup: keys wait meanwhile */
 #define STATE_AFTER_KEY_MS 700 /* read again this long after a command */
 #define STATE_COALESCE_MS 2000 /* at most one report in this time */
 #define MAX_STATES 16
@@ -396,15 +397,20 @@ static void inv_done(void) {
 
 /* ---- Queue ---- */
 
+static int same_dev(const job_t *a, const job_t *b) {
+    return strcmp(a->host, b->host) == 0 && a->port == b->port;
+}
+
 /* This and the functions below that take a command: NULL when it was taken, else why not */
 static const char *push(const job_t *j) {
     if (s_qlen == QUEUE_LEN) return "too many commands waiting";
     s_queue[(s_qhead + s_qlen++) % QUEUE_LEN] = *j;
+    /* The summed steps go out after the queue: those pressed before j are dropped when it overrides them */
+    int c = j->cmd;
+    if (c == C_SETVOL && same_dev(&s_vol, j) && s_vol.group == j->group) s_vol.arg = 0;
+    if ((c == C_STOP || c == C_NEXT || c == C_PREV || c == C_FAV || c == C_FAV_NAME || c == C_LINEIN || c == C_TV ||
+         c == C_JOIN || c == C_LEAVE) && same_dev(&s_seek, j)) s_seek.arg = 0; /* they were for another track */
     return NULL;
-}
-
-static int same_dev(const job_t *a, const job_t *b) {
-    return strcmp(a->host, b->host) == 0 && a->port == b->port;
 }
 
 static int alias_find(const char *host) {
@@ -585,8 +591,7 @@ static int resolve_direct(const job_t *j) {
     } else { /* a host name: looked up once per layout period, found or not */
         int a = alias_get(j->host);
         if (s_alias[a].dns_until <= plg_mono_ms()) {
-            /* shortcut: a blocking getaddrinfo, at most every 30 s per host name */
-            if (plg_resolve_ipv4_text(j->host, s_alias[a].dns_ip) != 0) s_alias[a].dns_ip[0] = '\0';
+            plg_lookup(j->host, s_alias[a].dns_ip, LOOKUP_MS); /* empty when it fails */
             s_alias[a].dns_until = plg_mono_ms() + TOPO_MAX_AGE_MS;
         }
         if (!s_alias[a].dns_ip[0]) return -1;
