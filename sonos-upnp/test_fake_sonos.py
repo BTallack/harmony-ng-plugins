@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """sonos-upnp against a fake Sonos (UPnP SOAP over HTTP on 127.0.0.1, a free port). The plugin
-is built with -DSONOS_TIMEOUT_MS=1000. Usage: test_fake_sonos.py <bin> <work>"""
-import http.server, os, re, sys, threading, time
+is built with -DSONOS_TIMEOUT_MS=1000 -DSSDP_ADDR='"127.0.0.1"' -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600
+-include scripts/slow_resolve.h -DPLG_RESOLVE=slow_resolve. Usage: test_fake_sonos.py <bin> <work>"""
+import http.server, json, os, re, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
@@ -70,7 +71,23 @@ class H(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
 srv.daemon_threads = True
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-p = Plugin(BIN, WORK, 'sonos-upnp')
+os.makedirs(WORK, exist_ok=True)
+hub_sock = os.path.join(WORK, 'hub.sock')
+if os.path.exists(hub_sock):
+    os.unlink(hub_sock)
+rx = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+rx.bind(hub_sock)
+replies = {}
+
+
+def listen():
+    while True:
+        d = json.loads(rx.recv(8192))
+        replies.setdefault(d.get('id'), []).append(d)
+
+
+threading.Thread(target=listen, daemon=True).start()
+p = Plugin(BIN, WORK, 'sonos-upnp', {'HARMONY_HUB_SOCKET': hub_sock})
 cfg = {'host': '127.0.0.1', 'port': srv.server_address[1], 'volume_step': 2, 'hold_step': 2}
 
 
@@ -85,6 +102,20 @@ def secs(t):
 
 def seeks(c):
     return [a['Target'] for n, a in c if n == 'Seek']
+
+
+def answer(command, action='tap', ok=True, reason='', config=None, **f):
+    """The plugin's one answer to a command with an id is this one"""
+    answer.n += 1
+    i = 'r%d' % answer.n
+    p.send(command, action, id=i, config=cfg if config is None else config, **f)
+    wait_for(lambda: i in replies)
+    time.sleep(0.05)
+    got = replies.get(i, [])
+    return len(got) == 1 and got[0]['ok'] is ok and reason in got[0].get('reason', '') and bool(got[0].get('reason')) != ok
+
+
+answer.n = 0
 
 
 def settle(t=0.4):
@@ -234,8 +265,114 @@ try:
     check('after the timeout -> still receiving, Next sent', [a for a, _ in settle()] == ['Next'])
     check('still running', p.proc.poll() is None)
 
+    # Steps that wait when a newer command overrides them
+    def behind_mute(*cmds):
+        """The requests that cmds give, sent while a MuteOn is in flight"""
+        settle()
+        Sonos.volume, Sonos.reltime, Sonos.delay = 10, '0:01:00', 0.4
+        p.send('MuteOn', config=cfg)
+        time.sleep(0.15)
+        for cmd, f in cmds:
+            p.send(cmd, **dict({'config': cfg}, **f))
+        time.sleep(0.8 + 0.4 * 2 * len(cmds))
+        Sonos.delay = 0.0
+        return [a for a, _ in settle()][1:]
+
+    up, vol20, fwd = ('VolumeUp', {}), ('SetVolume', {'value': 20}), ('SeekForward', {})
+    c = behind_mute(up, vol20)
+    check('VolumeUp then SetVolume 20 -> 20 (got %d)' % Sonos.volume, Sonos.volume == 20 and c == ['SetVolume'])
+    c = behind_mute(up, vol20, up)
+    check('VolumeUp after SetVolume 20 still runs -> 22 (got %d)' % Sonos.volume, Sonos.volume == 22)
+    c = behind_mute(up, ('SetVolume', {'value': 20, 'config': dict(cfg, group_volume=True)}))
+    check("a group's SetVolume keeps the speaker's own steps", c == ['SetGroupVolume', 'SetRelativeVolume'])
+    c = behind_mute(up, ('Next', {}))
+    check('Next keeps the volume steps', c == ['Next', 'SetRelativeVolume'])
+    for cmd in ('Next', 'Stop', 'Favorite1', 'Favorite:Jazz', 'LineIn', 'TV', 'Join:Den', 'Leave', 'FastForward'):
+        c = behind_mute(fwd, (cmd, {}))
+        check('SeekForward then %s -> no Seek' % cmd, 'Seek' not in c and 'GetPositionInfo' not in c)
+    c = behind_mute(fwd, ('Previous', {}))
+    check('SeekForward then Previous -> only its own restart', c == ['GetPositionInfo', 'Seek'] and Sonos.reltime == '0:00:00')
+    c = behind_mute(('Next', {}), fwd)
+    check('SeekForward after Next still runs', c == ['Next', 'GetPositionInfo', 'Seek'])
+    c = behind_mute(fwd, vol20)
+    check('SetVolume keeps the seek', c == ['SetVolume', 'GetPositionInfo', 'Seek'])
+
+    # A host name whose lookup hangs (slow_resolve.h) holds up no other speaker
+    p.send('Next', config=dict(cfg, host='kitchen.example'))
+    time.sleep(1)
+    t = time.time()
+    p.send('Next', config=cfg)
+    check('a lookup that hangs -> another speaker is still served',
+          wait_for(lambda: Sonos.calls, 12) and time.time() - t < 1.5)
+    check('and the name is given up', p.logged("'kitchen.example' is not a speaker"))
+
     p.send('Nope', config=cfg)
-    check('unknown command logged', wait_for(lambda: p.logged("unknown command 'Nope'")))
+    check('unknown command logged', wait_for(lambda: p.logged('Nope refused: unknown command')))
+
+    # 8. replies to commands with an id
+    settle()
+    check('no reply to a command without an id', None not in replies and not replies)
+    for cmd in ('Next', 'VolumeUp', 'SeekForward', 'MuteOff', 'Rewind', 'Favorite:Jazz'):
+        check('%s -> accepted' % cmd, answer(cmd))
+    check('press, repeat and release -> accepted', all(answer('FastForward', a) for a in ('press', 'repeat', 'release')))
+    check('unknown command -> refused', answer('Nope', ok=False, reason='unknown command'))
+    check('Join: with no room -> refused', answer('Join:', ok=False, reason='needs a name'))
+    check('Favorite 0 -> refused', answer('Favorite', ok=False, reason='needs a number', value=0))
+    check('no host -> refused', answer('Next', ok=False, reason='needs its speaker', config={'port': 1}))
+    check('stale repeat -> refused', answer('VolumeUp', 'repeat', ok=False, reason='waited too long', ts=mono_ms() - 1500))
+    settle(1)
+
+    Sonos.delay = 0.8  # one in flight, 16 waiting
+    check('one command in flight -> accepted', answer('MuteOn'))
+    ids = ['q%d' % i for i in range(16)]
+    for i in ids:
+        p.send('MuteOn', id=i, config=cfg)
+    check('no room in the queue -> refused', answer('MuteOff', ok=False, reason='too many commands'))
+    check('16 commands wait -> accepted', all(replies.get(i, [{}])[0].get('ok') is True for i in ids))
+    Sonos.delay = 0.0
+    wait_for(lambda: len(Sonos.calls) >= 17, 5)
+    c = settle()
+    check('the refused one is not sent', len(c) == 17 and all(a == {'InstanceID': '0', 'Channel': 'Master', 'DesiredMute': '1'}
+                                                              for _, a in c))
+
+    Sonos.silent = True
+    check('speaker not known to be away -> accepted', answer('MuteOn'))
+    time.sleep(1.3)
+    t = time.time()
+    check('speaker known to be away, still silent -> refused', answer('MuteOn', ok=False, reason='does not answer'))
+    check('and within the 2 s the Hub waits (%.1f s)' % (time.time() - t), time.time() - t < 1.95)
+    ids = ['h%d' % i for i in range(10)]
+    for i in ids:
+        p.send('VolumeUp', 'repeat', id=i, config=cfg)
+    check('many at once -> one refusal each', wait_for(lambda: all(i in replies for i in ids)) and not time.sleep(0.3)
+          and all(len(replies[i]) == 1 and not replies[i][0]['ok'] for i in ids))
+    time.sleep(1)
+    Sonos.silent = False
+    Sonos.take()
+    check('it is back -> the first command is accepted', answer('Next'))
+    check('and sent', [a for a, _ in settle()] == ['Next'])
+
+    Sonos.volume, cap = 30, dict(cfg, max_volume=30)
+    p.send('SetVolume', value=30, config=cap)
+    settle()
+    Sonos.silent = True
+    p.send('MuteOn', config=cfg)
+    time.sleep(1.3)
+    Sonos.silent = False
+    Sonos.take()
+    check('back, a command with nothing to send -> accepted', answer('VolumeUp', config=cap) and settle() == [])
+
+    gone = dict(cfg, host='127.0.0.2')  # refused or no answer
+    p.send('Next', config=gone)
+    check('second speaker away', wait_for(lambda: p.logged('127.0.0.2 not answering'), 4))
+    Sonos.delay = 0.8
+    for _ in range(4):
+        p.send('MuteOn', config=cfg)
+    check('command behind a busy speaker, its own away -> refused', answer('Next', ok=False, reason='does not answer', config=gone))
+    check('and dropped, not run later', p.logged('127.0.0.2 not answering, 1 waiting'))
+    Sonos.delay = 0.0
+    wait_for(lambda: len(Sonos.calls) >= 4, 5)
+    check("the busy speaker's commands go on", [a for a, _ in settle()] == ['SetMute'] * 4)
 finally:
     rc = p.stop()
 check('stops on SIGTERM', rc == 0)

@@ -1,6 +1,6 @@
 # Harmony-NG Official Community Plugins
 
-Official plugins repository for [**Harmony-NG**](https://github.com/iranl/harmony-ng).
+Official plugins repository for [**Harmony-NG**](https://github.com/Harmony-NG/harmony-ng).
 
 This repository contains official reference plugins, curated device templates, packaging tools, and the master `repository.json` catalog served to the Harmony Hub Marketplace.
 
@@ -33,6 +33,7 @@ This repository contains official reference plugins, curated device templates, p
 | **[Sky Q](sky-q/)** | `sky-q` | Sky Q receivers (DE/UK) over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006), power state for the Hub. | `sky_q` |
 | **[WiiM / LinkPlay](wiim/)** | `wiim` | WiiM streamers and speakers and other LinkPlay devices over the local HTTP API (HTTPS): play, pause, skip, volume that steps while the key is held, mute, presets 1-12, inputs, state for the Hub (playing, volume, mute, source). | `wiim` |
 | **[MantelMount MM860 (UDP)](mantelmount-udp/)** | `mantelmount-udp` | MantelMount MM860 TV mounts over the local network (UDP port 81): recall Home and saved positions M1-M9, jog, save positions. | `mantelmount` |
+| **[HDMI-CEC](hdmi-cec/)** | `hdmi-cec` | TVs, receivers and players over the HDMI port of a Raspberry Pi or other Linux system running harmony-ng (not a Hub): power with real power state, inputs by HDMI address, one-step volume with the receiver's real volume, navigation keys. | `hdmicec` |
 
 ---
 
@@ -79,6 +80,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── wiim/                        # WiiM / LinkPlay HTTP API plugin, test against a fake WiiM
 ├── music-assistant/             # Music Assistant plugin source, manifest & test against a fake server
 ├── mantelmount-udp/             # MantelMount MM860 UDP plugin, test against a fake mount
+├── hdmi-cec/                    # HDMI-CEC plugin (Linux only), test against a fake CEC bus
 ├── wol/                         # Wake-on-LAN plugin
 ├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
@@ -112,7 +114,7 @@ manifest. A Hub refuses a plugin of the other platform. Build `v4-time64` first:
 writes `repository.json`, where each `v4-time64` archive becomes a release block at the end of
 the entry's `next`.
 
-For [harmony-ng-linux](https://github.com/dwglazer/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
+For [harmony-ng-linux](https://github.com/Harmony-NG/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
 `linux-x86_64`) builds the plugins into `build/<platform>/` and `dist/<id>-plugin-<platform>.tar.gz`.
 `build_plugins.sh` auto-selects a musl cross-compiler, GNU cross-compiler, or native `gcc` matching
 the target architecture (override with `TOOLCHAIN_BIN`, `CROSS_PREFIX`, or `CC`/`AR`/`STRIP`/`READELF`),
@@ -144,8 +146,14 @@ version to publish a change.
 
 ## How to Create a Plugin
 
+First check that a plugin is the right place. Values for one model (ports, payloads, IR codes, a
+Bluetooth identity) go in a [device template](devices/README.md); code for one kind of device (a
+protocol, pairing, state reports) goes in a plugin. When neither can do what a device needs, the
+Hub gets a small generic change first: see
+[Where a change belongs](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/PLUGINS.md#where-a-change-belongs-core-template-or-plugin) in the Harmony-NG plugin guide.
+
 Start from [`template/`](template/README.md): a working plugin on the shared headers in
-`common/`, with its test. See the full [**Harmony-NG Plugin Architecture & Developer Guide**](https://github.com/iranl/harmony-ng/blob/main/docs/PLUGINS.md).
+`common/`, with its test. See the full [**Harmony-NG Plugin Architecture & Developer Guide**](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/PLUGINS.md).
 
 ### 1. Requirements
 - Atheros AR9330 MIPS 24Kc (big-endian) compatibility.

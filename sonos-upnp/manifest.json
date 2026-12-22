@@ -1,7 +1,7 @@
 {
   "id": "sonos-upnp",
   "name": "Sonos (UPnP)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Sonos speakers (S1 and S2) over their local UPnP control: volume that ramps while the key is held, play, pause, skip and seek, My Sonos favourites, line-in and TV, grouping, shuffle, repeat, sleep timer, bass, treble, loudness, night mode and speech enhancement. Finds a room by name and sends each command to the right speaker of its group.",
