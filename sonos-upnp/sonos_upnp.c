@@ -131,6 +131,7 @@ static uint64_t s_topo_at; /* when s_m was read; 0: read it again before the nex
 static struct {
     char host[64], uuid[40], at[16], dns_ip[16];
     int at_port, vol, vol_group, away; /* vol_group: vol is the group's (group_volume) */
+    int norel;                         /* refuses SetRelativeVolume (error 803, e.g. Arc): volume is read and set */
     uint64_t vol_at, direct_until, dns_until;
 } s_alias[MAX_ALIASES];
 
@@ -1081,6 +1082,20 @@ static void step(int code, const char *resp, const char *err) {
             job_end();
             return;
         }
+        if (j->cmd == C_VOLREL && !j->group && st == 20) { /* Master refused the read: the LF channel */
+            j->step = 21;
+            soap(0, RC, "GetVolume", "<InstanceID>0</InstanceID><Channel>LF</Channel>");
+            return;
+        }
+        if (j->cmd == C_VOLREL && !j->group && st == 1 && ec == 803) {
+            /* A speaker that refuses SetRelativeVolume (the Sonos Arc): read its volume and set it,
+             * and send it that way from now on */
+            printf("[*] " ID ": this speaker refuses SetRelativeVolume, reading and setting its volume\n");
+            s_alias[alias_get(j->host)].norel = 1;
+            j->step = 20;
+            soap(0, RC, "GetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>");
+            return;
+        }
         printf("[-] " ID ": %s answered HTTP %d%s%s\n", s_req.action, code, e[0] ? ", UPnP error " : "", e);
         if (!j->retried && s_topo_at && s_cur.cuuid[0]) { /* the group may have changed: sent again if so */
             job_t again = *j;
@@ -1119,10 +1134,37 @@ static void step(int code, const char *resp, const char *err) {
             if (j->group) {
                 j->step = 10; /* Sonos scales each speaker from a snapshot of the group volume */
                 soap(1, GRC, "SnapshotGroupVolume", "<InstanceID>0</InstanceID>");
+            } else if (s_alias[a].norel) { /* known to refuse SetRelativeVolume */
+                j->step = 20;
+                soap(0, RC, "GetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>");
             } else {
                 soap(0, RC, "SetRelativeVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>"
                      "<Adjustment>%ld</Adjustment>", j->arg);
             }
+            return;
+        }
+        if (st == 20 || st == 21) { /* the volume read: set it plus the step, within 0 and max_volume */
+            n = tag_long(resp, "CurrentVolume", -1);
+            if (n < 0 || n > 100) {
+                printf("[-] " ID ": the volume could not be read\n");
+                job_end();
+                return;
+            }
+            n += j->arg;
+            if (n > j->maxvol) n = j->maxvol;
+            if (n < 0) n = 0;
+            j->arg = n; /* the volume set, for the log */
+            j->step = 22;
+            soap(0, RC, "SetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>%ld"
+                 "</DesiredVolume>", n);
+            return;
+        }
+        if (st == 22) {
+            printf("[*] " ID ": volume -> %ld\n", j->arg);
+            s_alias[a].vol = (int)j->arg;
+            s_alias[a].vol_group = 0;
+            s_alias[a].vol_at = plg_mono_ms();
+            job_end();
             return;
         }
         if (st == 10) {

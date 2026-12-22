@@ -15,6 +15,8 @@ class Sonos:
     volume, mute, state, reltime, duration = 20, 0, 'PLAYING', '0:00:10', '0:03:33'
     delay = 0.0            # seconds before each answer
     silent = False         # accept and never answer
+    arc_master_read = False  # the speaker answers GetVolume(Master) too (the real Arc does, checked on a real Arc)
+    arc = False            # refuses SetRelativeVolume (803) like the Arc; GetVolume(Master) answers 402 unless arc_master_read
 
     @classmethod
     def take(cls):
@@ -33,10 +35,18 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         time.sleep(Sonos.delay)
         out = ''
+        fault = None
         with Sonos.lock:
             if action != 'GetZoneGroupState':  # the group layout: tested in test_household
                 Sonos.calls.append((action, args))
-            if action == 'SetRelativeVolume':
+            if Sonos.arc and action == 'SetRelativeVolume':
+                fault = 803
+            elif Sonos.arc and action == 'GetVolume':
+                if args.get('Channel') == 'LF' or Sonos.arc_master_read:
+                    out = '<CurrentVolume>%d</CurrentVolume>' % Sonos.volume
+                else:
+                    fault = 402
+            elif action == 'SetRelativeVolume':
                 Sonos.volume = max(0, min(100, Sonos.volume + int(args['Adjustment'])))
                 out = '<NewVolume>%d</NewVolume>' % Sonos.volume
             elif action == 'SetVolume':
@@ -56,6 +66,16 @@ class H(http.server.BaseHTTPRequestHandler):
                 Sonos.state = 'PLAYING'
             elif action == 'Pause':
                 Sonos.state = 'PAUSED_PLAYBACK'
+        if fault:
+            data = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>'
+                    '<detail><UPnPError><errorCode>%d</errorCode></UPnPError></detail></s:Fault></s:Body>'
+                    '</s:Envelope>' % fault).encode()
+            self.send_response(500)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(data)
+            return
         data = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:%sResponse>%s'
                 '</u:%sResponse></s:Body></s:Envelope>' % (action, out, action)).encode()
         self.send_response(200)
@@ -373,6 +393,37 @@ try:
     Sonos.delay = 0.0
     wait_for(lambda: len(Sonos.calls) >= 4, 5)
     check("the busy speaker's commands go on", [a for a, _ in settle()] == ['SetMute'] * 4)
+
+    # last: (the speaker stays known to refuse SetRelativeVolume) a speaker that refuses SetRelativeVolume (Arc): volume is read and set, then sent that way
+    Sonos.arc = True
+    Sonos.volume = 20
+    Sonos.take()
+    p.send('VolumeUp', config=cfg)
+    c = settle()
+    check('Refuses relative and the Master read: read on LF, set +2 on Master',
+          [a for a, _ in c] == ['SetRelativeVolume', 'GetVolume', 'GetVolume', 'SetVolume'] and
+          [x[1]['Channel'] for x in c[1:3]] == ['Master', 'LF'] and
+          c[3][1] == {'InstanceID': '0', 'Channel': 'Master', 'DesiredVolume': '22'})
+    p.send('VolumeDown', config=cfg)
+    c = settle()
+    check('Arc: next VolumeDown skips the refused call, volume 22 -> 20',
+          [a for a, _ in c] == ['GetVolume', 'GetVolume', 'SetVolume'] and Sonos.volume == 20)
+    Sonos.arc_master_read = True
+    Sonos.take()
+    p.send('VolumeUp', config=cfg)
+    c = settle()
+    check('Arc (Master read works): read and set on Master only',
+          [(a, x['Channel']) for a, x in c] == [('GetVolume', 'Master'), ('SetVolume', 'Master')] and Sonos.volume == 22)
+    Sonos.arc_master_read = False
+    Sonos.volume = 22
+    Sonos.volume = 1
+    p.send('VolumeDown', config=cfg)
+    settle()
+    check('Arc: VolumeDown at 1 stops at 0 (got %d)' % Sonos.volume, Sonos.volume == 0)
+    Sonos.arc = False
+    Sonos.volume = 20
+    Sonos.take()
+
 finally:
     rc = p.stop()
 check('stops on SIGTERM', rc == 0)
