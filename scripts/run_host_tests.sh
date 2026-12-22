@@ -83,6 +83,11 @@ gcc -Wall -Werror -I"$ROOT/common" "$ROOT/wol/wol.c" -o "$WORK/wol"
 timeout 60 python3 "$ROOT/wol/test_wol.py" "$WORK/wol" "$WORK/wol_e2e" || {
     echo "--- plugin log ---"; cat "$WORK/wol_e2e/plugin.log"; exit 1; }
 
+echo "[*] mantelmount-udp against a fake mount"
+gcc -Wall -Werror -I"$ROOT/common" "$ROOT/mantelmount-udp/mantelmount_udp.c" -o "$WORK/mantelmount_udp"
+timeout 60 python3 "$ROOT/mantelmount-udp/test_fake_mount.py" "$WORK/mantelmount_udp" "$WORK/mantelmount_e2e" || {
+    echo "--- plugin log ---"; cat "$WORK/mantelmount_e2e/plugin.log"; exit 1; }
+
 # Plugins on common/ against fake devices (scripts/fake_ws.py): build_tv <dir> <source> <test> [cflags]
 build_tv() {
     local d=$1 src=$2 t=$3
