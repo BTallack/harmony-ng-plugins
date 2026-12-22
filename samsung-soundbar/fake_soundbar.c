@@ -311,6 +311,8 @@ int main(int argc, char **argv) {
                         printf("bad record MAC in handshake\n");
                         say(out, ocf_record(&s, out, 21, al2, 2));
                         s_st = 0;
+                    } else if (s_st < 2) {
+                        printf("no session\n");
                     }
                     continue;
                 }

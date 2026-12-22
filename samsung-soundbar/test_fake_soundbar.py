@@ -265,6 +265,13 @@ try:
           not down and 'late' in ev and requests(ev[ev.index('late'):])[-1:] == ['GET %s' % AUDIO]
           and not any(e.startswith('handshake') or e == 'close_notify' for e in ev))
 
+    events(0.1, most=0.5)
+    fake.send_signal(signal.SIGUSR1)
+    seen = wait_for(lambda: 'no session' in events(0.05, most=0.05), 8)   # a state read waits on the lost session
+    p.send('PowerOn', id='14', config=cfg)
+    check('a command that waited behind a read on a lost session gets a new one: done within the 2 s',
+          seen and reply('14') == {'id': '14', 'ok': True})
+
     fake.send_signal(signal.SIGUSR1)
     ev = events(0.1, most=8)
     check('a session lost while idle is reopened without a key press',

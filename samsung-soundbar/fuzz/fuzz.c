@@ -118,7 +118,7 @@ static void f_prf(void *dst, size_t len, const void *s, size_t sl, const char *l
 #define close f_close
 #define fork() 1
 #define kill(a, b) ((void)(a))
-#define waitpid(a, b, c) ((void)(a))
+#define waitpid(a, b, c) (a)
 #define poll f_poll
 #define recv f_recv
 #define send f_send

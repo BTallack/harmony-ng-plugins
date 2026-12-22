@@ -238,6 +238,8 @@ static void handle(int fd, const char *buf) {
     b->seen = 1;
     b->sb.until = (t0 && t0 < now ? t0 : now) + SB_REPLY_MS;
     if (b->sb.until < now + SB_REPLY_MIN_MS) b->sb.until = now + SB_REPLY_MIN_MS;
+    if (b->late) sb_close(&b->sb);   /* it may be dead, and there may be no time to find out */
+    b->late = 0;
     bar_use(b);
     note_input(b, m.command, 0);
     t0 = plg_mono_ms();
