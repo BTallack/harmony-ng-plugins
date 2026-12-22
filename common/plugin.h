@@ -25,6 +25,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -376,6 +377,34 @@ PLG_FN int plg_resolve_ipv4_text(const char *host, char out[16]) {
     out[0] = '\0';
     if (plg_resolve_ipv4(host, &a) != 0) return -1;
     return inet_ntop(AF_INET, &a, out, 16) ? 0 : -1;
+}
+
+/* plg_resolve_ipv4_text for a poll() loop: a name is looked up in a child process and given up
+ * after timeout_ms. The C library can wait many seconds for a DNS server that does not answer. */
+#ifndef PLG_RESOLVE
+#define PLG_RESOLVE plg_resolve_ipv4_text /* a test puts a slow one here */
+#endif
+PLG_FN int plg_lookup(const char *host, char out[16], int timeout_ms) {
+    struct in_addr a;
+    out[0] = '\0';
+    if (plg_parse_ipv4(host, &a) == 0) return inet_ntop(AF_INET, &a, out, 16) ? 0 : -1;
+    int p[2];
+    if (!plg_host_name_ok(host) || pipe(p) != 0) return -1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        char ip[16] = "";
+        _exit(PLG_RESOLVE(host, ip) == 0 && write(p[1], ip, sizeof(ip)) == (ssize_t)sizeof(ip) ? 0 : 1);
+    }
+    close(p[1]); /* a child that fails closes the pipe: read() then gives 0 */
+    struct pollfd pfd = { .fd = p[0], .events = POLLIN };
+    int ok = pid > 0 && poll(&pfd, 1, timeout_ms) == 1 && read(p[0], out, 16) == 16;
+    close(p[0]);
+    if (pid > 0) {
+        kill(pid, SIGKILL);
+        while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+    }
+    if (!ok) out[0] = '\0';
+    return ok ? 0 : -1;
 }
 
 /* TCP connection to host:port (IPv4 address or host name), connect bounded by timeout_ms, then reads and
