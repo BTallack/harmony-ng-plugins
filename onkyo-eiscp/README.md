@@ -84,9 +84,14 @@ but left out of the reports, as the Hub would refuse their entries), the plugin 
 - `volume`: 0–1 from `MVL` (the receiver's scale: hex `00`–`64` divided by 100, or `00`–`C8`
   divided by 200 on 0.5 dB-step receivers);
 - `muted`: from `AMT`;
-- `input`: the receiver's `SLI` selector mapped to a name of the device's configured input list
-  (matched without case and punctuation, e.g. `TV/CD`, `Game`); omitted when the list has no
-  matching name.
+- `input`: the input under the name it has on the receiver (renamed there to `Apple TV`, it is
+  reported so), or its eISCP name (`STRM BOX`) when the receiver does not tell. When the device has
+  an input list on the Hub, the name is the one of the list instead: the entry whose command
+  selects the input, whatever you call it, else an entry with the receiver's name or the eISCP
+  name (without case and punctuation, e.g. `TV/CD`, `Game`); omitted when there is none.
+
+The receiver's names come from its description of itself (`NRIQSTN`), asked on connect and every
+10 minutes. The names of the commands (`InputStrmBox`) do not change.
 
 It queries `PWR`, `AMT`, `MVL` and `SLI` on connect and every 15 s, follows the receiver's own
 notifications, sends a report at least every 25 s, and coalesces changes (at most one report a

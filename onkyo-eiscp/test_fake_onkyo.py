@@ -18,6 +18,7 @@ def frame(msg):
 class FakeOnkyo:
     def __init__(self):
         self.power, self.muted, self.volume, self.selector = 1, 0, 0x38, 0x02
+        self.names = {0x11: 'Apple TV', 0x23: 'SONOS & more'}
         self.vmax = 100  # 200 on 0.5 dB-step models (MVL 00-C8)
         self.clients = []
         self.lock = threading.Lock()
@@ -39,6 +40,11 @@ class FakeOnkyo:
             return 'MVL%02X' % self.volume
         if code == 'SLI':
             return 'SLI%02X' % self.selector
+        if code == 'NRI':  # its description, longer than the plugin's receive buffer
+            sel = ''.join('<selector id="%02x" value="1" name="%s" zone="07" />' % (k, v.replace('&', '&amp;'))
+                          for k, v in self.names.items())
+            return 'NRI<?xml version="1.0" encoding="utf-8"?><response status="ok"><selectorlist>%s</selectorlist>%s</response>' % (
+                sel, ''.join('<control id="Control %d" value="1" zone="1" />' % i for i in range(160)))
         return ''
 
     def send(self, c, msg):
@@ -269,6 +275,11 @@ with open(devfile, 'w') as f:
         {'id': '6', 'name': 'Other', 'plugin': 'samsung-tv', 'config': {'host': '127.0.0.1', 'port': 1}},
         {'id': '29', 'name': 'Silent receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
          'config': {'host': '127.0.0.1', 'port': blackhole_port}},
+        {'id': '12', 'name': 'Same receiver, no input list', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
+         'config': {'host': '127.0.0.1', 'port': fake.port}},
+        {'id': '13', 'name': 'Same receiver, renamed inputs', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
+         'config': {'host': '127.0.0.1', 'port': fake.port},
+         'inputs': [{'name': 'Movie night', 'command': 'InputStrmBox'}, {'name': 'Sonos & More'}]},
         # controlled by the plugin, its state from somewhere else (or nowhere): not reported
         {'id': '16', 'name': 'Probed receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'probe',
          'config': {'host': '127.0.0.1', 'port': closed_port}},
@@ -416,6 +427,15 @@ try:
     receiver_notify('SLI')
     r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('input') == 'Game')
     check('notification from the receiver updates the reported input', r is not None)
+    # the receiver's own input names: reported as they are without an input list; with one, the entry
+    # whose command selects the input, or that has the receiver's name
+    for code, bare, listed in ((0x11, 'Apple TV', 'Movie night'), (0x23, 'SONOS & more', 'Sonos & More'),
+                               (0x02, 'Game', None)):
+        fake.selector = code
+        receiver_notify('SLI')
+        r = report_with(lambda r: state_of(r, '12') and state_of(r, '12').get('input') == bare
+                        and state_of(r, '13').get('input') == listed)
+        check('input %02X is %s without a list, %s with one' % (code, bare, listed), r is not None)
     # an input the device's list does not have is left out of the report
     fake.selector = 0x2B
     receiver_notify('SLI')
