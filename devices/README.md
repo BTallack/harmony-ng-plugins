@@ -9,6 +9,11 @@ then saves one combined device (harmony-ng `docs/API.md` 3.10).
 without `--write` (from `scripts/run_host_tests.sh`) and fails when a template would be cut or
 refused by the Hub, or when the index is out of date.
 
+A template holds values only. When a model needs something the format cannot express (a device
+field the Hub does not have yet), the Hub gets a generic field first, in a harmony-ng pull request
+agreed in an issue, and the template uses it afterwards: see
+[Where a change belongs](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/PLUGINS.md#where-a-change-belongs-core-template-or-plugin). `bt.settings` below came that way (harmony-ng#893, harmony-ng#932).
+
 ## Format (`devices/<id>.json`, schema 1)
 
 ```json
