@@ -298,6 +298,7 @@ threading.Thread(target=take, daemon=True).start()
 hcfg = dict(cfg, port=hole.getsockname()[1])
 t = time.time()
 r = reply(send('Play', dev='8', config=hcfg))
+tf = time.time()  # the attempt failed about now
 check('no TLS answer: the command fails', r['ok'] is False and len(accepted) == 1)
 t = time.time()
 r = reply(send('Next', dev='8', config=hcfg))
@@ -308,7 +309,11 @@ check('PowerOff without pause still accepted', reply(send('PowerOff', dev='8', c
 check('PowerOff that pauses: "offline"',
       reply(send('PowerOff', dev='8', config=dict(hcfg, pause_on_power_off=True))).get('reason') == 'offline')
 check('another device is served meanwhile', reply(send('Play'))['ok'])
-time.sleep(1.6)  # FAIL_FAST_MS (1.5 s in this build)
+time.sleep(max(0, tf + 1.1 - time.time()))
+r = reply(send('Next', dev='8', config=hcfg))
+check('still "offline" 1.1 s after the failure (the window starts at the failure)',
+      r.get('reason') == 'offline' and len(accepted) == 1)
+time.sleep(max(0, tf + 1.7 - time.time()))  # FAIL_FAST_MS (1.5 s in this build) after the failure
 reply(send('Play', dev='8', config=hcfg))
 check('tried again once FAIL_FAST_MS passed', len(accepted) == 2)
 t = time.time()

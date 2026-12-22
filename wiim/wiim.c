@@ -122,23 +122,20 @@ static int dev_ip(wdev_t *d) {
 }
 
 static int conn_open(wdev_t *d) {
-    d->conn_fail_at = plg_mono_ms(); /* until the connection is made */
-    if (dev_ip(d) != 0) return -1;
-    int fd = plg_tcp_connect(d->ip, d->port, WIIM_TIMEOUT_MS);
-    if (fd < 0) return -1;
-    if (d->https) {
+    int fd = dev_ip(d) == 0 ? plg_tcp_connect(d->ip, d->port, WIIM_TIMEOUT_MS) : -1;
+    if (fd >= 0 && d->https) {
         if (!d->tc && !(d->tc = calloc(1, sizeof(*d->tc)))) {
             close(fd);
-            return -1;
-        }
-        /* no pin: any certificate (see the top of this file) */
-        if (tls_open_session(d->tc, fd, NULL, &d->sess) != 0) {
+            fd = -1;
+        } else if (tls_open_session(d->tc, fd, NULL, &d->sess) != 0) { /* no pin: see the top of this file */
             printf("[-] " ID ": %s: no TLS connection\n", d->host);
-            return -1;
+            fd = -1; /* tls_open_session closed it */
         }
     }
+    /* stamped when the attempt has failed, so the FAIL_FAST_MS window starts there */
+    d->conn_fail_at = fd < 0 ? plg_mono_ms() : 0;
+    if (fd < 0) return -1;
     d->fd = fd;
-    d->conn_fail_at = 0;
     return 0;
 }
 
