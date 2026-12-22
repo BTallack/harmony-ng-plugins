@@ -454,6 +454,9 @@ key('Play', cfg={'host': 'slow.test'})
 time.sleep(1.2)
 t = time.time()
 check('a name lookup that hangs does not hold up the keys', answer('Next', cfg={'host': 'slow.test'}) and time.time() - t < 1)
+devices[:] = [dev('8', host='slow.test')]
+s = pair()
+check('Check connection says that the name is the problem', s.get('ok') is False and "'slow.test'" in s['message'] and 'IP address' in s['message'])
 
 gap = min(b - a for a, b in zip(report_at, report_at[1:]))
 check('reports keep well under the Hub\'s limit of one per second: %.2f s' % gap, gap > 1.8)

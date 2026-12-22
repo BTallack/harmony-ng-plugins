@@ -205,10 +205,11 @@ static void lost(const char *why) {
 
 static void do_connect(void) {
     char ip[16]; /* only to know that the name can be looked up: ws_connect() would wait for it */
-    if (plg_lookup(s_srv.host, ip, LOOKUP_MS) != 0 ||
-        ws_connect(&s_ws, s_srv.host, s_srv.port, "/ws", NULL, NULL, NET_TIMEOUT_MS) != 0) {
+    int found = plg_lookup(s_srv.host, ip, LOOKUP_MS) == 0;
+    if (!found || ws_connect(&s_ws, s_srv.host, s_srv.port, "/ws", NULL, NULL, NET_TIMEOUT_MS) != 0) {
         char m[160];
-        snprintf(m, sizeof(m), "No Music Assistant at %s:%d", s_srv.host, s_srv.port);
+        if (found) snprintf(m, sizeof(m), "No Music Assistant at %s:%d", s_srv.host, s_srv.port);
+        else snprintf(m, sizeof(m), "The Hub cannot look up the name '%s' (quickly enough): set the server's IP address", s_srv.host);
         if (!s_said_away) printf("[-] " ID ": %s\n", m); /* once, not at every try */
         s_said_away = 1;
         lost(m);
