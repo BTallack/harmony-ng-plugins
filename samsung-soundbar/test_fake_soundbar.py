@@ -253,10 +253,17 @@ try:
 
     fake.send_signal(signal.SIGUSR1)
     fake.send_signal(signal.SIGPROF)
-    down = reported(lambda st: not st[0]['available'], 12)
+    p.send('PowerOn', id='13', config=cfg)
+    check('a refused handshake is started again at once: the command is done within the 2 s',
+          reply('13') == {'id': '13', 'ok': True} and events(0.3).count('refused a handshake') == 2)
+
+    events(0.1, most=0.5)
+    fake.send_signal(signal.SIGXFSZ)   # one answer comes later than the plugin waits for it
+    down = reported(lambda st: not st[0]['available'], 9)
     ev = events(0.1, most=0.5)
-    check('one refused handshake does not make the bar unavailable',
-          not down and 'refused a handshake' in ev and 'established' in ev)
+    check('a late answer to a state read is asked for again on the same session',
+          not down and 'late' in ev and requests(ev[ev.index('late'):])[-1:] == ['GET %s' % AUDIO]
+          and not any(e.startswith('handshake') or e == 'close_notify' for e in ev))
 
     fake.send_signal(signal.SIGUSR1)
     ev = events(0.1, most=8)
@@ -267,14 +274,14 @@ try:
     p.send('InputHDMI1', device_id='4', config=cfg)
     events(0.3)
     fake.send_signal(signal.SIGSTOP)   # ...and then the bar is unplugged
-    gone = reported([{'device': '4', 'available': False, 'power': 'unknown'}], 8)
+    gone = reported([{'device': '4', 'available': False, 'power': 'unknown'}], 10)
     fake.send_signal(signal.SIGCONT)
     check('a bar lost while its input is checked is reported unavailable at once, not after 15 s', gone)
     check('and available again once it answers', reported(lambda st: st[0]['available']))
 
     reports(0.1)
     fake.send_signal(signal.SIGSTOP)   # the bar is unplugged
-    gone = reported([{'device': '4', 'available': False, 'power': 'unknown'}], 13)
+    gone = reported([{'device': '4', 'available': False, 'power': 'unknown'}], 17)
     fake.send_signal(signal.SIGCONT)
     check('a bar that does not answer is reported unavailable, its power unknown', gone)
 

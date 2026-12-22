@@ -7,8 +7,9 @@
  *   fake_soundbar <udp port> <psk hex>
  * Logs one line per event on stdout. SIGUSR1 forgets the session without a word (a reboot),
  * SIGHUP answers the next input write without switching (just powered on), SIGALRM loses the
- * answer to the next write, SIGVTALRM refuses the next write, SIGPROF refuses the next handshake,
- * SIGWINCH loses the next ClientHello, SIGXCPU toggles the audio resource away. */
+ * answer to the next write, SIGVTALRM refuses the next write, SIGPROF refuses the next two handshakes,
+ * SIGWINCH loses the next ClientHello, SIGXCPU toggles the audio resource away, SIGXFSZ answers
+ * the next read after 1.2 s. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -34,8 +35,9 @@ static void on_usr1(int sig) { (void)sig; s_forget = 1; }
 static volatile sig_atomic_t s_slow;   /* SIGUSR2 toggles: answer after 300 ms, as the real bar */
 static void on_usr2(int sig) { (void)sig; s_slow = !s_slow; }
 static volatile sig_atomic_t s_deaf, s_lose, s_refuse, s_refuse_hs, s_lose_hs;
-static void on_prof(int sig) { (void)sig; s_refuse_hs = 1; }
-static volatile sig_atomic_t s_no_audio;
+static void on_prof(int sig) { (void)sig; s_refuse_hs = 2; }
+static volatile sig_atomic_t s_no_audio, s_late;
+static void on_xfsz(int sig) { (void)sig; s_late = 1; }
 static void on_xcpu(int sig) { (void)sig; s_no_audio = !s_no_audio; }
 static void on_winch(int sig) { (void)sig; s_lose_hs = 1; }
 static void on_vtalrm(int sig) { (void)sig; s_refuse = 1; }
@@ -79,7 +81,7 @@ static void on_handshake(const unsigned char *m, size_t n) {
         size_t sid = body[34], cl = body[35 + sid];
         if (s_lose_hs) { s_lose_hs = 0; printf("lost a ClientHello\n"); return; }
         if (s_refuse_hs) {
-            s_refuse_hs = 0;
+            s_refuse_hs--;
             reset();
             printf("refused a handshake\n");
             say(out, ocf_record(&s, out, 21, (const unsigned char *)"\x02\x28", 2));
@@ -209,6 +211,7 @@ static void on_coap(const unsigned char *d, size_t n) {
         printf("GET %s\n", path);
         bl = s_no_audio && !strcmp(path, SB_AUDIO) ? 0 : state(path, body);
         code = bl ? 0x45 : 0x84;
+        if (s_late) { s_late = 0; printf("late\n"); usleep(1200000); }
     } else if (d[1] == 2 && pl) {                      /* POST */
         const unsigned char *v;
         long x;
@@ -278,6 +281,7 @@ int main(int argc, char **argv) {
     signal(SIGPROF, on_prof);
     signal(SIGWINCH, on_winch);
     signal(SIGXCPU, on_xcpu);
+    signal(SIGXFSZ, on_xfsz);
     s_fd = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;

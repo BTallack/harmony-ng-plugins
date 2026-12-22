@@ -34,7 +34,7 @@
 #ifndef SB_RETRY_MS
 #define SB_RETRY_MS 30000   /* the idle check's wait while the bar is down */
 #endif
-#define SB_AGAIN_MS 2000    /* and before that: the bar may refuse one new session, then take the next */
+#define SB_AGAIN_MS 2000    /* and before that, when no session could be opened */
 #define SB_TRIES 3          /* failures in a row that mean the bar is down */
 #define SB_LOOKUP_MS 500    /* for the address of a host name */
 #ifndef SB_RESOLVE
@@ -59,6 +59,7 @@ typedef struct {
     char names[N_INPUTS][64];    /* what the Hub calls each of sb_inputs, "" for no name */
     uint64_t due, retry_at;      /* when to read the state next, and not before */
     int fails;                   /* failures since the bar last answered */
+    int late;                    /* the last state read got no answer in time; the session is kept */
     int step;                    /* the state is read one resource per pass, so a key waits for one */
     int avail;                   /* what is reported: -1 not read yet, 0 no answer, 1 the rest is known */
     int power, vol, mute;
@@ -178,7 +179,7 @@ static int configure(bar_t *b, const char *buf, const plg_msg_t *m, const char *
             b->want[0] = 0;
             b->step = 0;
             b->avail = -1;
-            b->fails = 0;
+            b->fails = b->late = 0;
             snprintf(b->host, sizeof b->host, "%s", m->host);
             set_address(b, ip);
             b->sb.port = port;
@@ -325,12 +326,20 @@ static void report(int fd) {
     plg_state_send(fd, ID, s_session, ++s_seq, st);
 }
 
-/* No answer from the bar: try again soon, and after SB_TRIES say so and leave it alone for a while */
+/* A state read failed. The bar takes over a second for an answer now and then: with the session still
+ * up the read is made once more on it, and then on a new one at once (see sb_open). Without one try
+ * again soon. After SB_TRIES say so and leave the bar alone for a while. */
 static void bar_failed(bar_t *b) {
-    int down = ++b->fails >= SB_TRIES;
-    b->step = 0;
+    int down, up = b->sb.c.up;
+    if (up && !b->late) {
+        b->late = 1;
+        return;
+    }
+    printf("[-] " ID ": %s:%d: %s\n", b->host, b->sb.port, bar_err(b));
+    down = ++b->fails >= SB_TRIES;
+    b->late = b->step = 0;
     sb_close(&b->sb);
-    b->due = b->retry_at = b->want_at = plg_mono_ms() + (down ? SB_RETRY_MS : SB_AGAIN_MS);
+    b->due = b->retry_at = b->want_at = plg_mono_ms() + (down ? SB_RETRY_MS : up ? 0 : SB_AGAIN_MS);
     if (!down) return;
     b->fails = SB_TRIES;
     b->want[0] = 0;
@@ -349,11 +358,10 @@ static void check_input(bar_t *b) {
     }
     b->want_at = now + SB_INPUT_MS;
     if (sb_get_text(&b->sb, SB_MODE, "mode", mode, sizeof mode)) {   /* the bar is gone: as idle() */
-        printf("[-] " ID ": input %s: %s:%d: %s\n", b->want, b->host, b->sb.port, bar_err(b));
         bar_failed(b);
         return;
     }
-    b->fails = 0;
+    b->fails = b->late = 0;
     if (strcmp(mode, b->want)) {
         printf("[*] " ID ": input is %s, sending %s again\n", mode, b->want);
         b->shown = 0;
@@ -381,10 +389,10 @@ static int idle(bar_t *b) {
     else if (b->step == 1) rc = sb_get_text(&b->sb, SB_MODE, "mode", b->mode, sizeof b->mode);
     else rc = sb_read_audio(&b->sb, &b->vol, &b->mute);
     if (rc) {
-        printf("[-] " ID ": %s:%d: %s\n", b->host, b->sb.port, bar_err(b));
         bar_failed(b);
         return 1;
     }
+    b->late = 0;
     if (++b->step == 3) {   /* only a whole read counts: a bar may lack one of the resources */
         b->step = 0;
         b->fails = 0;

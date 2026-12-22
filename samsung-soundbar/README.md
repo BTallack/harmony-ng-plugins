@@ -54,8 +54,9 @@ the bar only between keys, one request at a time.
   input (`InputHDMI1`), or one without a command whose own name matches (`HDMI 1`). An input the
   list does not have is reported as null. Without a list they are `HDMI1`, `HDMI2`, `Optical`,
   `Bluetooth` and `WiFi`.
-- A bar that does not answer is tried again twice, 2 s apart, and then reported unavailable; from then
-  on it is tried every 30 s.
+- The bar takes over a second for an answer now and then: a read without one is made again on the same
+  session, and then on a new one. A bar that still does not answer is tried once more after 2 s and then
+  reported unavailable; from then on it is tried every 30 s.
 - Up to four soundbars.
 
 ## Replies

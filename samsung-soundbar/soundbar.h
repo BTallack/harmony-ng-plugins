@@ -19,6 +19,7 @@
 #define SB_VOLSTEP_KEY "x.com.samsung.networkaudio.volumeUpDown"
 #define SB_RTO_MS 600          /* the bar answers in 150-400 ms */
 #define SB_OPEN_MIN_MS 300     /* no handshake is started with less time left */
+#define SB_OPEN_TRIES 4        /* see sb_open */
 #define SB_VOL_CACHE_MS 2000   /* a held volume key steps from the volume it last wrote */
 
 /* shortcut: the HW-Q900T's advertised lists; read supportedModes and
@@ -131,16 +132,26 @@ PLG_FN int sb_wait(const sb_t *s, int ms) {
     return now >= s->until ? 0 : s->until - now < (uint64_t)ms ? (int)(s->until - now) : ms;
 }
 
-/* Opens the session unless it is up; 0, or -1 with s->c.err set */
+/* Opens the session unless it is up; 0, or -1 with s->c.err set. The HW-Q900T refuses the first packet
+ * (decode_error, within 40 ms) a second after a session was closed with a request unanswered, and may
+ * do so again a second later; sent again at once, it was taken after two refusals at most. */
 PLG_FN int sb_open(sb_t *s) {
-    int wait = sb_wait(s, s->timeout_ms + 1000);
+    int tries, wait;
     if (s->c.up) return 0;
-    if (wait < SB_OPEN_MIN_MS) { s->c.err = "the bar did not answer in time"; return -1; }
-    return ocf_connect(&s->c, s->ip, s->port, s->src, s->id, s->idlen, s->psk, s->psklen, wait);
+    for (tries = 0; tries < SB_OPEN_TRIES; tries++) {
+        if ((wait = sb_wait(s, s->timeout_ms + 1000)) < SB_OPEN_MIN_MS) {
+            s->c.err = "the bar did not answer in time";
+            return -1;
+        }
+        if (!ocf_connect(&s->c, s->ip, s->port, s->src, s->id, s->idlen, s->psk, s->psklen, wait)) return 0;
+        if (!s->c.refused) break;
+    }
+    return -1;
 }
 
 /* One request on the kept session. When it gets no answer the session is reopened and the
- * request sent once more, which does no harm: the writes are absolute. The relative volume step
+ * request sent once more, which does no harm: the writes are absolute. With no time left for that
+ * the session stays: the bar may only be slow. The relative volume step
  * goes out once: its answer alone may have been lost, and the HW-Q900T steps again even for a
  * retransmit with the same message ID. Returns the response code, or -1 with s->c.err set. */
 PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t blen,
@@ -150,6 +161,7 @@ PLG_FN int sb_req(sb_t *s, const char *path, const unsigned char *body, size_t b
     for (tries = 0; tries < max && code < 0; tries++) {
         if (tries) {
             if (!was_up) break;   /* a fresh session that failed: retrying adds nothing */
+            if (sb_wait(s, SB_OPEN_MIN_MS) < SB_OPEN_MIN_MS) break;
             const char *why = s->c.err;
             sb_close(s);
             s->c.err = why;

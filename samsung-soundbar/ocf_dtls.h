@@ -40,6 +40,7 @@ typedef struct {
     br_hmac_drbg_context rng;
     uint16_t mid;
     uint32_t token;
+    int refused;         /* our first packet got a fatal alert */
     const char *err;     /* why the last call failed; never holds key material */
 } ocf_t;
 
@@ -293,6 +294,7 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                 continue;
             }
             if (type == 21) {
+                if (pl >= 2 && p[0] == 2) c->refused = st == 0;
                 if (pl >= 2 && p[0] == 2) return ocf_abandon(c, p[1] == 40 || p[1] == 115 || st >= 4
                     ? "device refused the handshake (wrong PSK or identity?)" : "device sent a fatal alert");
                 continue;
