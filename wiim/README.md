@@ -11,16 +11,17 @@ A WiiM has no infrared receiver, so the Hub cannot reach it any other way.
 
 Device Studio > Add Device > **WiiM / LinkPlay Streamer**. Enter the device's IP address (WiiM
 Home app: the device's settings, Device Information) and press **Check**: the Hub asks the device
-for its name and firmware. Give the device a fixed address in your router.
+for its name and firmware, over HTTPS and then plain HTTP, and fills in `https` and `port` with
+what answered. Give the device a fixed address in your router.
 
 Set the device's state source to the plugin to see its state on the Hub (playing, volume, mute,
-what is playing).
+what is playing). The plugin reports the state of 6 devices at most; its log names any more.
 
 | Field | Default | What |
 |---|---|---|
-| `host` | | IP address or host name |
-| `https` | on | WiiM firmware answers only HTTPS on port 443. Turn it off for older LinkPlay devices that answer plain HTTP on port 80 |
-| `port` | 443 | 443 with HTTPS, 80 without |
+| `host` | | IP address or host name (looked up again every 5 minutes; a lookup is given up after half a second) |
+| `https` | on | WiiM firmware answers only HTTPS on port 443. Older LinkPlay devices answer plain HTTP on port 80: **Check** sets both fields |
+| `port` | 443 | 443 with HTTPS, 80 without (set `port` to 80 too when turning `https` off by hand) |
 | `max_volume` | 100 | Volume up and `SetVolume` stop at this volume (100: no limit) |
 | `volume_step` | 2 | Volume change per tap or press |
 | `hold_step` | 2 | Volume change per repeat while the key is held |
@@ -46,10 +47,10 @@ what is playing).
 
 A device whose state source is the plugin is read every 4 seconds (`getPlayerStatusEx`):
 
-- `power`: `on` while the device answers. A device that does not answer is reported unavailable and is read again every 30 seconds
+- `power`: `on` while the device answers. One missed read is tried again after a second; a device that misses two in a row is reported unavailable and is read again every 5 seconds for a minute, then every 30 seconds
 - `playing`: `playing`, `paused` or `idle`
 - `volume`, `muted`
-- `app`: what is playing. The service for a stream (Spotify, TIDAL, Chromecast, AirPlay, ...), else the input (Line In, Optical, Bluetooth, HDMI, ...)
+- `app`: what is playing. The service for a stream (Spotify, TIDAL, Chromecast, AirPlay, Roon, ...), else the input (Line In, Line In 2, Aux In, Optical, Bluetooth, HDMI, ...); `Network` for another stream the device doesn't name
 
 ## How it works
 
@@ -71,6 +72,9 @@ A device whose state source is the plugin is read every 4 seconds (`getPlayerSta
   drop a waiting one. A waiting switch is answered `ok` at once: the reply means the plugin
   accepted it, not that the device switched. When it is dropped or the device refuses it later,
   only the plugin's log says so.
+- A device that could not be reached in the last 3 seconds is answered `offline` at once, instead
+  of each key waiting out another connection attempt (up to 1.5 seconds, during which the plugin
+  takes no other key). The state read keeps trying, and the first connection that works ends this.
 - On a Hub the plugin uses about 0.9 MB of memory and 0.2 % CPU with one device.
 
 ## Not covered

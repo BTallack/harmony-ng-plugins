@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """wiim against a fake WiiM (LinkPlay HTTP API over TLS, kept alive as lighttpd does) and a fake
 Hub (its device list on 127.0.0.1:18089 and its report socket). The plugin is built with
--DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 -DHEARTBEAT_MS=3000
--DOFFLINE_POLL_MS=700 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000. Usage: test_fake_wiim.py <bin> <work>"""
+-DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 -DHEARTBEAT_MS=4000
+-DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000
+-DFAIL_FAST_MS=1500 -include scripts/slow_resolve.h -DPLG_RESOLVE=slow_resolve (every name lookup hangs).
+Usage: test_fake_wiim.py <bin> <work>"""
 import http.server, json, os, socket, ssl, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, make_cert, wait_for  # noqa: E402
@@ -13,10 +15,13 @@ os.makedirs(WORK, exist_ok=True)
 
 
 class Wiim:
-    def __init__(self):
+    def __init__(self, tls=True):
         self.calls, self.conns = [], 0
         self.vol, self.mute, self.status, self.mode, self.vendor = 20, 0, 'stop', '5', 'CAST'
         self.down = False
+        self.slow = {}             # command -> seconds to wait before answering it, once
+        self.fail_status = 0       # status reads answered 500 (a busy device)
+        self.drop_after = False    # close the connection after the next answer, without saying so
         wiim = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -32,20 +37,36 @@ class Wiim:
                     return
                 cmd = self.path.split('command=', 1)[1] if 'command=' in self.path else ''
                 wiim.calls.append(cmd)
+                delay = wiim.slow.pop(cmd, 0)
+                if delay:
+                    time.sleep(delay)
+                if cmd == 'getPlayerStatusEx' and wiim.fail_status > 0:
+                    wiim.fail_status -= 1
+                    self.send_response(500)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
                 body = wiim.answer(cmd).encode()
-                self.send_response(200)
-                self.send_header('Content-Length', str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    pass  # the plugin gave up waiting
+                if wiim.drop_after:
+                    wiim.drop_after = False
+                    self.close_connection = True
 
             def log_message(self, *a):
                 pass
 
         self.srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
         self.srv.daemon_threads = True
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(*make_cert(WORK, 'wiim'))
-        self.srv.socket = ctx.wrap_socket(self.srv.socket, server_side=True)
+        if tls:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(*make_cert(WORK, 'wiim'))
+            self.srv.socket = ctx.wrap_socket(self.srv.socket, server_side=True)
         self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -74,13 +95,15 @@ class Wiim:
 
 
 wiim = Wiim()
+old = Wiim(tls=False)  # an older LinkPlay device: plain HTTP only
 DEV = {'id': '7', 'name': 'Kitchen', 'plugin': 'wiim', 'stateSource': 'plugin',
        'config': {'host': '127.0.0.1', 'port': wiim.port, 'https': True}}
+EXTRA = []  # more devices in the Hub's list
 
 
 class HubApi(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({'devices': [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}]}).encode()
+        body = json.dumps({'devices': [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Connection', 'close')
@@ -133,10 +156,10 @@ cfg = dict(DEV['config'], volume_step=2, hold_step=3, max_volume=30)
 n = [0]
 
 
-def send(cmd, action='tap', **kw):
+def send(cmd, action='tap', dev='7', host='127.0.0.1', config=None, **kw):
     n[0] += 1
     rid = str(n[0])
-    p.send(cmd, action, id=rid, device_id='7', host='127.0.0.1', config=cfg, **kw)
+    p.send(cmd, action, id=rid, device_id=dev, host=host, config=config or cfg, **kw)
     return rid
 
 
@@ -149,6 +172,26 @@ p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=wiim.port)
 st = p.status()
 check('check finds the device', st and st['ok'] and st['stage'] == 'done' and 'WiiM Sound Test' in st['message'])
+check('over HTTPS, and sets the fields', st and 'HTTPS' in st['message'] and st.get('config') == {'https': True, 'port': wiim.port})
+p.clear_status()
+p.send('pair', 'start_pair', host='127.0.0.1', port=old.port)
+st = p.status()
+check('check finds a plain-HTTP device after HTTPS fails', st and st['ok'] and 'plain HTTP' in st['message']
+      and st.get('config') == {'https': False, 'port': old.port})
+p.clear_status()
+p.send('pair', 'start_pair', host='127.0.0.1', port=9)
+st = p.status()
+check('nothing on the port: both named', st and not st['ok'] and 'HTTPS port 9, HTTP port 9' in st['message'])
+p.clear_status()
+p.send('pair', 'start_pair')
+st = p.status()
+check('check without a host asks for one', st and not st['ok'] and 'IP address' in st['message'])
+p.clear_status()
+t = time.time()
+p.send('pair', 'start_pair', host='wiim.example')
+st = p.status()
+check('check on a name whose lookup hangs gives up within 1.5 s, looked up once',
+      st and not st['ok'] and 'No address found' in st['message'] and time.time() - t < 1.0)
 
 print('[*] state from the Hub list')
 s = wait_for(last_state, 6)
@@ -158,6 +201,17 @@ check('volume 0.20, idle, Chromecast', s and s['volume'] == 0.2 and s['playing']
 print('[*] commands')
 check('Play', reply(send('Play'))['ok'] and 'setPlayerCmd:resume' in wiim.calls)
 check('state follows Play', wait_for(lambda: (last_state() or {}).get('playing') == 'playing', 5))
+k = len(reports)
+wait_for(lambda: len(reports) > k, 5)
+time.sleep(2.2)  # REPORT_GAP_MS has passed, the next heartbeat (HEARTBEAT_MS 4 s here) is 1.8 s away
+k, t0 = len(reports), time.time()
+reply(send('Pause'))
+check('state follows Pause', wait_for(lambda: (last_state() or {}).get('playing') == 'paused', 5))
+after = [s['playing'] for r in reports[k:] for s in r['states'] if s['device'] == '7']
+check('the first report after a command has the new state, not the old one', after[:1] == ['paused'])
+check('the new state within 1.5 s', time.time() - t0 < 1.5)
+reply(send('Play'))
+wait_for(lambda: (last_state() or {}).get('playing') == 'playing', 5)
 wiim.calls.clear()
 r = send('VolumeUp', 'press')
 check('VolumeUp press steps 2', reply(r)['ok'] and wait_for(lambda: wiim.vol == 22))
@@ -214,6 +268,91 @@ check('PowerOn sends nothing', reply(send('PowerOn'))['ok'] and len(wiim.calls) 
 check('connections kept alive', wiim.conns < len(wiim.calls) / 2)
 print('    %d requests over %d connections' % (len(wiim.calls), wiim.conns))
 
+ocfg = dict(cfg, https=False, port=old.port)
+check('commands over plain HTTP', reply(send('Play', dev='10', config=ocfg))['ok'] and 'setPlayerCmd:resume' in old.calls)
+
+print('[*] source names')
+for mode, vendor, app in (('47', '', 'Line In 2'), ('60', '', 'Aux In'), ('12', '', 'Network'), ('33', 'Roon', 'Roon'),
+                          ('0', '', '')):
+    wiim.mode, wiim.vendor = mode, vendor
+    check('mode %s%s: %s' % (mode, ' (%s)' % vendor if vendor else '', app or 'no source'),
+          wait_for(lambda: ((last_state() or {}).get('app') or '') == app, 3))
+wiim.mode, wiim.vendor = '5', 'CAST'
+
+print('[*] a device that cannot be reached, a name that cannot be looked up')
+accepted = []
+hole = socket.socket()
+hole.bind(('127.0.0.1', 0))
+hole.listen(8)
+
+
+def take():
+    while True:
+        try:
+            accepted.append(hole.accept()[0])  # kept open, never answered: TLS waits
+        except OSError:
+            return
+
+
+threading.Thread(target=take, daemon=True).start()
+hcfg = dict(cfg, port=hole.getsockname()[1])
+t = time.time()
+r = reply(send('Play', dev='8', config=hcfg))
+tf = time.time()  # the attempt failed about now
+check('no TLS answer: the command fails', r['ok'] is False and len(accepted) == 1)
+t = time.time()
+r = reply(send('Next', dev='8', config=hcfg))
+check('the next key right after: "offline" at once, no new connection',
+      r['ok'] is False and r.get('reason') == 'offline' and time.time() - t < 0.3 and len(accepted) == 1)
+check('PowerOn still accepted', reply(send('PowerOn', dev='8', config=hcfg))['ok'])
+check('PowerOff without pause still accepted', reply(send('PowerOff', dev='8', config=dict(hcfg, pause_on_power_off=False)))['ok'])
+check('PowerOff that pauses: "offline"',
+      reply(send('PowerOff', dev='8', config=dict(hcfg, pause_on_power_off=True))).get('reason') == 'offline')
+check('another device is served meanwhile', reply(send('Play'))['ok'])
+time.sleep(max(0, tf + 1.1 - time.time()))
+r = reply(send('Next', dev='8', config=hcfg))
+check('still "offline" 1.1 s after the failure (the window starts at the failure)',
+      r.get('reason') == 'offline' and len(accepted) == 1)
+time.sleep(max(0, tf + 1.7 - time.time()))  # FAIL_FAST_MS (1.5 s in this build) after the failure
+reply(send('Play', dev='8', config=hcfg))
+check('tried again once FAIL_FAST_MS passed', len(accepted) == 2)
+t = time.time()
+r = reply(send('Play', dev='9', host='kitchen.example', config=dict(cfg, host='kitchen.example')))
+check('a name whose lookup hangs: the command fails within 1.5 s', r['ok'] is False and time.time() - t < 1.5)
+check('and it is logged', p.logged('kitchen.example: no address found'))
+t = time.time()
+check('another device is served right after', reply(send('Pause'))['ok'] and time.time() - t < 0.5)
+hole.close()
+for c in accepted:
+    c.close()
+
+print('[*] slow answers and missed reads')
+time.sleep(1.2)
+wiim.calls.clear()
+check('kept connection: Play', reply(send('Play'))['ok'])
+wiim.slow['setPlayerCmd:next'] = 1.2  # over WIIM_TIMEOUT_MS (0.8 s in this build)
+r = reply(send('Next'))
+time.sleep(0.8)
+check('a late answer is a failure', r['ok'] is False)
+check('a late answer is not sent again', wiim.calls.count('setPlayerCmd:next') == 1)
+wiim.drop_after = True
+reply(send('Play'))
+time.sleep(0.2)
+k = len(wiim.calls)
+check('a connection the device closed is opened again', reply(send('Previous'))['ok']
+      and wiim.calls[k:].count('setPlayerCmd:prev') == 1)
+check('available before the missed read', wait_for(lambda: (last_state() or {}).get('available') is True, 4))
+k = len(reports)
+wiim.fail_status = 1
+check('the missed read happened', wait_for(lambda: wiim.fail_status == 0, 4))
+time.sleep(1.5)
+check('one missed read is not reported', all(s.get('available') for r in reports[k:] for s in r['states'] if s['device'] == '7'))
+wiim.fail_status = 5  # missed, tried again, then 3 offline reads (OFFLINE_FAST_MS, 1 s in this build)
+check('missed twice: unavailable', wait_for(lambda: (last_state() or {}).get('available') is False, 6))
+t = time.time()
+check('back soon after', wait_for(lambda: (last_state() or {}).get('available') is True, 6))
+print('    available again after %.1f s' % (time.time() - t))
+
 print('[*] offline')
 wiim.down = True
 wiim.srv.shutdown()
@@ -221,9 +360,15 @@ wiim.srv.socket.close()
 check('offline reported', wait_for(lambda: (last_state() or {}).get('available') is False, 8))
 check('command to an offline device fails', reply(send('Play'))['ok'] is False)
 
+print('[*] more devices than the plugin reports')
+EXTRA[:] = [{'id': str(20 + i), 'plugin': 'wiim', 'stateSource': 'plugin', 'config': {'host': '127.0.0.1', 'port': 9}}
+            for i in range(6)]
+check('the ones over the limit are logged',
+      wait_for(lambda: p.logged('1 more device(s) have the plugin as state source: not reported (6 at most)'), 5))
+
 print('[*] heartbeat and stop')
 k = len(reports)
-time.sleep(3.5)
+time.sleep(4.5)
 check('heartbeat', len(reports) > k)
 check('stops on SIGTERM', p.stop() == 0)
 hub.shutdown()

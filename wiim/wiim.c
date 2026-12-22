@@ -30,7 +30,14 @@
 #define STATE_POLL_MS 4000 /* under the device's 5 s keep-alive: the connection stays open */
 #endif
 #ifndef OFFLINE_POLL_MS
-#define OFFLINE_POLL_MS 30000
+#define OFFLINE_POLL_MS 30000 /* an offline device is read this often, once OFFLINE_FAST_FOR_MS passed */
+#endif
+#ifndef OFFLINE_FAST_MS
+#define OFFLINE_FAST_MS 5000 /* ... and this often before that, so a short outage ends soon */
+#endif
+#define OFFLINE_FAST_FOR_MS 60000
+#ifndef RETRY_MS
+#define RETRY_MS 1000 /* a missed status read is tried again after this, before the device counts as offline */
 #endif
 #ifndef HEARTBEAT_MS
 #define HEARTBEAT_MS 25000
@@ -42,6 +49,12 @@
 #ifndef SOURCE_GAP_MS
 #define SOURCE_GAP_MS 3000 /* at most one source switch (preset, input) in this time */
 #endif
+#ifndef FAIL_FAST_MS
+#define FAIL_FAST_MS 3000 /* a device that could not be reached this recently is answered "offline" at once */
+#endif
+#define LOOKUP_MS 500          /* a host name's lookup: keys wait meanwhile */
+#define LOOKUP_RETRY_MS 5000   /* a name that found no address is looked up again after this */
+#define DNS_MAX_AGE_MS 300000  /* a name's address is looked up again after this */
 #define MAX_DEVS 6
 #define RESP_SZ 8192
 
@@ -51,12 +64,18 @@ typedef struct {
     int port, https;
     int report;              /* in the Hub's list with state source "plugin" */
     /* connection */
+    char ip[16];             /* the host's address ("" none yet), looked up again at dns_until */
+    uint64_t dns_until;
+    int dns_failed;          /* the last lookup found nothing (logged once) */
+    uint64_t conn_fail_at;   /* when a connection last failed, 0 after one that worked */
     int fd;                  /* -1: closed */
     tls_conn_t *tc;          /* allocated on the first HTTPS request */
     br_ssl_session_parameters sess; /* resumed on a new connection (session_id_len 0: none) */
     uint64_t last_use;
     /* state */
     int known, available, volume, muted;
+    int missed;              /* status reads missed in a row */
+    uint64_t offline_at;     /* when the device was found offline */
     const char *playing;
     char app[32];
     uint64_t status_at, next_poll;
@@ -82,22 +101,40 @@ static void conn_close(wdev_t *d) {
     d->fd = -1;
 }
 
+/* The address to connect to: the host when it is one, else the name looked up in a child process
+ * that is given up after LOOKUP_MS (a DNS server that does not answer would hold keys and the other
+ * devices for seconds). A name is looked up again after DNS_MAX_AGE_MS, one that found nothing after
+ * LOOKUP_RETRY_MS; meanwhile the last address found stays. 0 when there is one. */
+static int dev_ip(wdev_t *d) {
+    uint64_t now = plg_mono_ms();
+    if (now < d->dns_until) return d->ip[0] ? 0 : -1;
+    char ip[16];
+    if (plg_lookup(d->host, ip, LOOKUP_MS) == 0) {
+        snprintf(d->ip, sizeof(d->ip), "%s", ip);
+        d->dns_until = now + DNS_MAX_AGE_MS;
+        d->dns_failed = 0;
+    } else {
+        if (!d->dns_failed) printf("[-] " ID ": %s: no address found%s\n", d->host, d->ip[0] ? ", keeping the last one" : "");
+        d->dns_failed = 1;
+        d->dns_until = now + LOOKUP_RETRY_MS;
+    }
+    return d->ip[0] ? 0 : -1;
+}
+
 static int conn_open(wdev_t *d) {
-    int fd = plg_tcp_connect(d->host, d->port, WIIM_TIMEOUT_MS);
+    int fd = dev_ip(d) == 0 ? plg_tcp_connect(d->ip, d->port, WIIM_TIMEOUT_MS) : -1;
+    if (fd >= 0 && d->https) {
+        if (!d->tc && !(d->tc = calloc(1, sizeof(*d->tc)))) {
+            close(fd);
+            fd = -1;
+        } else if (tls_open_session(d->tc, fd, NULL, &d->sess) != 0) { /* no pin: see the top of this file */
+            printf("[-] " ID ": %s: no TLS connection\n", d->host);
+            fd = -1; /* tls_open_session closed it */
+        }
+    }
+    /* stamped when the attempt has failed, so the FAIL_FAST_MS window starts there */
+    d->conn_fail_at = fd < 0 ? plg_mono_ms() : 0;
     if (fd < 0) return -1;
-    if (!d->https) {
-        d->fd = fd;
-        return 0;
-    }
-    if (!d->tc && !(d->tc = calloc(1, sizeof(*d->tc)))) {
-        close(fd);
-        return -1;
-    }
-    /* no pin: any certificate (see the top of this file) */
-    if (tls_open_session(d->tc, fd, NULL, &d->sess) != 0) {
-        printf("[-] " ID ": %s: no TLS connection\n", d->host);
-        return -1;
-    }
     d->fd = fd;
     return 0;
 }
@@ -107,7 +144,8 @@ static int conn_write(wdev_t *d, const char *buf, size_t len) {
     return plg_send_all(d->fd, buf, len);
 }
 
-/* Some bytes into buf: their count, -1 at the end of the connection or on an error */
+/* Some bytes into buf: their count, -1 at the end of the connection or on an error. A receive
+ * timeout leaves errno EAGAIN / EWOULDBLOCK (SO_RCVTIMEO, set by plg_tcp_connect) */
 static int conn_read(wdev_t *d, char *buf, size_t len) {
     if (d->https) return br_sslio_read(&d->tc->ioc, buf, len);
     for (;;) {
@@ -131,17 +169,19 @@ static void url_command(const char *cmd, char *out, size_t out_sz) {
 
 /* One answer: headers, then the body by its Content-Length (or up to the end of the connection).
  * The body goes to resp, cut at resp_sz (the rest is read and dropped). Status code or -1;
- * *keep: the connection can take the next request. */
-static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep) {
+ * *keep: the connection can take the next request; *answered: some of the answer arrived. */
+static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep, int *answered) {
     char hdr[2048];
     size_t h = 0;
     char *end = NULL;
     *keep = 0;
+    *answered = 0;
     resp[0] = '\0';
     while (!end) {
         if (h + 1 >= sizeof(hdr)) return -1;
         int n = conn_read(d, hdr + h, sizeof(hdr) - 1 - h);
         if (n <= 0) return -1;
+        *answered = 1;
         h += (size_t)n;
         hdr[h] = '\0';
         end = strstr(hdr, "\r\n\r\n");
@@ -178,7 +218,9 @@ static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep) {
 }
 
 /* GET httpapi.asp?command=<cmd>. A kept connection the device closed meanwhile is opened again
- * once (the request then went nowhere). HTTP status, -1 when the device did not answer. */
+ * once: the request then went nowhere. Not after a timeout or a partial answer: the device may have
+ * acted on it, and Next, Previous, PlayPause (a toggle), a preset or an input must not go twice.
+ * HTTP status, -1 when the device did not answer. */
 static int wiim_get(wdev_t *d, const char *cmd, char *resp, size_t resp_sz) {
     char q[600], req[900];
     url_command(cmd, q, sizeof(q));
@@ -190,12 +232,20 @@ static int wiim_get(wdev_t *d, const char *cmd, char *resp, size_t resp_sz) {
     for (int attempt = 0; attempt < 2; attempt++) {
         int reused = d->fd >= 0;
         if (!reused && conn_open(d) != 0) return -1;
-        int keep = 0, code = -1;
-        if (conn_write(d, req, (size_t)n) == 0) code = read_answer(d, resp, resp_sz, &keep);
+        int keep = 0, code = -1, got = 0, timed_out = 0;
+        int wrote = conn_write(d, req, (size_t)n) == 0;
+        if (wrote) {
+            errno = 0;
+            code = read_answer(d, resp, resp_sz, &keep, &got);
+            timed_out = code < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+        }
         d->last_use = plg_mono_ms();
         if (code < 0 || !keep) conn_close(d);
         if (code >= 0) return code;
-        if (!reused) return -1;
+        if (!reused || (wrote && (got || timed_out))) {
+            if (timed_out) printf("[-] " ID ": %s: no answer within %d ms\n", d->host, WIIM_TIMEOUT_MS);
+            return -1;
+        }
     }
     return -1;
 }
@@ -213,7 +263,8 @@ static int wiim_cmd(wdev_t *d, const char *cmd) {
 /* ---- State ---- */
 
 /* What is playing: the service the device names (vendor), else its mode (consts of the LinkPlay
- * API, as python-linkplay has them) */
+ * API, as python-linkplay has them; 60 as Linkplay's own SDK names it). Another stream (modes 1 to
+ * 39: QPlay, the device's radio and song lists, ...) is "Network". */
 static const char *mode_name(int mode) {
     switch (mode) {
     case 1: return "AirPlay";
@@ -224,20 +275,22 @@ static const char *mode_name(int mode) {
     case 31: return "Spotify";
     case 32: return "TIDAL";
     case 36: return "Qobuz";
-    case 40: case 47: return "Line In";
+    case 40: return "Line In";
     case 41: case 53: return "Bluetooth";
     case 43: case 56: return "Optical";
     case 44: return "RCA";
     case 45: case 57: return "Coaxial";
     case 46: return "FM";
+    case 47: return "Line In 2";
     case 48: return "XLR";
     case 49: return "HDMI";
     case 50: return "CD";
     case 51: return "USB DAC";
     case 54: return "Phono";
     case 58: return "HDMI ARC";
+    case 60: return "Aux In";
     case 99: return "Multiroom";
-    default: return NULL;
+    default: return mode >= 1 && mode < 40 ? "Network" : NULL;
     }
 }
 
@@ -257,9 +310,16 @@ static int read_status(wdev_t *d) {
     const char *playing = d->playing;
     char app[sizeof(d->app)];
     snprintf(app, sizeof(app), "%s", d->app);
+    int ok = code == 200 && strchr(resp, '{');
+    if (!ok && was && ++d->missed < 2) {
+        /* one miss (a busy device, a Wi-Fi roam): keep the state, read again after RETRY_MS */
+        printf("[-] " ID ": %s missed a status read, trying again\n", d->host);
+        return -1;
+    }
     d->known = 1;
     d->status_at = plg_mono_ms();
-    if (code != 200 || !strchr(resp, '{')) {
+    if (!ok) {
+        if (was || !known) d->offline_at = plg_mono_ms();
         d->available = 0;
         d->volume = d->muted = -1;
         d->playing = NULL;
@@ -267,6 +327,7 @@ static int read_status(wdev_t *d) {
         if (was || !known) printf("[-] " ID ": %s does not answer\n", d->host);
     } else {
         d->available = 1;
+        d->missed = 0;
         d->volume = (int)plg_json_num(resp, "vol", -1, 0, 100);
         d->muted = (int)plg_json_num(resp, "mute", -1, 0, 1);
         plg_json_str(resp, "status", v, sizeof(v));
@@ -309,7 +370,9 @@ static void poll_states(void) {
         wdev_t *d = &s_devs[i];
         if (!d->report || now < d->next_poll) continue;
         read_status(d);
-        d->next_poll = plg_mono_ms() + (d->available ? STATE_POLL_MS : OFFLINE_POLL_MS);
+        uint64_t t = plg_mono_ms();
+        d->next_poll = t + (d->available ? (d->missed ? RETRY_MS : STATE_POLL_MS)
+                            : t - d->offline_at < OFFLINE_FAST_FOR_MS ? OFFLINE_FAST_MS : OFFLINE_POLL_MS);
         return;
     }
 }
@@ -330,9 +393,12 @@ static void set_addr(wdev_t *d, const char *host, int port, int https) {
     d->port = port;
     d->https = https;
     memset(&d->sess, 0, sizeof(d->sess));
-    d->known = d->available = 0;
+    d->ip[0] = '\0';
+    d->dns_until = d->conn_fail_at = 0;
+    d->dns_failed = 0;
+    d->known = d->available = d->missed = 0;
     d->volume = d->muted = -1;
-    d->status_at = d->next_poll = 0;
+    d->status_at = d->next_poll = d->offline_at = 0;
 }
 
 static wdev_t *add_dev(const char *id) {
@@ -372,15 +438,18 @@ static struct {
     char id[64], host[64];
     int port, https;
 } s_found[MAX_DEVS];
-static int s_nfound;
+static int s_nfound, s_nover, s_nover_logged; /* found; over MAX_DEVS (this list, as last logged) */
 
 static void inv_device(const char *dev, const char *cfg) {
     char v[64];
-    if (s_nfound == MAX_DEVS) return;
     plg_json_str(dev, "plugin", v, sizeof(v));
     if (strcmp(v, ID) != 0) return;
     plg_json_str(dev, "stateSource", v, sizeof(v));
     if (strcmp(v, "plugin") != 0) return;
+    if (s_nfound == MAX_DEVS) {
+        s_nover++;
+        return;
+    }
     plg_json_str(dev, "id", s_found[s_nfound].id, sizeof(s_found[0].id));
     plg_json_str(cfg, "host", s_found[s_nfound].host, sizeof(s_found[0].host));
     if (!s_found[s_nfound].host[0]) plg_json_str(cfg, "ip_address", s_found[s_nfound].host, sizeof(s_found[0].host));
@@ -407,6 +476,9 @@ static void inv_done(void) {
         printf("[*] " ID ": reporting the state of %d device(s)\n", after);
         s_dirty = 1;
     }
+    if (s_nover && s_nover != s_nover_logged)
+        printf("[-] " ID ": %d more device(s) have the plugin as state source: not reported (%d at most)\n", s_nover, MAX_DEVS);
+    s_nover_logged = s_nover;
     s_inv_ok = 1;
 }
 
@@ -447,28 +519,48 @@ static int volume(wdev_t *d, const plg_msg_t *m, const char *buf, int dir) {
     return 0;
 }
 
+/* Check (pairing): which transport the device answers, and its name. HTTPS first (every WiiM),
+ * then plain HTTP (older LinkPlay devices: Arylic, Audio Pro, ...), on the port the request names,
+ * else 443; plain HTTP on 80 where that is 443 (the Port field's default, which the Hub's device
+ * form sends). The request carries no HTTPS setting, so what answered is returned as the device's
+ * "https" and "port" fields. */
 static void check(const plg_msg_t *m, const char *buf) {
+    char resp[RESP_SZ], msg[200], name[64], project[48], fw[48], cfg[48];
+    if (!plg_host_name_ok(m->host)) {
+        plg_status(ID, 0, "start_pair", "error", "Enter the device's IP address or host name", "");
+        return;
+    }
+    int given = (int)plg_json_num(buf, "port", 0, 1, 65535);
+    int ports[2] = {given ? given : 443, given && given != 443 ? given : 80};
     wdev_t tmp;
     memset(&tmp, 0, sizeof(tmp));
     tmp.fd = -1;
-    tmp.https = cfg_https(buf);
-    tmp.port = cfg_port(buf, tmp.https);
     snprintf(tmp.host, sizeof(tmp.host), "%s", m->host);
-    char resp[RESP_SZ], msg[200], name[64], project[48], fw[48];
-    int code = m->host[0] ? wiim_get(&tmp, "getStatusEx", resp, sizeof(resp)) : -1;
-    conn_close(&tmp);
+    int code = -1, found = -1;
+    for (int i = 0; i < 2 && found < 0; i++) {
+        tmp.https = i == 0;
+        tmp.port = ports[i];
+        code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
+        conn_close(&tmp);
+        if (code == 200 && strchr(resp, '{')) found = i;
+        if (tmp.conn_fail_at && !tmp.ip[0]) break; /* no address for the name: the second try would fail too */
+    }
     free(tmp.tc);
-    if (code != 200 || !strchr(resp, '{')) {
-        snprintf(msg, sizeof(msg), "No LinkPlay API on %s port %d (%s)", m->host, tmp.port, tmp.https ? "HTTPS" : "HTTP");
+    if (found < 0) {
+        if (!tmp.ip[0])
+            snprintf(msg, sizeof(msg), "No address found for %s", m->host);
+        else
+            snprintf(msg, sizeof(msg), "No LinkPlay API on %s (HTTPS port %d, HTTP port %d)", m->host, ports[0], ports[1]);
         plg_status(ID, 0, "start_pair", "error", msg, "");
         return;
     }
     plg_json_str(resp, "DeviceName", name, sizeof(name));
     plg_json_str(resp, "project", project, sizeof(project));
     plg_json_str(resp, "firmware", fw, sizeof(fw));
-    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s)", name[0] ? name : "a LinkPlay device",
-             project[0] ? project : "?", fw[0] ? fw : "?");
-    plg_status(ID, 1, "start_pair", "done", msg, "");
+    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s) over %s on port %d", name[0] ? name : "a LinkPlay device",
+             project[0] ? project : "?", fw[0] ? fw : "?", found == 0 ? "HTTPS" : "plain HTTP", ports[found]);
+    snprintf(cfg, sizeof(cfg), "\"https\": %s, \"port\": %d", found == 0 ? "true" : "false", ports[found]);
+    plg_status(ID, 1, "start_pair", "done", msg, cfg);
 }
 
 /* A preset or input switch. One within SOURCE_GAP_MS of the last waits until then, and a newer one
@@ -502,10 +594,7 @@ static void send_held(void) {
         char cmd[128];
         snprintf(cmd, sizeof(cmd), "%s", d->src_held);
         int held;
-        if (source(d, cmd, &held) == 0) {
-            s_dirty |= d->report;
-            if (d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
-        }
+        if (source(d, cmd, &held) == 0 && d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
     }
 }
 
@@ -530,6 +619,19 @@ static void handle(int fd, const char *buf) {
     set_addr(d, m.host, cfg_port(buf, https), https);
 
     const char *c = m.command;
+    /* a device that could not be reached moments ago: "offline" at once, not after another connect
+     * timeout per key (the plugin takes no datagram meanwhile, and the Hub drops them when its queue
+     * is full). The state read still tries, and a working connection ends this. Not for PowerOn, and
+     * PowerOff without pause: they send nothing. */
+    char pp[8];
+    plg_json_str(buf, "pause_on_power_off", pp, sizeof(pp));
+    int sends_nothing = plg_streq(c, "PowerOn") || (plg_streq(c, "PowerOff") && (strcmp(pp, "false") == 0 || strcmp(pp, "0") == 0));
+    if (d->conn_fail_at && plg_mono_ms() - d->conn_fail_at < FAIL_FAST_MS && !sends_nothing) {
+        if (m.is_release || m.is_repeat) return;
+        printf("[-] " ID ": %s %s not sent: no connection %d ms ago\n", d->host, c, (int)(plg_mono_ms() - d->conn_fail_at));
+        plg_reply(fd, &m, 0, "offline");
+        return;
+    }
     int rc = -1, handled = 1, held = 0;
     char cmd[128];
     if (plg_streq(c, "VolumeUp") || plg_streq(c, "VolumeDown")) {
@@ -542,11 +644,16 @@ static void handle(int fd, const char *buf) {
         int max = (int)plg_json_num(buf, "max_volume", 100, 0, 100);
         int v = m.value < 0 ? 0 : m.value > max ? max : (int)m.value;
         snprintf(cmd, sizeof(cmd), "setPlayerCmd:vol:%d", v);
-        if ((rc = wiim_cmd(d, cmd)) == 0) d->volume = v;
+        if ((rc = wiim_cmd(d, cmd)) == 0 && d->volume != v) {
+            d->volume = v;
+            s_dirty |= d->report;
+        }
     } else if (plg_streq(c, "MuteToggle")) {
         if (d->muted < 0 || plg_mono_ms() - d->status_at > VOLUME_FRESH_MS) read_status(d);
-        if (d->muted >= 0 && (rc = wiim_cmd(d, d->muted ? "setPlayerCmd:mute:0" : "setPlayerCmd:mute:1")) == 0)
+        if (d->muted >= 0 && (rc = wiim_cmd(d, d->muted ? "setPlayerCmd:mute:0" : "setPlayerCmd:mute:1")) == 0) {
             d->muted = !d->muted;
+            s_dirty |= d->report;
+        }
     } else if (plg_streq(c, "PowerOn")) {
         rc = 0; /* always on: nothing to send */
     } else if (plg_streq(c, "PowerOff")) {
@@ -579,7 +686,10 @@ static void handle(int fd, const char *buf) {
                 } else {
                     if (plg_streq(sc, "setPlayerCmd:pause") || plg_streq(sc, "setPlayerCmd:stop")) d->src_held[0] = '\0';
                     rc = wiim_cmd(d, sc);
-                    if (rc == 0 && plg_prefix(sc, "setPlayerCmd:mute:")) d->muted = sc[18] == '1';
+                    if (rc == 0 && plg_prefix(sc, "setPlayerCmd:mute:") && d->muted != (sc[18] == '1')) {
+                        d->muted = sc[18] == '1';
+                        s_dirty |= d->report;
+                    }
                 }
                 break;
             }
@@ -591,10 +701,9 @@ static void handle(int fd, const char *buf) {
         return;
     }
     if (held) printf("[*] " ID ": %s %s waits (source switches are spaced %d ms)\n", d->host, c, SOURCE_GAP_MS);
-    if (rc == 0 && !held) {
-        s_dirty |= d->report;
-        if (d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
-    }
+    /* no report now: it would carry the old state and hold the real change back REPORT_GAP_MS.
+     * The state is read again AFTER_CMD_MS later, and that read reports what changed. */
+    if (rc == 0 && !held && d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
     plg_reply(fd, &m, rc == 0, rc == 0 ? "" : d->available || !d->known ? "the device refused or did not answer" : "offline");
 }
 
@@ -611,7 +720,7 @@ int main(int argc, char **argv) {
     char buf[4096];
     while (plg_running) {
         if (s_inv.fd < 0 && plg_mono_ms() >= s_inv.next) {
-            s_nfound = 0;
+            s_nfound = s_nover = 0;
             inv_start(&s_inv);
         }
         struct pollfd p[2] = {{.fd = fd, .events = POLLIN}, {.fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT}};
