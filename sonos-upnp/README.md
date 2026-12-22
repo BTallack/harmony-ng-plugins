@@ -20,6 +20,7 @@ With both a Sonos S1 and an S2 system at home, use IP addresses: each system lis
 rooms, so a room name may be looked for in the wrong one.
 
 A host name the Hub can resolve also works; it is used as it is, without the group layout.
+Its lookup gets half a second; when that fails, it is tried again after 30 s.
 
 | Field | Default | What |
 |---|---|---|
@@ -82,6 +83,8 @@ speaker does not have (night mode on a Connect) is logged and skipped.
   summed and sent as one request, so a slow speaker lags but never overshoots. Seeks are summed
   the same way, and stop 1 s before the end of the track. A radio stream has no position:
   seeks are logged and skipped.
+- A newer command overrides steps that still wait: `SetVolume` drops the volume steps pressed before
+  it, and a skip, `Stop`, a favourite, an input, `Join:` or `Leave` drops the seeks.
 - A playlist can take a few seconds to add to the queue. Keys wait for it; volume and seek steps that
   waited more than 3 s are dropped.
 - A repeat that waited more than 1 s in the Hub's queue is dropped.
