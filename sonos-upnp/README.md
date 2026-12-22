@@ -20,7 +20,8 @@ With both a Sonos S1 and an S2 system at home, use IP addresses: each system lis
 rooms, so a room name may be looked for in the wrong one.
 
 A host name the Hub can resolve also works; it is used as it is, without the group layout.
-Its lookup gets half a second; when that fails, it is tried again after 30 s.
+Its lookup gets half a second. When that fails, the last known address is used; with none, the next
+command after 5 s looks it up again.
 
 | Field | Default | What |
 |---|---|---|
@@ -119,8 +120,9 @@ a minute, so a changed State source takes up to a minute to count.
 
 ## Test
 
-`scripts/run_host_tests.sh` runs `test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks,
-timeouts) and `test_household.py` (a fake household of four speakers in two groups with a stereo
-pair: discovery, room names, coordinator routing, favourites, grouping, play modes, sound, a
-coordinator that changed, a speaker that moved, and Find speakers), and `test_state.py` (a fake Hub
-and two speakers: the state reports, and keys during a slow read).
+`scripts/run_host_tests.sh` runs `test_sonos_upnp.c` (a host name whose lookup fails),
+`test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks, timeouts, replies),
+`test_household.py` (a fake household of four speakers in two groups with a stereo pair: discovery,
+room names, coordinator routing, favourites, grouping, play modes, sound, a coordinator that
+changed, a speaker that moved, and Find speakers), and `test_state.py` (a fake Hub and two speakers:
+the state reports, and keys during a slow read).
