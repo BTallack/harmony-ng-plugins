@@ -520,13 +520,40 @@ static int volume(wdev_t *d, const plg_msg_t *m, const char *buf, int dir) {
     return 0;
 }
 
-/* Check (pairing): which transport the device answers, and its name. HTTPS first (every WiiM),
- * then plain HTTP (older LinkPlay devices: Arylic, Audio Pro, ...), on the port the request names,
- * else 443; plain HTTP on 80 where that is 443 (the Port field's default, which the Hub's device
- * form sends). The request carries no HTTPS setting, so what answered is returned as the device's
- * "https" and "port" fields. */
+/* The inputs a device lists (getAudioInputCapbility, WiiM firmware), as the plugin's Input commands
+ * name them, comma-separated into out; "" when the device doesn't know the query. */
+static void input_list(wdev_t *d, char *out, size_t out_sz) {
+    static const map_t names[] = {
+        {"wifi", "Network"}, {"line-in", "Line In"}, {"line-in2", "Line In 2"}, {"bluetooth", "Bluetooth"},
+        {"optical", "Optical"}, {"co-axial", "Coaxial"}, {"HDMI", "HDMI"}, {"phono", "Phono"},
+        {"udisk", "USB"}, {"PCUSB", "USB DAC"},
+    };
+    char resp[1024];
+    size_t o = 0;
+    out[0] = '\0';
+    if (wiim_get(d, "getAudioInputCapbility", resp, sizeof(resp)) != 200) return;
+    const char *p = strstr(resp, "\"audioInput\"");
+    while (p && (p = strstr(p, "\"mode\"")) && (p = strchr(p + 6, '"'))) {
+        const char *e = strchr(++p, '"');
+        if (!e) break;
+        char mode[24];
+        snprintf(mode, sizeof(mode), "%.*s", (int)(e - p < 23 ? e - p : 23), p);
+        const char *nm = mode;
+        for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+            if (plg_streq(mode, names[i].name)) nm = names[i].cmd;
+        if (o + strlen(nm) + 3 >= out_sz) break;
+        o += (size_t)snprintf(out + o, out_sz - o, "%s%s", o ? ", " : "", nm);
+        p = e + 1;
+    }
+}
+
+/* Check (pairing): which transport the device answers, its name, and its inputs. HTTPS first (every
+ * WiiM), then plain HTTP (older LinkPlay devices: Arylic, Audio Pro, ...), on the port the request
+ * names, else 443; plain HTTP on 80 where that is 443. The request carries no HTTPS setting, so what
+ * answered is returned as the device's "https" field, and "port" with it unless the request named
+ * no port and the usual one answered: an empty Port field follows HTTPS (443 with, 80 without). */
 static void check(const plg_msg_t *m, const char *buf) {
-    char resp[RESP_SZ], msg[200], name[64], project[48], fw[48], cfg[48];
+    char resp[RESP_SZ], msg[400], name[64], project[48], fw[48], cfg[48], inputs[160];
     if (!plg_host_name_ok(m->host)) {
         plg_status(ID, 0, "start_pair", "error", "Enter the device's IP address or host name", "");
         return;
@@ -537,15 +564,21 @@ static void check(const plg_msg_t *m, const char *buf) {
     memset(&tmp, 0, sizeof(tmp));
     tmp.fd = -1;
     snprintf(tmp.host, sizeof(tmp.host), "%s", m->host);
-    int code = -1, found = -1;
-    for (int i = 0; i < 2 && found < 0; i++) {
+    int found = -1;
+    for (int i = 0; i < 2; i++) {
         tmp.https = i == 0;
         tmp.port = ports[i];
-        code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
+        int code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
+        if (code == 200 && strchr(resp, '{')) {
+            found = i;
+            break;
+        }
         conn_close(&tmp);
-        if (code == 200 && strchr(resp, '{')) found = i;
         if (tmp.conn_fail_at && !tmp.ip[0]) break; /* no address for the name: the second try would fail too */
     }
+    inputs[0] = '\0';
+    if (found >= 0) input_list(&tmp, inputs, sizeof(inputs)); /* on the same connection */
+    conn_close(&tmp);
     free(tmp.tc);
     if (found < 0) {
         if (!tmp.ip[0])
@@ -558,9 +591,14 @@ static void check(const plg_msg_t *m, const char *buf) {
     plg_json_str(resp, "DeviceName", name, sizeof(name));
     plg_json_str(resp, "project", project, sizeof(project));
     plg_json_str(resp, "firmware", fw, sizeof(fw));
-    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s) over %s on port %d", name[0] ? name : "a LinkPlay device",
-             project[0] ? project : "?", fw[0] ? fw : "?", found == 0 ? "HTTPS" : "plain HTTP", ports[found]);
-    snprintf(cfg, sizeof(cfg), "\"https\": %s, \"port\": %d", found == 0 ? "true" : "false", ports[found]);
+    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s) over %s on port %d%s%s", name[0] ? name : "a LinkPlay device",
+             project[0] ? project : "?", fw[0] ? fw : "?", found == 0 ? "HTTPS" : "plain HTTP", ports[found],
+             inputs[0] ? ". Inputs: " : "", inputs);
+    int usual = ports[found] == (found == 0 ? 443 : 80);
+    if (!given && usual)
+        snprintf(cfg, sizeof(cfg), "\"https\": %s", found == 0 ? "true" : "false");
+    else
+        snprintf(cfg, sizeof(cfg), "\"https\": %s, \"port\": %d", found == 0 ? "true" : "false", ports[found]);
     plg_status(ID, 1, "start_pair", "done", msg, cfg);
 }
 

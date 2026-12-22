@@ -22,6 +22,7 @@ class Wiim:
         self.slow = {}             # command -> seconds to wait before answering it, once
         self.fail_status = 0       # status reads answered 500 (a busy device)
         self.drop_after = False    # close the connection after the next answer, without saying so
+        self.inputs = ['wifi', 'line-in', 'optical', 'fancy-new'] if tls else None  # None: an older device
         wiim = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -71,6 +72,9 @@ class Wiim:
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def answer(self, cmd):
+        if cmd == 'getAudioInputCapbility':
+            return json.dumps({'ver': '1.0', 'audioInput': [{'mode': m} for m in self.inputs]}) if self.inputs \
+                else 'unknown command'
         if cmd == 'getStatusEx':
             return json.dumps({'DeviceName': 'WiiM Sound Test', 'project': 'WiiM_Sound', 'firmware': 'Linkplay.5.2.1'})
         if cmd == 'getPlayerStatusEx':
@@ -172,12 +176,15 @@ p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=wiim.port)
 st = p.status()
 check('check finds the device', st and st['ok'] and st['stage'] == 'done' and 'WiiM Sound Test' in st['message'])
-check('over HTTPS, and sets the fields', st and 'HTTPS' in st['message'] and st.get('config') == {'https': True, 'port': wiim.port})
+check('over HTTPS, and sets the fields (a port was named)', st and 'HTTPS' in st['message']
+      and st.get('config') == {'https': True, 'port': wiim.port})
+check('names the inputs as the Input commands do', st and st['message'].endswith('Inputs: Network, Line In, Optical, fancy-new'))
 p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=old.port)
 st = p.status()
 check('check finds a plain-HTTP device after HTTPS fails', st and st['ok'] and 'plain HTTP' in st['message']
       and st.get('config') == {'https': False, 'port': old.port})
+check('a device without the input query still passes, without a list', st and st['ok'] and 'Inputs' not in st['message'])
 p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=9)
 st = p.status()

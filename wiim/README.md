@@ -11,8 +11,8 @@ A WiiM has no infrared receiver, so the Hub cannot reach it any other way.
 
 Device Studio > Add Device > **WiiM / LinkPlay Streamer**. Enter the device's IP address (WiiM
 Home app: the device's settings, Device Information) and press **Check**: the Hub asks the device
-for its name and firmware, over HTTPS and then plain HTTP, and fills in `https` and `port` with
-what answered. Give the device a fixed address in your router.
+for its name, firmware and inputs, over HTTPS and then plain HTTP, and fills in `https` with what
+answered (and `port`, when it is not the usual one). Give the device a fixed address in your router.
 
 Set the device's state source to the plugin to see its state on the Hub (playing, volume, mute,
 what is playing). The plugin reports the state of 6 devices at most; its log names any more.
@@ -20,8 +20,8 @@ what is playing). The plugin reports the state of 6 devices at most; its log nam
 | Field | Default | What |
 |---|---|---|
 | `host` | | IP address or host name (looked up again every 5 minutes; a lookup is given up after half a second) |
-| `https` | on | WiiM firmware answers only HTTPS on port 443. Older LinkPlay devices answer plain HTTP on port 80: **Check** sets both fields |
-| `port` | 443 | 443 with HTTPS, 80 without (set `port` to 80 too when turning `https` off by hand) |
+| `https` | on | WiiM firmware answers only HTTPS on port 443. Older LinkPlay devices answer plain HTTP on port 80: **Check** sets it |
+| `port` | empty | Empty (or 0): 443 with HTTPS, 80 without. A port typed here is used as it is |
 | `max_volume` | 100 | Volume up and `SetVolume` stop at this volume (100: no limit) |
 | `volume_step` | 2 | Volume change per tap or press |
 | `hold_step` | 2 | Volume change per repeat while the key is held |
