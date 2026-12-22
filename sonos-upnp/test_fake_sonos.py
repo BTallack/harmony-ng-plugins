@@ -15,8 +15,8 @@ class Sonos:
     volume, mute, state, reltime, duration = 20, 0, 'PLAYING', '0:00:10', '0:03:33'
     delay = 0.0            # seconds before each answer
     silent = False         # accept and never answer
-    arc_master_read = False  # the Arc-like speaker answers GetVolume(Master) too
-    arc = False            # like the Sonos Arc: SetRelativeVolume and GetVolume(Master) answer error 803/402
+    arc_master_read = False  # the speaker answers GetVolume(Master) too (the real Arc does, checked on a real Arc)
+    arc = False            # refuses SetRelativeVolume (803) like the Arc; GetVolume(Master) answers 402 unless arc_master_read
 
     @classmethod
     def take(cls):
@@ -400,7 +400,7 @@ try:
     Sonos.take()
     p.send('VolumeUp', config=cfg)
     c = settle()
-    check('Arc: VolumeUp -> relative refused, Master read refused, read on LF, set +2 on Master',
+    check('Refuses relative and the Master read: read on LF, set +2 on Master',
           [a for a, _ in c] == ['SetRelativeVolume', 'GetVolume', 'GetVolume', 'SetVolume'] and
           [x[1]['Channel'] for x in c[1:3]] == ['Master', 'LF'] and
           c[3][1] == {'InstanceID': '0', 'Channel': 'Master', 'DesiredVolume': '22'})
@@ -412,7 +412,7 @@ try:
     Sonos.take()
     p.send('VolumeUp', config=cfg)
     c = settle()
-    check('Arc whose Master read works: read and set on Master only',
+    check('Arc (Master read works): read and set on Master only',
           [(a, x['Channel']) for a, x in c] == [('GetVolume', 'Master'), ('SetVolume', 'Master')] and Sonos.volume == 22)
     Sonos.arc_master_read = False
     Sonos.volume = 22
