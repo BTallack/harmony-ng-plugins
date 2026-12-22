@@ -264,6 +264,51 @@
       }
     },
     {
+      "id": "mantelmount-udp",
+      "name": "MantelMount MM860 (UDP)",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Move a MantelMount MM860 TV mount to its saved positions (Home, M1-M9), jog it and save positions, over the local network (UDP port 81).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/mantelmount-udp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin.tar.gz",
+      "sha256": "4820e945de1ee0a38b4f3674174596bc0d584360853342f02d441f5c4937a18f",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-v4-time64.tar.gz",
+          "sha256": "1dc31d4cabc7206f9c4c45c45c594240a8ed84beb9b8d6ddc26ab627462c9f00",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-linux-arm64.tar.gz",
+          "sha256": "19b63d1bfc8c73f231c6de2eb135826c9ad5089d78cab09aac199773109bc894",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-linux-armhf.tar.gz",
+          "sha256": "6373e79af896e132761ce90feb11593ae86a437ca9adf4f1078410754abc160f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-linux-x86_64.tar.gz",
+          "sha256": "2bf673dab5471da7c0323af1681b97c9ea4e8c5242f9f15c4bfe79610e0a240e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "mantelmount",
+        "display_name": "MantelMount MM860"
+      }
+    },
+    {
       "id": "music-assistant",
       "name": "Music Assistant",
       "version": "0.1.0",
