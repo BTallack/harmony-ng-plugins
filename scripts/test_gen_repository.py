@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """gen_repository.py keeps the release every Hub runs at the top level and the releases that need
 a newer Harmony-NG in "next": run from run_host_tests.sh."""
+import hashlib
 import json
 import os
 import sys
@@ -66,22 +67,53 @@ assert gr.catalog_device_definition(full_manifest) == {'device_type': 'tv', 'dis
 assert gr.catalog_device_definition({'id': 'p', 'device_definition': {}}) is None
 assert gr.catalog_device_definition({'id': 'p'}) is None
 
-# a plugin whose "platforms" leaves out v4 has no top-level release: not listed, and no archive needed
-with tempfile.TemporaryDirectory() as root:
-    for pid, extra in (('a', {}), ('lin', {'platforms': ['linux-arm64']})):
-        os.makedirs(os.path.join(root, pid))
-        with open(os.path.join(root, pid, 'manifest.json'), 'w') as f:
-            json.dump(dict({'id': pid, 'name': pid, 'version': '1.0.0'}, **extra), f)
-    os.makedirs(os.path.join(root, 'dist'))
-    for name in ('a-plugin.tar.gz', 'lin-plugin-linux-arm64.tar.gz'):
-        open(os.path.join(root, 'dist', name), 'wb').close()
-    with open(os.path.join(root, 'repository.json'), 'w') as f:
-        json.dump({'plugins': []}, f)
-    argv, sys.argv = sys.argv, ['gen_repository.py', root, os.path.join(root, 'dist')]
-    try:
-        gr.main()
-    finally:
-        sys.argv = argv
-    listed = [p['id'] for p in json.load(open(os.path.join(root, 'repository.json')))['plugins']]
-    assert listed == ['a'], listed
+# a plugin whose "platforms" leaves out v4 (hdmi-cec): its first platform's release at the top level,
+# with that platform and a minimum of at least 4.0.0 (a 3.x Hub reads only the top level), the
+# others in next; plugins with a v4 release keep their v4 top level
+def gen(manifests, archives, previous=None):
+    with tempfile.TemporaryDirectory() as root:
+        for pid, extra in manifests:
+            os.makedirs(os.path.join(root, pid))
+            with open(os.path.join(root, pid, 'manifest.json'), 'w') as f:
+                json.dump(dict({'id': pid, 'name': pid, 'version': '1.0.0'}, **extra), f)
+        os.makedirs(os.path.join(root, 'dist'))
+        for name in archives:
+            with open(os.path.join(root, 'dist', name), 'wb') as f:
+                f.write(name.encode())
+        with open(os.path.join(root, 'repository.json'), 'w') as f:
+            json.dump({'plugins': previous or []}, f)
+        argv, sys.argv = sys.argv, ['gen_repository.py', root, os.path.join(root, 'dist')]
+        try:
+            gr.main()
+        finally:
+            sys.argv = argv
+        return {p['id']: p for p in json.load(open(os.path.join(root, 'repository.json')))['plugins']}
+
+
+LIN = ['linux-arm64', 'linux-armhf', 'linux-x86_64']
+cat = gen([('a', {}), ('lin', {'platforms': LIN}), ('cec', {'platforms': LIN, 'min_harmony_version': '4.1.0'}),
+           ('x86', {'platforms': ['linux-x86_64']})],
+          ['a-plugin.tar.gz', 'a-plugin-linux-arm64.tar.gz'] + [f'lin-plugin-{p}.tar.gz' for p in LIN] +
+          [f'cec-plugin-{p}.tar.gz' for p in LIN] + ['x86-plugin-linux-x86_64.tar.gz'])
+assert sorted(cat) == ['a', 'cec', 'lin', 'x86'], sorted(cat)
+a = cat['a']
+assert 'platform' not in a and a['download_url'].endswith('/a-v1.0.0/a-plugin.tar.gz'), a
+assert [n['platform'] for n in a['next']] == ['linux-arm64'], a['next']
+lin = cat['lin']
+assert lin['platform'] == 'linux-arm64' and lin['min_harmony_version'] == '4.0.0', lin
+assert lin['download_url'].endswith('/lin-v1.0.0/lin-plugin-linux-arm64.tar.gz'), lin
+assert lin['sha256'] == hashlib.sha256(b'lin-plugin-linux-arm64.tar.gz').hexdigest(), lin
+assert [(n['platform'], n.get('min_harmony_version')) for n in lin['next']] == [('linux-armhf', None), ('linux-x86_64', None)], lin['next']
+# a higher minimum of its own stays; one platform only: no next
+assert cat['cec']['min_harmony_version'] == '4.1.0' and all(n['min_harmony_version'] == '4.1.0' for n in cat['cec']['next'])
+x86 = cat['x86']
+assert x86['platform'] == 'linux-x86_64' and 'next' not in x86 and x86['min_harmony_version'] == '4.0.0', x86
+# regenerated over its own output: unchanged
+assert gen([('lin', {'platforms': LIN})], [f'lin-plugin-{p}.tar.gz' for p in LIN], [lin])['lin'] == lin
+# no archive for any of its platforms: refused, as a missing v4 archive is
+try:
+    gen([('lin', {'platforms': LIN})], [])
+    raise AssertionError('a plugin without any archive was listed')
+except SystemExit as e:
+    assert 'no archive' in str(e), e
 print('[+] gen_repository top level and next releases: all checks passed')

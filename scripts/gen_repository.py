@@ -21,8 +21,12 @@ refuses it (harmony-ng plugin_mgr.c release_block_ok). Hubs older than that chec
 "platform": they take a block only when its version is newer than the top level's, and a time64
 block never is (same manifest version as the v4 release, or an older one kept for a lower minimum).
 
-A plugin whose manifest "platforms" leaves out v4 (hdmi-cec: Linux only) is not listed: there is no
-release for the top level.
+A plugin whose manifest "platforms" leaves out v4 (hdmi-cec: Linux only) has no release every Hub
+runs. Its top level is the release of its first platform, with that "platform" and a
+min_harmony_version of at least 4.0.0, and its other platforms go into "next". A box on another
+of its platforms takes its own block (plugin_mgr.c apply_next_release: the top level is not for
+it). A Hub takes none and does not list the plugin, and a Hub on 3.x, which reads only the top
+level, refuses it on the minimum before downloading (Harmony-NG/harmony-ng-plugins#80).
 """
 import glob
 import hashlib
@@ -35,6 +39,9 @@ RELEASE_KEYS = ('version', 'download_url', 'sha256', 'min_harmony_version')
 CATALOG_DD_KEYS = ('device_type', 'display_name')
 TIME64 = 'v4-time64'
 EXTRA_PLATFORMS = (TIME64, 'linux-arm64', 'linux-armhf', 'linux-x86_64')
+# the first Harmony-NG that reads "platform" and "next": the top level of a plugin without a v4
+# release needs at least this, so that a Hub reading only the top level refuses it
+PLATFORM_AWARE = '4.0.0'
 
 
 def next_blocks(entry):
@@ -109,26 +116,10 @@ def main():
     for mpath in sorted(glob.glob(os.path.join(root, '*', 'manifest.json'))):
         m = json.load(open(mpath, encoding='utf-8-sig'))
         pid = m['id']
-        if 'v4' not in m.get('platforms', ['v4']):
-            # no Hub build, so no top-level release for Hubs that read nothing else: not listed
-            # (released as its platform archives only)
-            print(f'[-] {pid}: not for v4 (platforms {", ".join(m["platforms"])}), not listed')
-            continue
         if os.path.basename(os.path.dirname(mpath)) != pid:
             sys.exit(f'{mpath}: id "{pid}" does not match its directory')
-        archive = os.path.join(archives, f'{pid}-plugin.tar.gz')
-        if not os.path.isfile(archive):
-            sys.exit(f'missing archive {archive}')
-        # min_harmony_version too: an older Hub decides before it downloads the archive
-        entry = {k: m[k] for k in ('id', 'name', 'version', 'min_harmony_version', 'author', 'description') if k in m}
-        entry['homepage'] = f'{BASE}/tree/main/{pid}'
-        entry['download_url'] = f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin.tar.gz'
-        with open(archive, 'rb') as f:
-            entry['sha256'] = hashlib.sha256(f.read()).hexdigest()
-        dd = catalog_device_definition(m)
-        if dd:
-            entry['device_definition'] = dd
-        placed = place_release(entry, previous.get(pid))
+        platforms = m.get('platforms', ['v4'])
+        blocks = []
         for plat in EXTRA_PLATFORMS:
             plat_archive = os.path.join(archives, f'{pid}-plugin-{plat}.tar.gz')
             if os.path.isfile(plat_archive):
@@ -139,7 +130,33 @@ def main():
                 if 'min_harmony_version' in m:
                     block['min_harmony_version'] = m['min_harmony_version']
                 block['platform'] = plat
-                placed = add_platform_block(placed, previous.get(pid), block, plat)
+                blocks.append(block)
+        # min_harmony_version too: an older Hub decides before it downloads the archive
+        entry = {k: m[k] for k in ('id', 'name', 'version', 'min_harmony_version', 'author', 'description') if k in m}
+        entry['homepage'] = f'{BASE}/tree/main/{pid}'
+        if 'v4' in platforms:
+            archive = os.path.join(archives, f'{pid}-plugin.tar.gz')
+            if not os.path.isfile(archive):
+                sys.exit(f'missing archive {archive}')
+            entry['download_url'] = f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin.tar.gz'
+            with open(archive, 'rb') as f:
+                entry['sha256'] = hashlib.sha256(f.read()).hexdigest()
+        else:
+            # no release every Hub runs: the first platform's release at the top level, for a
+            # Harmony-NG that reads "platform" only
+            if not blocks:
+                sys.exit(f'{pid}: no archive for any of its platforms ({", ".join(platforms)}) in {archives}')
+            top = blocks.pop(0)
+            if version_tuple(top.get('min_harmony_version')) < version_tuple(PLATFORM_AWARE):
+                top['min_harmony_version'] = PLATFORM_AWARE
+            entry.update(top)
+            print(f'[+] {pid}: no v4 release, top level {top["platform"]}')
+        dd = catalog_device_definition(m)
+        if dd:
+            entry['device_definition'] = dd
+        placed = place_release(entry, previous.get(pid)) if 'v4' in platforms else entry
+        for block in blocks:
+            placed = add_platform_block(placed, previous.get(pid), block, block['platform'])
         plugins.append(placed)
     repo['plugins'] = plugins
     with open(repo_path, 'w', encoding='utf-8', newline='\n') as f:
