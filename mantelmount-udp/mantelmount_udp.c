@@ -20,12 +20,17 @@
 #define ID "mantelmount-udp"
 #define DEFAULT_PORT 81
 #define REPLY_MS 1500
+#define JOG_RESEND_MS 150   /* the mount jogs only while jog commands keep coming (as the Toolbox sends them) */
+#define JOG_MAX_GAP_MS 2000 /* a longer gap between two events is a new jog */
 
 static int s_udp = -1;
+static int s_quiet; /* the jog resends are not logged */
 
 /* The jog in progress, so that a lost key release still stops the motor */
 static int s_jog_on;
-static uint64_t s_jog_last;
+static uint64_t s_jog_last, s_jog_sent;
+static char s_jog_wire[8];
+static uint64_t s_jog_gap; /* the longest gap between the events of this jog: its deadline follows it */
 static char s_jog_host[64];
 static int s_jog_port = DEFAULT_PORT;
 
@@ -44,7 +49,7 @@ static int mount_send(const char *host, int port, const char *wire) {
         printf("[-] " ID ": send to %s:%d failed: %s\n", host, port, strerror(errno));
         return -1;
     }
-    printf("[*] " ID ": %s -> %s:%d\n", wire, host, port);
+    if (!s_quiet) printf("[*] " ID ": %s -> %s:%d\n", wire, host, port);
     return 0;
 }
 
@@ -168,13 +173,24 @@ static void handle(const char *buf) {
         jog_stop(m.host, port);
         return;
     }
-    if (m.is_repeat && s_jog_on) {
-        s_jog_last = plg_mono_ms();
+    uint64_t now = plg_mono_ms();
+    printf("[*] " ID ": %s %s (%llu ms after the last)\n", m.command, m.is_repeat ? "repeat" : m.is_press ? "press" : "tap",
+           s_jog_on ? (unsigned long long)(now - s_jog_last) : 0ULL);
+    /* A repeat, or the same jog sent again while it runs (a Hub button that sends one command per
+     * repeat), keeps it running: stopping and restarting it makes the mount jerk */
+    if (s_jog_on && (m.is_repeat || strcmp(wire, s_jog_wire) == 0)) {
+        if (now - s_jog_last > s_jog_gap && now - s_jog_last <= JOG_MAX_GAP_MS) s_jog_gap = now - s_jog_last;
+        s_jog_last = now;
         return;
     }
+    if (m.is_repeat) return; /* a repeat of a jog that has stopped: not started again */
     if (mount_send(m.host, port, wire) == 0) {
+        /* the same jog again soon after one that stopped: its events come that far apart */
+        s_jog_gap = strcmp(wire, s_jog_wire) == 0 && s_jog_last && now - s_jog_last <= JOG_MAX_GAP_MS ? now - s_jog_last : 0;
         s_jog_on = 1;
-        s_jog_last = plg_mono_ms();
+        s_jog_sent = now;
+        snprintf(s_jog_wire, sizeof(s_jog_wire), "%s", wire);
+        s_jog_last = now;
         snprintf(s_jog_host, sizeof(s_jog_host), "%s", m.host);
         s_jog_port = port;
     }
@@ -193,7 +209,16 @@ int main(int argc, char **argv) {
     while (plg_running) {
         int r = plg_recv(fd, buf, sizeof(buf), 100); /* short: the jog deadline is checked below */
         if (r < 0) break;
-        if (s_jog_on && plg_mono_ms() - s_jog_last > PLG_HOLD_DEADLINE_MS) jog_stop(s_jog_host, s_jog_port);
+        if (s_jog_on && plg_mono_ms() - s_jog_sent >= JOG_RESEND_MS) {
+            s_quiet = 1;
+            mount_send(s_jog_host, s_jog_port, s_jog_wire);
+            s_quiet = 0;
+            s_jog_sent = plg_mono_ms();
+        }
+        if (s_jog_on) {
+            uint64_t limit = s_jog_gap * 3 / 2 > PLG_HOLD_DEADLINE_MS ? s_jog_gap * 3 / 2 : PLG_HOLD_DEADLINE_MS;
+            if (plg_mono_ms() - s_jog_last > limit) jog_stop(s_jog_host, s_jog_port);
+        }
         if (r > 0) handle(buf);
     }
     if (s_jog_on) jog_stop(s_jog_host, s_jog_port); /* never leave the motor running */

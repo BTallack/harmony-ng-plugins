@@ -48,10 +48,28 @@ def send(command, action='tap', ts=None, host='127.0.0.1'):
     out.sendto(json.dumps(msg, separators=(',', ':')).encode(), SOCK)
 
 
+last_jog = [None]
+
+
+def next_packet(timeout):
+    # the plugin resends a running jog every 150 ms (the mount jogs only while it keeps arriving):
+    # a packet equal to the jog in progress is that resend, not a new command
+    end = time.time() + timeout
+    while True:
+        line, cr = got.get(timeout=max(0.001, end - time.time()))
+        if line == 'MMJ0' or not line.startswith('MMJ'):
+            last_jog[0] = None
+        elif line == last_jog[0]:
+            continue
+        else:
+            last_jog[0] = line
+        return line, cr
+
+
 def expect(*lines, wait=1.0):
     seen = []
     for _ in lines:
-        line, cr = got.get(timeout=wait)
+        line, cr = next_packet(wait)
         assert cr, f'{line} was sent without the CR'
         seen.append(line)
     assert seen == list(lines), f'got {seen}, want {list(lines)}'
@@ -59,7 +77,7 @@ def expect(*lines, wait=1.0):
 
 def expect_none(wait=0.3):
     try:
-        p = got.get(timeout=wait)
+        p = next_packet(wait)
     except queue.Empty:
         return
     raise AssertionError(f'unexpected {p}')
@@ -107,10 +125,38 @@ try:
     expect_none(0.05)
     send('JogUp', 'release')
     expect('MMJ0')
+    # a held jog is sent again every ~150 ms: the mount jogs only while commands keep arriving
+    send('JogRight', 'press')
+    time.sleep(0.15)
+    for _ in range(3):
+        send('JogRight', 'repeat')
+        time.sleep(0.15)
+    send('JogRight', 'release')
+    time.sleep(0.2)
+    raw = []
+    while not got.empty():
+        raw.append(got.get()[0])
+    assert raw[0] == 'MMJ1' and raw[-1] == 'MMJ0' and raw.count('MMJ1') >= 3, raw
+    last_jog[0] = None
     # a lost release: the hold deadline stops the motor
     send('JogLeft', 'press')
     expect('MMJ3')
     expect('MMJ0', wait=2.0)
+    expect_none()
+
+    # a Hub button that sends the same jog as a tap on every repeat, 700 ms apart (longer than the
+    # hold deadline): the first gap stops and restarts it once, then the deadline follows the gap
+    send('JogDown', 'tap')
+    expect('MMJ4')
+    expect('MMJ0', wait=1.0)
+    time.sleep(0.1)
+    send('JogDown', 'tap')
+    expect('MMJ4')
+    for _ in range(3):
+        time.sleep(0.7)
+        send('JogDown', 'tap')
+        expect_none(0.1)
+    expect('MMJ0', wait=2.5)
     expect_none()
 
     # an empty datagram does not kill the daemon
