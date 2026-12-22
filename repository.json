@@ -311,39 +311,39 @@
     {
       "id": "music-assistant",
       "name": "Music Assistant",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control any Music Assistant player: play, pause, skip, seek and volume that ramps while the key is held. Play goes on where the music stopped, also after a long pause. Reports what the player does to the Hub.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/music-assistant",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin.tar.gz",
-      "sha256": "c8131254329d3fc3772ce7e105da87e59153d26c7208e4bf78f330f494878cc8",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin.tar.gz",
+      "sha256": "2fd5b515ecd7c25a8f24da4a2ed48b2be0d207d8f1afb8c4b400df7a56ea5a47",
       "next": [
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-v4-time64.tar.gz",
-          "sha256": "228c27947264f0dec8de0b5a003eba0d33bcaa0ef2a6e1d6aa1d4102e782d900",
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-v4-time64.tar.gz",
+          "sha256": "adc7dabf405a961f078bfb49dc6a355d3727e9452376ce1c294d7f966060bfad",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-linux-arm64.tar.gz",
-          "sha256": "f3bf86343735faa97e8ecc5106d4ee76ef11b767fbcddd9e4077b4a4ab3d428c",
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-linux-arm64.tar.gz",
+          "sha256": "b4fcf82183cdb80bd7425d7ffbca38b4884d2e5d0dd0eddabf15159d5e0f41ae",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-linux-armhf.tar.gz",
-          "sha256": "8e8e02d335269df2b9ae89bc7ad8cdf5ab81249b6e8ce4e10592a38c914f1321",
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-linux-armhf.tar.gz",
+          "sha256": "5963db7d55e196f94defdf497d8e131f5dffc4a4bf3424b5b44fcdd1fc3b4cb0",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.0/music-assistant-plugin-linux-x86_64.tar.gz",
-          "sha256": "c52e4ee004c972887ddc850b143e43de0fffdab84bbcb6468895de7f18c38d71",
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-linux-x86_64.tar.gz",
+          "sha256": "dd3eed44c2d855a896b67c4b17734d8a772896e53ab05c593a9ca406f5a33731",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -706,39 +706,39 @@
     {
       "id": "sonos-upnp",
       "name": "Sonos (UPnP)",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Sonos speakers (S1 and S2) over their local UPnP control: volume that ramps while the key is held, play, pause, skip and seek, My Sonos favourites, line-in and TV, grouping, shuffle, repeat, sleep timer, bass, treble, loudness, night mode and speech enhancement. Finds a room by name and sends each command to the right speaker of its group.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sonos-upnp",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.1/sonos-upnp-plugin.tar.gz",
-      "sha256": "32bd5cf5504b841554398e46fc4095537b905b976aa60b8461422f04d098aefd",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.2/sonos-upnp-plugin.tar.gz",
+      "sha256": "6200916f42955fd4dc418d75c37e10270899bf532552ca6566d5661852b6c910",
       "next": [
         {
-          "version": "0.1.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.1/sonos-upnp-plugin-v4-time64.tar.gz",
-          "sha256": "0cba82b61937d3e4bb94cadbbd318063fb41aa8b4eda6a138e5a524ba81402cd",
+          "version": "0.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.2/sonos-upnp-plugin-v4-time64.tar.gz",
+          "sha256": "bb5507ea4a9538db1045187b605459a37184f9b83070c4887dc64da020b1b1cb",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "0.1.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.1/sonos-upnp-plugin-linux-arm64.tar.gz",
-          "sha256": "b3bb175034ddfe9505e2f32b295d80aea46a6006bad4b0a875284142ff64bfc5",
+          "version": "0.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.2/sonos-upnp-plugin-linux-arm64.tar.gz",
+          "sha256": "2e9ed2d8deeae0b588784a9087610a67effdd20cef4a1f927925f0fbe244f28f",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "0.1.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.1/sonos-upnp-plugin-linux-armhf.tar.gz",
-          "sha256": "51ec6d3d420f8c12c3fb80e91ccddbf21f94a30037390bfd0622224095d7069e",
+          "version": "0.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.2/sonos-upnp-plugin-linux-armhf.tar.gz",
+          "sha256": "dee076034223679e011d69b54e5a49742f006d20b1f7f73289a95f9341a0eaf0",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "0.1.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.1/sonos-upnp-plugin-linux-x86_64.tar.gz",
-          "sha256": "a591956010f4f651f3157f1c1ad2d688206cb6bb02a7928e7616cc5f649ea4e9",
+          "version": "0.1.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.2/sonos-upnp-plugin-linux-x86_64.tar.gz",
+          "sha256": "46999860f0c44552e8d520bb05007d92e54bec2f8e2d5f164bf544dc835f8591",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -796,35 +796,35 @@
     {
       "id": "sony-bravia",
       "name": "Sony Bravia TV",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "author": "Harmony-NG Community",
       "description": "Control Sony Bravia TVs (2013 and later) with their IP control API and a pre-shared key: every remote key, power on and off, HDMI inputs, text, and Wake-on-LAN.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-bravia",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
-      "sha256": "56bc952a3922806c5bd5a9f9bffc419ab50c04fd55dcebdc590039884661d38c",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin.tar.gz",
+      "sha256": "a04678c014387fdf1ddd79411c433523c54c815b4871c3f22bc03b9b332ef261",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
-          "sha256": "1c85237ab310f2e598356f042bbebc0a1fe7978be9db917a28b2b0b60d38ec04",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-v4-time64.tar.gz",
+          "sha256": "0633680e621389a1396cfb41f37076e13596137320af084cdc255dd66e6bdd3c",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-arm64.tar.gz",
-          "sha256": "9ca47194e1470e9f46464e3df8e849bc58fedc6031946891316dc1b90db28eaa",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-linux-arm64.tar.gz",
+          "sha256": "c5b48bba8a273853df76f1591fc72030701885d1a063159649dd45fbec08a190",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-armhf.tar.gz",
-          "sha256": "dfc328f85743eb4faef8e994b797baf650890b581d04fd7521f1bba41436cf4a",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-linux-armhf.tar.gz",
+          "sha256": "9d4c0e454a43d199ca907cee6708639c6ba31d96d15f7f46a07240864056188f",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-x86_64.tar.gz",
-          "sha256": "225090e1e31ae1d4a5b68b323a883fd7f667db708c78f58440ec051d18c9f17c",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-linux-x86_64.tar.gz",
+          "sha256": "3fc57090d4ad0f89004cf9d0132d1bd097724011f48ccbbd8be1b0af33361dac",
           "platform": "linux-x86_64"
         }
       ],
