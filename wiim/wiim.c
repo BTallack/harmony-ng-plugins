@@ -30,7 +30,14 @@
 #define STATE_POLL_MS 4000 /* under the device's 5 s keep-alive: the connection stays open */
 #endif
 #ifndef OFFLINE_POLL_MS
-#define OFFLINE_POLL_MS 30000
+#define OFFLINE_POLL_MS 30000 /* an offline device is read this often, once OFFLINE_FAST_FOR_MS passed */
+#endif
+#ifndef OFFLINE_FAST_MS
+#define OFFLINE_FAST_MS 5000 /* ... and this often before that, so a short outage ends soon */
+#endif
+#define OFFLINE_FAST_FOR_MS 60000
+#ifndef RETRY_MS
+#define RETRY_MS 1000 /* a missed status read is tried again after this, before the device counts as offline */
 #endif
 #ifndef HEARTBEAT_MS
 #define HEARTBEAT_MS 25000
@@ -57,6 +64,8 @@ typedef struct {
     uint64_t last_use;
     /* state */
     int known, available, volume, muted;
+    int missed;              /* status reads missed in a row */
+    uint64_t offline_at;     /* when the device was found offline */
     const char *playing;
     char app[32];
     uint64_t status_at, next_poll;
@@ -107,7 +116,8 @@ static int conn_write(wdev_t *d, const char *buf, size_t len) {
     return plg_send_all(d->fd, buf, len);
 }
 
-/* Some bytes into buf: their count, -1 at the end of the connection or on an error */
+/* Some bytes into buf: their count, -1 at the end of the connection or on an error. A receive
+ * timeout leaves errno EAGAIN / EWOULDBLOCK (SO_RCVTIMEO, set by plg_tcp_connect) */
 static int conn_read(wdev_t *d, char *buf, size_t len) {
     if (d->https) return br_sslio_read(&d->tc->ioc, buf, len);
     for (;;) {
@@ -131,17 +141,19 @@ static void url_command(const char *cmd, char *out, size_t out_sz) {
 
 /* One answer: headers, then the body by its Content-Length (or up to the end of the connection).
  * The body goes to resp, cut at resp_sz (the rest is read and dropped). Status code or -1;
- * *keep: the connection can take the next request. */
-static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep) {
+ * *keep: the connection can take the next request; *answered: some of the answer arrived. */
+static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep, int *answered) {
     char hdr[2048];
     size_t h = 0;
     char *end = NULL;
     *keep = 0;
+    *answered = 0;
     resp[0] = '\0';
     while (!end) {
         if (h + 1 >= sizeof(hdr)) return -1;
         int n = conn_read(d, hdr + h, sizeof(hdr) - 1 - h);
         if (n <= 0) return -1;
+        *answered = 1;
         h += (size_t)n;
         hdr[h] = '\0';
         end = strstr(hdr, "\r\n\r\n");
@@ -178,7 +190,9 @@ static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep) {
 }
 
 /* GET httpapi.asp?command=<cmd>. A kept connection the device closed meanwhile is opened again
- * once (the request then went nowhere). HTTP status, -1 when the device did not answer. */
+ * once: the request then went nowhere. Not after a timeout or a partial answer: the device may have
+ * acted on it, and Next, Previous, PlayPause (a toggle), a preset or an input must not go twice.
+ * HTTP status, -1 when the device did not answer. */
 static int wiim_get(wdev_t *d, const char *cmd, char *resp, size_t resp_sz) {
     char q[600], req[900];
     url_command(cmd, q, sizeof(q));
@@ -190,12 +204,20 @@ static int wiim_get(wdev_t *d, const char *cmd, char *resp, size_t resp_sz) {
     for (int attempt = 0; attempt < 2; attempt++) {
         int reused = d->fd >= 0;
         if (!reused && conn_open(d) != 0) return -1;
-        int keep = 0, code = -1;
-        if (conn_write(d, req, (size_t)n) == 0) code = read_answer(d, resp, resp_sz, &keep);
+        int keep = 0, code = -1, got = 0, timed_out = 0, wrote;
+        errno = 0;
+        wrote = conn_write(d, req, (size_t)n) == 0;
+        if (wrote) {
+            code = read_answer(d, resp, resp_sz, &keep, &got);
+            timed_out = code < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+        }
         d->last_use = plg_mono_ms();
         if (code < 0 || !keep) conn_close(d);
         if (code >= 0) return code;
-        if (!reused) return -1;
+        if (!reused || (wrote && (got || timed_out))) {
+            if (timed_out) printf("[-] " ID ": %s: no answer within %d ms\n", d->host, WIIM_TIMEOUT_MS);
+            return -1;
+        }
     }
     return -1;
 }
@@ -257,9 +279,16 @@ static int read_status(wdev_t *d) {
     const char *playing = d->playing;
     char app[sizeof(d->app)];
     snprintf(app, sizeof(app), "%s", d->app);
+    int ok = code == 200 && strchr(resp, '{');
+    if (!ok && was && ++d->missed < 2) {
+        /* one miss (a busy device, a Wi-Fi roam): keep the state, read again after RETRY_MS */
+        printf("[-] " ID ": %s missed a status read, trying again\n", d->host);
+        return -1;
+    }
     d->known = 1;
     d->status_at = plg_mono_ms();
-    if (code != 200 || !strchr(resp, '{')) {
+    if (!ok) {
+        if (was || !known) d->offline_at = plg_mono_ms();
         d->available = 0;
         d->volume = d->muted = -1;
         d->playing = NULL;
@@ -267,6 +296,7 @@ static int read_status(wdev_t *d) {
         if (was || !known) printf("[-] " ID ": %s does not answer\n", d->host);
     } else {
         d->available = 1;
+        d->missed = 0;
         d->volume = (int)plg_json_num(resp, "vol", -1, 0, 100);
         d->muted = (int)plg_json_num(resp, "mute", -1, 0, 1);
         plg_json_str(resp, "status", v, sizeof(v));
@@ -309,7 +339,9 @@ static void poll_states(void) {
         wdev_t *d = &s_devs[i];
         if (!d->report || now < d->next_poll) continue;
         read_status(d);
-        d->next_poll = plg_mono_ms() + (d->available ? STATE_POLL_MS : OFFLINE_POLL_MS);
+        uint64_t t = plg_mono_ms();
+        d->next_poll = t + (d->available ? (d->missed ? RETRY_MS : STATE_POLL_MS)
+                            : t - d->offline_at < OFFLINE_FAST_FOR_MS ? OFFLINE_FAST_MS : OFFLINE_POLL_MS);
         return;
     }
 }
@@ -330,9 +362,9 @@ static void set_addr(wdev_t *d, const char *host, int port, int https) {
     d->port = port;
     d->https = https;
     memset(&d->sess, 0, sizeof(d->sess));
-    d->known = d->available = 0;
+    d->known = d->available = d->missed = 0;
     d->volume = d->muted = -1;
-    d->status_at = d->next_poll = 0;
+    d->status_at = d->next_poll = d->offline_at = 0;
 }
 
 static wdev_t *add_dev(const char *id) {

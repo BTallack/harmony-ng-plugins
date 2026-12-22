@@ -2,7 +2,8 @@
 """wiim against a fake WiiM (LinkPlay HTTP API over TLS, kept alive as lighttpd does) and a fake
 Hub (its device list on 127.0.0.1:18089 and its report socket). The plugin is built with
 -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 -DHEARTBEAT_MS=3000
--DOFFLINE_POLL_MS=700 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000. Usage: test_fake_wiim.py <bin> <work>"""
+-DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000.
+Usage: test_fake_wiim.py <bin> <work>"""
 import http.server, json, os, socket, ssl, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, make_cert, wait_for  # noqa: E402
@@ -17,6 +18,9 @@ class Wiim:
         self.calls, self.conns = [], 0
         self.vol, self.mute, self.status, self.mode, self.vendor = 20, 0, 'stop', '5', 'CAST'
         self.down = False
+        self.slow = {}             # command -> seconds to wait before answering it, once
+        self.fail_status = 0       # status reads answered 500 (a busy device)
+        self.drop_after = False    # close the connection after the next answer, without saying so
         wiim = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -32,11 +36,26 @@ class Wiim:
                     return
                 cmd = self.path.split('command=', 1)[1] if 'command=' in self.path else ''
                 wiim.calls.append(cmd)
+                delay = wiim.slow.pop(cmd, 0)
+                if delay:
+                    time.sleep(delay)
+                if cmd == 'getPlayerStatusEx' and wiim.fail_status > 0:
+                    wiim.fail_status -= 1
+                    self.send_response(500)
+                    self.send_header('Content-Length', '0')
+                    self.end_headers()
+                    return
                 body = wiim.answer(cmd).encode()
-                self.send_response(200)
-                self.send_header('Content-Length', str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                except OSError:
+                    pass  # the plugin gave up waiting
+                if wiim.drop_after:
+                    wiim.drop_after = False
+                    self.close_connection = True
 
             def log_message(self, *a):
                 pass
@@ -213,6 +232,33 @@ check('PowerOff without pause sends nothing', reply(send('PowerOff'))['ok'] and 
 check('PowerOn sends nothing', reply(send('PowerOn'))['ok'] and len(wiim.calls) == calls)
 check('connections kept alive', wiim.conns < len(wiim.calls) / 2)
 print('    %d requests over %d connections' % (len(wiim.calls), wiim.conns))
+
+print('[*] slow answers and missed reads')
+time.sleep(1.2)
+wiim.calls.clear()
+check('kept connection: Play', reply(send('Play'))['ok'])
+wiim.slow['setPlayerCmd:next'] = 1.2  # over WIIM_TIMEOUT_MS (0.8 s in this build)
+r = reply(send('Next'))
+time.sleep(0.8)
+check('a late answer is a failure', r['ok'] is False)
+check('a late answer is not sent again', wiim.calls.count('setPlayerCmd:next') == 1)
+wiim.drop_after = True
+reply(send('Play'))
+time.sleep(0.2)
+k = len(wiim.calls)
+check('a connection the device closed is opened again', reply(send('Previous'))['ok']
+      and wiim.calls[k:].count('setPlayerCmd:prev') == 1)
+check('available before the missed read', wait_for(lambda: (last_state() or {}).get('available') is True, 4))
+k = len(reports)
+wiim.fail_status = 1
+check('the missed read happened', wait_for(lambda: wiim.fail_status == 0, 4))
+time.sleep(1.5)
+check('one missed read is not reported', all(s.get('available') for r in reports[k:] for s in r['states'] if s['device'] == '7'))
+wiim.fail_status = 5  # missed, tried again, then 3 offline reads (OFFLINE_FAST_MS, 1 s in this build)
+check('missed twice: unavailable', wait_for(lambda: (last_state() or {}).get('available') is False, 6))
+t = time.time()
+check('back soon after', wait_for(lambda: (last_state() or {}).get('available') is True, 6))
+print('    available again after %.1f s' % (time.time() - t))
 
 print('[*] offline')
 wiim.down = True

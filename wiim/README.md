@@ -46,7 +46,7 @@ what is playing).
 
 A device whose state source is the plugin is read every 4 seconds (`getPlayerStatusEx`):
 
-- `power`: `on` while the device answers. A device that does not answer is reported unavailable and is read again every 30 seconds
+- `power`: `on` while the device answers. One missed read is tried again after a second; a device that misses two in a row is reported unavailable and is read again every 5 seconds for a minute, then every 30 seconds
 - `playing`: `playing`, `paused` or `idle`
 - `volume`, `muted`
 - `app`: what is playing. The service for a stream (Spotify, TIDAL, Chromecast, AirPlay, ...), else the input (Line In, Optical, Bluetooth, HDMI, ...)
