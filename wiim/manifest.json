@@ -1,7 +1,7 @@
 {
   "id": "wiim",
   "name": "WiiM / LinkPlay",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "min_harmony_version": "4.0.0",
   "author": "derFrink",
   "description": "WiiM streamers and speakers (Mini, Pro, Amp, Ultra, Sound, ...) and other LinkPlay devices over their local HTTP API: play, pause, skip, volume that steps while a key is held, mute, presets 1-12, inputs, and the device's state (playing, volume, mute, source).",
@@ -70,6 +70,7 @@
       { "name": "Preset10", "keyCode": "PLUGIN:wiim:Preset10" },
       { "name": "Preset11", "keyCode": "PLUGIN:wiim:Preset11" },
       { "name": "Preset12", "keyCode": "PLUGIN:wiim:Preset12" },
+      { "name": "InputAux", "keyCode": "PLUGIN:wiim:InputAux" },
       { "name": "InputCoaxial", "keyCode": "PLUGIN:wiim:InputCoaxial" },
       { "name": "InputHdmi", "keyCode": "PLUGIN:wiim:InputHdmi" },
       { "name": "InputPhono", "keyCode": "PLUGIN:wiim:InputPhono" },
