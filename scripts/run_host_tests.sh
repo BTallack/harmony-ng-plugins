@@ -108,7 +108,11 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
 build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000 -DHID_RETRY_MS=2000
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
-build_tv sonos-upnp sonos_upnp.c test_fake_sonos.py -DSONOS_TIMEOUT_MS=1000
+echo "[*] sonos-upnp self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/sonos-upnp/test_sonos_upnp.c" -o "$WORK/sonos_upnp_selfcheck"
+"$WORK/sonos_upnp_selfcheck"
+build_tv sonos-upnp sonos_upnp.c test_fake_sonos.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
+    -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve
 build_tv sonos-upnp sonos_upnp.c test_household.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
     -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -DSONOS_ADD_TIMEOUT_MS=5000 -DSTEP_TTL_MS=1200
 build_tv sonos-upnp sonos_upnp.c test_state.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
