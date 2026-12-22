@@ -131,7 +131,7 @@ static uint64_t s_topo_at; /* when s_m was read; 0: read it again before the nex
 static struct {
     char host[64], uuid[40], at[16], dns_ip[16];
     int at_port, vol, vol_group, away; /* vol_group: vol is the group's (group_volume) */
-    int norel;                         /* refuses SetRelativeVolume (error 803, e.g. Arc): volume is read and set */
+    int norel;                         /* refuses SetRelativeVolume (error 803, e.g. a surround): volume is read and set */
     uint64_t vol_at, direct_until, dns_until;
 } s_alias[MAX_ALIASES];
 
@@ -1088,7 +1088,7 @@ static void step(int code, const char *resp, const char *err) {
             return;
         }
         if (j->cmd == C_VOLREL && !j->group && st == 1 && ec == 803) {
-            /* A speaker that refuses SetRelativeVolume (the Sonos Arc): read its volume and set it,
+            /* Refuses SetRelativeVolume (a home theatre surround, say): read its volume and set it,
              * and send it that way from now on */
             printf("[*] " ID ": this speaker refuses SetRelativeVolume, reading and setting its volume\n");
             s_alias[alias_get(j->host)].norel = 1;
