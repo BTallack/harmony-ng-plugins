@@ -200,6 +200,14 @@ try:
     p.send('SetVolume', value=30, config=cfg)
     c = settle()
     check('SetVolume 30 -> DesiredVolume 30', c and c[0][1].get('DesiredVolume') == '30' and Sonos.volume == 30)
+    p.send('DefaultVolume', config=dict(cfg, default_volume=25))
+    c = settle()
+    check('DefaultVolume -> SetVolume to default_volume 25 on Master',
+          c and c[0][0] == 'SetVolume' and c[0][1].get('DesiredVolume') == '25' and c[0][1].get('Channel') == 'Master'
+          and Sonos.volume == 25)
+    p.send('DefaultVolume', config=dict(cfg, default_volume=60, max_volume=40))
+    settle()
+    check('DefaultVolume above max_volume stops at max_volume (got %d)' % Sonos.volume, Sonos.volume == 40)
     Sonos.reltime = '0:00:02'
     for cmd in ('MuteOn', 'Stop', 'Previous'):
         p.send(cmd, config=cfg)
@@ -332,6 +340,12 @@ try:
     # 8. replies to commands with an id
     settle()
     check('no reply to a command without an id', None not in replies and not replies)
+
+    # DefaultVolume without a usable default_volume is refused and sends nothing
+    Sonos.volume = 30
+    for bad in (dict(cfg), dict(cfg, default_volume=150), dict(cfg, default_volume=-3)):
+        check('DefaultVolume with no valid default_volume -> refused', answer('DefaultVolume', ok=False, reason="set the device's Default volume (0-100)", config=bad))
+    check('and nothing sent (volume %d)' % Sonos.volume, settle() == [] and Sonos.volume == 30)
     for cmd in ('Next', 'VolumeUp', 'SeekForward', 'MuteOff', 'Rewind', 'Favorite:Jazz'):
         check('%s -> accepted' % cmd, answer(cmd))
     check('press, repeat and release -> accepted', all(answer('FastForward', a) for a in ('press', 'repeat', 'release')))

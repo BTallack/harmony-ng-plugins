@@ -1653,6 +1653,13 @@ static const char *run_command(const char *buf, const plg_msg_t *m) {
         snprintf(j.text, sizeof(j.text), "%s", strchr(m->command, ':') + 1);
         return j.text[0] ? push(&j) : "it needs a name after the colon";
     }
+    if (plg_streq(m->command, "DefaultVolume")) { /* SetVolume to the device's default_volume setting */
+        long dv = plg_json_num(buf, "default_volume", -1, 0, 100);
+        if (dv < 0) return "set the device's Default volume (0-100)";
+        j.cmd = C_SETVOL;
+        j.arg = dv;
+        return push(&j);
+    }
     for (int i = 0; s_names[i].name; i++) {
         if (!plg_streq(m->command, s_names[i].name)) continue;
         j.cmd = s_names[i].cmd;
