@@ -21,7 +21,7 @@
 #define DEFAULT_PORT 81
 #define REPLY_MS 1500
 #define JOG_RESEND_MS 150   /* the mount jogs only while jog commands keep coming (as the Toolbox sends them) */
-#define JOG_MAX_GAP_MS 2000 /* a longer gap between two events is a new jog */
+#define JOG_MAX_GAP_MS 1000 /* a longer gap between two events is a new jog */
 
 static int s_udp = -1;
 static int s_quiet; /* the jog resends are not logged */
