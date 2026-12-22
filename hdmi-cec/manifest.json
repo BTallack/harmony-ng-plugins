@@ -1,0 +1,212 @@
+{
+  "id": "hdmi-cec",
+  "name": "HDMI-CEC",
+  "version": "0.1.0",
+  "min_harmony_version": "4.0.0",
+  "platforms": ["linux-arm64", "linux-armhf", "linux-x86_64"],
+  "author": "Harmony-NG Community",
+  "description": "TVs, receivers and players over HDMI-CEC, through the HDMI port of the Linux system harmony-ng runs on (a Raspberry Pi): power with the devices' real power state, inputs by HDMI address, volume one step per press with the receiver's real volume, and navigation keys. Linux only: a Hub has no HDMI port.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/hdmi-cec",
+  "entrypoint": "bin/hdmi_cec",
+  "files": [
+    "manifest.json",
+    "bin/hdmi_cec"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 15,
+    "title": "Find HDMI devices",
+    "button_label": "Find devices",
+    "description": "Lists the devices that answer on HDMI-CEC, with their HDMI addresses.",
+    "instructions": "Turn on HDMI control (CEC: Anynet+, SIMPLINK, Bravia Sync, ...) on the TV and receiver, then press Find devices. Put a device's address (e.g. 2.5.0.0), or tv or audio, in its Target."
+  },
+  "device_definition": {
+    "device_type": "hdmicec",
+    "display_name": "HDMI-CEC Device",
+    "config_fields": [
+      {
+        "key": "target",
+        "label": "Target: tv, audio, or the device's HDMI address (e.g. 2.5.0.0)",
+        "type": "string",
+        "default": "tv",
+        "placeholder": "tv"
+      }
+    ],
+    "default_commands": [
+      {
+        "name": "PowerOn",
+        "keyCode": "PLUGIN:hdmi-cec:PowerOn"
+      },
+      {
+        "name": "PowerOff",
+        "keyCode": "PLUGIN:hdmi-cec:PowerOff"
+      },
+      {
+        "name": "PowerToggle",
+        "keyCode": "PLUGIN:hdmi-cec:PowerToggle"
+      },
+      {
+        "name": "PowerOffAll",
+        "keyCode": "PLUGIN:hdmi-cec:PowerOffAll"
+      },
+      {
+        "name": "InputSelect",
+        "keyCode": "PLUGIN:hdmi-cec:InputSelect"
+      },
+      {
+        "name": "InputHdmi1",
+        "keyCode": "PLUGIN:hdmi-cec:InputHdmi1"
+      },
+      {
+        "name": "InputHdmi2",
+        "keyCode": "PLUGIN:hdmi-cec:InputHdmi2"
+      },
+      {
+        "name": "InputHdmi3",
+        "keyCode": "PLUGIN:hdmi-cec:InputHdmi3"
+      },
+      {
+        "name": "InputHdmi4",
+        "keyCode": "PLUGIN:hdmi-cec:InputHdmi4"
+      },
+      {
+        "name": "InputHdmi5",
+        "keyCode": "PLUGIN:hdmi-cec:InputHdmi5"
+      },
+      {
+        "name": "VolumeUp",
+        "keyCode": "PLUGIN:hdmi-cec:VolumeUp"
+      },
+      {
+        "name": "VolumeDown",
+        "keyCode": "PLUGIN:hdmi-cec:VolumeDown"
+      },
+      {
+        "name": "MuteToggle",
+        "keyCode": "PLUGIN:hdmi-cec:MuteToggle"
+      },
+      {
+        "name": "MuteOn",
+        "keyCode": "PLUGIN:hdmi-cec:MuteOn"
+      },
+      {
+        "name": "MuteOff",
+        "keyCode": "PLUGIN:hdmi-cec:MuteOff"
+      },
+      {
+        "name": "DirectionUp",
+        "keyCode": "PLUGIN:hdmi-cec:DirectionUp"
+      },
+      {
+        "name": "DirectionDown",
+        "keyCode": "PLUGIN:hdmi-cec:DirectionDown"
+      },
+      {
+        "name": "DirectionLeft",
+        "keyCode": "PLUGIN:hdmi-cec:DirectionLeft"
+      },
+      {
+        "name": "DirectionRight",
+        "keyCode": "PLUGIN:hdmi-cec:DirectionRight"
+      },
+      {
+        "name": "Select",
+        "keyCode": "PLUGIN:hdmi-cec:Select"
+      },
+      {
+        "name": "Back",
+        "keyCode": "PLUGIN:hdmi-cec:Back"
+      },
+      {
+        "name": "Home",
+        "keyCode": "PLUGIN:hdmi-cec:Home"
+      },
+      {
+        "name": "Play",
+        "keyCode": "PLUGIN:hdmi-cec:Play"
+      },
+      {
+        "name": "Pause",
+        "keyCode": "PLUGIN:hdmi-cec:Pause"
+      },
+      {
+        "name": "PlayPause",
+        "keyCode": "PLUGIN:hdmi-cec:PlayPause"
+      },
+      {
+        "name": "Stop",
+        "keyCode": "PLUGIN:hdmi-cec:Stop"
+      },
+      {
+        "name": "Rewind",
+        "keyCode": "PLUGIN:hdmi-cec:Rewind"
+      },
+      {
+        "name": "FastForward",
+        "keyCode": "PLUGIN:hdmi-cec:FastForward"
+      },
+      {
+        "name": "SkipForward",
+        "keyCode": "PLUGIN:hdmi-cec:SkipForward"
+      },
+      {
+        "name": "SkipBack",
+        "keyCode": "PLUGIN:hdmi-cec:SkipBack"
+      },
+      {
+        "name": "ChannelUp",
+        "keyCode": "PLUGIN:hdmi-cec:ChannelUp"
+      },
+      {
+        "name": "ChannelDown",
+        "keyCode": "PLUGIN:hdmi-cec:ChannelDown"
+      },
+      {
+        "name": "Info",
+        "keyCode": "PLUGIN:hdmi-cec:Info"
+      },
+      {
+        "name": "Number0",
+        "keyCode": "PLUGIN:hdmi-cec:Number0"
+      },
+      {
+        "name": "Number1",
+        "keyCode": "PLUGIN:hdmi-cec:Number1"
+      },
+      {
+        "name": "Number2",
+        "keyCode": "PLUGIN:hdmi-cec:Number2"
+      },
+      {
+        "name": "Number3",
+        "keyCode": "PLUGIN:hdmi-cec:Number3"
+      },
+      {
+        "name": "Number4",
+        "keyCode": "PLUGIN:hdmi-cec:Number4"
+      },
+      {
+        "name": "Number5",
+        "keyCode": "PLUGIN:hdmi-cec:Number5"
+      },
+      {
+        "name": "Number6",
+        "keyCode": "PLUGIN:hdmi-cec:Number6"
+      },
+      {
+        "name": "Number7",
+        "keyCode": "PLUGIN:hdmi-cec:Number7"
+      },
+      {
+        "name": "Number8",
+        "keyCode": "PLUGIN:hdmi-cec:Number8"
+      },
+      {
+        "name": "Number9",
+        "keyCode": "PLUGIN:hdmi-cec:Number9"
+      }
+    ]
+  }
+}

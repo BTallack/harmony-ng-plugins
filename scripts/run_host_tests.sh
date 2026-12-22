@@ -150,5 +150,10 @@ build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 
     -DHEARTBEAT_MS=3000 -DOFFLINE_POLL_MS=700 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000
 build_tv yamaha-musiccast yamaha_musiccast.c test_fake_yamaha.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DPOLL_ACTIVE_MS=30000 -DPOLL_IDLE_MS=30000 -DOFFLINE_RETRY_MS=1500
 build_tv denon-avr denon_avr.c test_fake_denon.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DREPORT_SETTLE_MS=50 -DHTTP_POLL_ACTIVE_MS=300 -DHTTP_POLL_IDLE_MS=1000 -DCMD_ONLY_IDLE_MS=400
+echo "[*] hdmi-cec against a fake HDMI-CEC bus"
+rm -rf "$WORK/hdmi_cec_e2e" && mkdir -p "$WORK/hdmi_cec_e2e"
+gcc -Wall -Werror -DHUB_API_PORT=18091 -I"$ROOT/common" "$ROOT/hdmi-cec/hdmi_cec.c" -o "$WORK/hdmi_cec"
+timeout 120 python3 "$ROOT/hdmi-cec/test_fake_cec.py" "$WORK/hdmi_cec" "$WORK/hdmi_cec_e2e" || {
+    echo "--- plugin log ---"; cat "$WORK/hdmi_cec_e2e/plugin.log"; exit 1; }
 
 echo "[+] Host tests passed"

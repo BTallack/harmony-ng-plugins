@@ -3,7 +3,8 @@ name: Release Plugins
 # For each plugin whose manifest version has no release yet, publishes a GitHub release
 # <id>-v<version> with <id>-plugin.tar.gz (v4 Hubs), <id>-plugin-v4-time64.tar.gz (v4-time64
 # Hubs), and <id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz (harmony-ng-linux) built by CI; an
-# existing release without any of the extra platform archives gets them added. Then rewrites
+# existing release without any of the extra platform archives gets them added. A manifest
+# "platforms" list limits a plugin to those (hdmi-cec: the linux-* archives only). Then rewrites
 # repository.json from the published assets (download_url + SHA-256 the Hub checks) and commits
 # it to main. Bump "version" in a plugin's manifest.json to release a new version.
 on:
@@ -69,36 +70,35 @@ jobs:
           for m in */manifest.json; do
             id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["id"])' "$m")
             ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["version"])' "$m")
+            # the platforms it is built for: manifest "platforms", or every one
+            plats=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1], encoding="utf-8-sig")).get("platforms", sys.argv[2].split())))' \
+              "$m" "v4 $EXTRA_PLATFORMS")
             tag="$id-v$ver"
-            asset="$id-plugin.tar.gz"
-            extra_files=()
-            dl_patterns=(--pattern "$asset")
-            for plat in $EXTRA_PLATFORMS; do
-              f="$id-plugin-$plat.tar.gz"
-              extra_files+=("dist/$f")
+            files=()
+            dl_patterns=()
+            for plat in $plats; do
+              if [ "$plat" = v4 ]; then f="$id-plugin.tar.gz"; else f="$id-plugin-$plat.tar.gz"; fi
+              files+=("dist/$f")
               dl_patterns+=(--pattern "$f")
             done
             if gh release view "$tag" >/dev/null 2>&1; then
               echo "$tag already released"
               existing=$(gh release view "$tag" --json assets -q '.assets[].name')
-              for plat in $EXTRA_PLATFORMS; do
-                f="$id-plugin-$plat.tar.gz"
-                if ! printf '%s\n' "$existing" | grep -qx "$f"; then
-                  gh release upload "$tag" "dist/$f"
-                  echo "::notice::$tag: $f added"
+              for f in "${files[@]}"; do
+                if ! printf '%s\n' "$existing" | grep -qx "${f#dist/}"; then
+                  gh release upload "$tag" "$f"
+                  echo "::notice::$tag: ${f#dist/} added"
                 fi
               done
             else
               {
                 printf '%s %s\n\n' "$id" "$ver"
-                printf 'SHA-256 of %s: `%s`\n' "$asset" "$(sha256sum "dist/$asset" | cut -d' ' -f1)"
-                for plat in $EXTRA_PLATFORMS; do
-                  f="$id-plugin-$plat.tar.gz"
-                  printf 'SHA-256 of %s (%s): `%s`\n' "$f" "$plat" "$(sha256sum "dist/$f" | cut -d' ' -f1)"
+                for f in "${files[@]}"; do
+                  printf 'SHA-256 of %s: `%s`\n' "${f#dist/}" "$(sha256sum "$f" | cut -d' ' -f1)"
                 done
                 printf '\nBuilt from %s.\n' "$GITHUB_SHA"
               } > notes.md
-              gh release create "$tag" "dist/$asset" "${extra_files[@]}" --target "$GITHUB_SHA" --title "$id $ver" --notes-file notes.md
+              gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "$id $ver" --notes-file notes.md
               echo "::notice::released $tag"
             fi
             # repository.json takes the SHA-256 of what is published, not of this build
