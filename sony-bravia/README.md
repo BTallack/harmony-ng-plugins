@@ -20,6 +20,7 @@ No pairing: the key is the authentication. A wrong key is logged as refused.
 | `VolumeUp` `VolumeDown` `VolumeMute` `ChannelUp` `ChannelDown` `LastChannel` | repeat while held |
 | `Play` `Pause` `Stop` `FastForward` `Rewind` `Next` `Previous` `Record` `0`-`9` `Red` `Green` `Yellow` `Blue` `Input` `Netflix` | IRCC codes |
 | `ircc:<code>` | any IRCC code (base64, from the TV's `getRemoteControllerInfo`) |
+| `TV` (`InputTV`, `Tuner`) | the built-in tuner (IRCC, Sony code 1/36) |
 | `HDMI 1`-`HDMI 4` | switch input (`setPlayContent`) |
 | `Volume` | set the volume to the command's value (0-100) |
 | `app:<uri>` | `setActiveApp` with the app URI the TV lists |
@@ -28,6 +29,11 @@ No pairing: the key is the authentication. A wrong key is logged as refused.
 | `PowerOff` | `setPowerStatus` false while on |
 | `PowerToggle` | by the TV's power status |
 | `WakeOnLan` | the magic packet only |
+
+## State
+
+A device whose state source on the Hub is the plugin (`"stateSource": "plugin"`) has its power
+reported every 15 s, from the start of the plugin. Other devices are not polled.
 
 Bravia models with Android TV or Google TV also work with the `android-tv` plugin (apps by name,
 no key to set); this plugin needs no pairing and gives discrete power and inputs.

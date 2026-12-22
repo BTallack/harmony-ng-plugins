@@ -3,7 +3,7 @@
  * "Normal and Pre-Shared Key", and a key). Remote keys as IRCC codes (SOAP), power, inputs and
  * text as JSON-RPC (/sony/system, /sony/avContent, /sony/appControl). Wake-on-LAN for
  * PowerOn while the TV is off the network. One request per key, no connection kept. */
-#include "plugin.h"
+#include "hub_devices.h"
 #include "wol.h"
 
 #define ID "sony-bravia"
@@ -14,34 +14,43 @@
 
 static const char *s_data;
 
-/* Track known Sony Bravia devices for 1.5 state reporting */
+/* The devices whose power is reported: those of the Hub's list with "stateSource": "plugin".
+ * The Hub rejects, and logs, each report of any other device. */
 #define BRAVIA_MAX_DEVS 8
+#ifndef BRAVIA_STATE_INTERVAL_MS
 #define BRAVIA_STATE_INTERVAL_MS 15000
-static struct {
+#endif
+typedef struct {
     char device_id[64];
     char host[64];
     char psk[96];
-} s_devs[BRAVIA_MAX_DEVS];
-static int s_ndevs;
+} bravia_dev_t;
+static bravia_dev_t s_devs[BRAVIA_MAX_DEVS], s_listed[BRAVIA_MAX_DEVS]; /* s_listed: the list being read */
+static int s_ndevs, s_nlisted;
+static inv_t s_inv = {.fd = -1};
+static int s_quiet; /* a state poll: a TV that is off the network is no news every 15 s */
 static uint64_t s_session;
 static uint64_t s_seq;
 static uint64_t s_last_state_ms;
 
-static void remember_dev(const char *device_id, const char *host, const char *psk) {
-    if (!device_id || !device_id[0] || !host || !host[0]) return;
-    for (int i = 0; i < s_ndevs; i++) {
-        if (strcmp(s_devs[i].device_id, device_id) == 0) {
-            snprintf(s_devs[i].host, sizeof(s_devs[i].host), "%s", host);
-            snprintf(s_devs[i].psk, sizeof(s_devs[i].psk), "%s", psk ? psk : "");
-            return;
-        }
-    }
-    if (s_ndevs < BRAVIA_MAX_DEVS) {
-        snprintf(s_devs[s_ndevs].device_id, sizeof(s_devs[s_ndevs].device_id), "%s", device_id);
-        snprintf(s_devs[s_ndevs].host, sizeof(s_devs[s_ndevs].host), "%s", host);
-        snprintf(s_devs[s_ndevs].psk, sizeof(s_devs[s_ndevs].psk), "%s", psk ? psk : "");
-        s_ndevs++;
-    }
+static void inv_device(const char *dev, const char *cfg) {
+    char plugin[64], source[16];
+    plg_json_str(dev, "plugin", plugin, sizeof(plugin));
+    plg_json_str(dev, "stateSource", source, sizeof(source));
+    if (strcmp(plugin, ID) != 0 || strcmp(source, "plugin") != 0 || s_nlisted >= BRAVIA_MAX_DEVS) return;
+    const char *from = cfg[0] ? cfg : dev;
+    bravia_dev_t *d = &s_listed[s_nlisted];
+    plg_json_str(dev, "id", d->device_id, sizeof(d->device_id));
+    plg_json_str(from, "host", d->host, sizeof(d->host));
+    plg_json_str(from, "psk", d->psk, sizeof(d->psk));
+    if (d->device_id[0] && d->host[0]) s_nlisted++;
+}
+
+/* The whole list was read: it replaces the devices known until now */
+static void inv_done(void) {
+    if (s_nlisted != s_ndevs || memcmp(s_listed, s_devs, sizeof(s_devs)) != 0) s_last_state_ms = 0;
+    memcpy(s_devs, s_listed, sizeof(s_devs));
+    s_ndevs = s_nlisted;
 }
 
 /* An IRCC code is the base64 of 13 bytes: 00 00 00 <kind> 00 00 00 <system> 00 00 00 <cmd> 03
@@ -61,6 +70,7 @@ static const ircc_t s_ircc[] = {
     {"Rev", 0x97, 0x1B}, {"Next", 0x97, 0x3D}, {"Previous", 0x97, 0x3C}, {"Prev", 0x97, 0x3C},
     {"Record", 0x97, 0x20}, {"Options", 0x97, 0x36}, {"Red", 0x97, 0x25}, {"Green", 0x97, 0x26},
     {"Yellow", 0x97, 0x27}, {"Blue", 0x97, 0x24}, {"Captions", 0x97, 0x28}, {"Subtitles", 0x97, 0x28},
+    {"TV", 1, 0x24}, {"InputTV", 1, 0x24}, {"Tuner", 1, 0x24}, /* the built-in tuner (SIRC 1, 36) */
     {"Netflix", 0x1A, 0x7C}, {"Guide", 0xA4, 0x5B}, {"ActionMenu", 0xC4, 0x4B},
     {NULL, 0, 0}
 };
@@ -85,6 +95,7 @@ static int post(const char *host, const char *psk, const char *path, const char 
     snprintf(hdr, sizeof(hdr), "X-Auth-PSK: %s\r\n%s", esc, extra_headers);
     int code = plg_http(host, BRAVIA_PORT, "POST", path, hdr, body, resp, resp_sz, HTTP_MS);
     if (code == 403) printf("[-] " ID ": %s refused the pre-shared key (set the same key on the TV)\n", host);
+    else if (code < 0 && s_quiet) return -1;
     else if (code < 0) printf("[-] " ID ": %s does not answer\n", host);
     else if (code != 200) printf("[-] " ID ": %s answered HTTP %d to %s\n", host, code, path);
     return code == 200 ? 0 : -1;
@@ -161,7 +172,9 @@ static void report_states(int fd) {
     states[pos++] = '[';
     for (int i = 0; i < s_ndevs && pos + 160 < sizeof(states); i++) {
         char st[16];
+        s_quiet = 1;
         power_status(s_devs[i].host, s_devs[i].psk, st, sizeof(st));
+        s_quiet = 0;
         const char *pwr = strcmp(st, "active") == 0 ? "on" : strcmp(st, "standby") == 0 ? "off" : "unknown";
         int avail = st[0] ? 1 : 0;
         char id_esc[96];
@@ -172,9 +185,8 @@ static void report_states(int fd) {
     }
     states[pos++] = ']';
     states[pos] = '\0';
-    if (plg_state_send(fd, ID, s_session, ++s_seq, states) == 0) {
-        s_last_state_ms = now;
-    }
+    plg_state_send(fd, ID, s_session, ++s_seq, states);
+    s_last_state_ms = now; /* also when the Hub did not take it: the TV is not polled in a tight loop */
 }
 
 /* Held keys the TV should repeat: sent again on each repeat. Others act once. */
@@ -195,7 +207,6 @@ static void handle(int fd, const char *buf) {
     }
     char psk[96], mac[32], esc[512], params[600];
     plg_json_str(buf, "psk", psk, sizeof(psk));
-    remember_dev(m.device_id, m.host, psk);
     const char *cmd = m.command;
 
     const ircc_t *k = find_ircc(cmd);
@@ -262,13 +273,26 @@ int main(int argc, char **argv) {
     s_session = (uint64_t)time(NULL) * 1000ULL + (plg_mono_ms() % 1000ULL);
     char buf[4096];
     while (plg_running) {
-        int r = plg_recv(fd, buf, sizeof(buf), s_ndevs > 0 ? BRAVIA_STATE_INTERVAL_MS : -1);
-        if (r < 0) break;
-        if (r > 0) handle(fd, buf);
-        if (s_ndevs > 0 && plg_mono_ms() - s_last_state_ms >= BRAVIA_STATE_INTERVAL_MS) {
+        if (s_inv.fd < 0 && plg_mono_ms() >= s_inv.next) {
+            s_nlisted = 0;
+            memset(s_listed, 0, sizeof(s_listed));
+            inv_start(&s_inv);
+        }
+        struct pollfd p[2] = {{.fd = fd, .events = POLLIN},
+                              {.fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT}}; /* fd -1: ignored */
+        int r = poll(p, 2, 1000);
+        if (r < 0 && errno != EINTR) break;
+        if (r > 0 && p[0].revents) {
+            int got = plg_recv(fd, buf, sizeof(buf), 0);
+            if (got < 0) break;
+            if (got > 0) handle(fd, buf);
+        }
+        if (s_inv.fd >= 0 && inv_step(&s_inv, r > 0 ? p[1].revents : 0, inv_device)) inv_done();
+        if (s_ndevs > 0 && (!s_last_state_ms || plg_mono_ms() - s_last_state_ms >= BRAVIA_STATE_INTERVAL_MS)) {
             report_states(fd);
         }
     }
+    if (s_inv.fd >= 0) close(s_inv.fd);
     close(fd);
     unlink(path);
     printf("[*] " ID ": stopped\n");
