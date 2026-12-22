@@ -146,10 +146,6 @@ for n in gr.next_blocks(lin_v4):
     assert gr.version_tuple(n['min_harmony_version']) >= gr.version_tuple('4.0.1'), n
 assert ('linux-arm64', '1.0.0') in [(n['platform'], n['version']) for n in lin_v4['next']], lin_v4['next']
 
-# no archive for any of its platforms: refused, as a missing v4 archive is
-try:
-    gen([('lin', {'platforms': LIN})], [])
-    raise AssertionError('a plugin without any archive was listed')
-except SystemExit as e:
-    assert 'no archive' in str(e), e
+# no archive for any of its platforms (ci.yml builds the v4 archives only): not listed, no error
+assert gen([('a', {}), ('lin', {'platforms': LIN})], ['a-plugin.tar.gz']).keys() == {'a'}
 print('[+] gen_repository top level and next releases: all checks passed')

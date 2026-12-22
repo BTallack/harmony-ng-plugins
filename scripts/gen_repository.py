@@ -177,7 +177,9 @@ def main():
             # no release every Hub runs: the first platform's release at the top level, for a
             # Harmony-NG that reads "platform" only
             if not blocks:
-                sys.exit(f'{pid}: no archive for any of its platforms ({", ".join(platforms)}) in {archives}')
+                # a build of the v4 archives only (ci.yml): nothing to list it with
+                print(f'[-] {pid}: no archive for any of its platforms ({", ".join(platforms)}), not listed')
+                continue
             top = blocks.pop(0)
             entry.update(top)
             raise_minimum(entry, PLATFORM_AWARE)
