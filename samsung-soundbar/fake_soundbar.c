@@ -8,7 +8,7 @@
  * Logs one line per event on stdout. SIGUSR1 forgets the session without a word (a reboot),
  * SIGHUP answers the next input write without switching (just powered on), SIGALRM loses the
  * answer to the next write, SIGVTALRM refuses the next write, SIGPROF refuses the next handshake,
- * SIGWINCH loses the next ClientHello. */
+ * SIGWINCH loses the next ClientHello, SIGXCPU toggles the audio resource away. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -35,6 +35,8 @@ static volatile sig_atomic_t s_slow;   /* SIGUSR2 toggles: answer after 300 ms, 
 static void on_usr2(int sig) { (void)sig; s_slow = !s_slow; }
 static volatile sig_atomic_t s_deaf, s_lose, s_refuse, s_refuse_hs, s_lose_hs;
 static void on_prof(int sig) { (void)sig; s_refuse_hs = 1; }
+static volatile sig_atomic_t s_no_audio;
+static void on_xcpu(int sig) { (void)sig; s_no_audio = !s_no_audio; }
 static void on_winch(int sig) { (void)sig; s_lose_hs = 1; }
 static void on_vtalrm(int sig) { (void)sig; s_refuse = 1; }
 static void on_hup(int sig) { (void)sig; s_deaf = 1; }
@@ -205,7 +207,7 @@ static void on_coap(const unsigned char *d, size_t n) {
     if (i < n) pl = d + i + 1;
     if (d[1] == 1) {                                   /* GET */
         printf("GET %s\n", path);
-        bl = state(path, body);
+        bl = s_no_audio && !strcmp(path, SB_AUDIO) ? 0 : state(path, body);
         code = bl ? 0x45 : 0x84;
     } else if (d[1] == 2 && pl) {                      /* POST */
         const unsigned char *v;
@@ -275,6 +277,7 @@ int main(int argc, char **argv) {
     signal(SIGVTALRM, on_vtalrm);
     signal(SIGPROF, on_prof);
     signal(SIGWINCH, on_winch);
+    signal(SIGXCPU, on_xcpu);
     s_fd = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;

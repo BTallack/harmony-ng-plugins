@@ -385,9 +385,9 @@ static int idle(bar_t *b) {
         bar_failed(b);
         return 1;
     }
-    b->fails = 0;
-    if (++b->step == 3) {
+    if (++b->step == 3) {   /* only a whole read counts: a bar may lack one of the resources */
         b->step = 0;
+        b->fails = 0;
         b->due = plg_mono_ms() + SB_IDLE_MS;
         b->avail = 1;
         s_dirty = 1;

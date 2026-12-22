@@ -379,6 +379,11 @@ try:
     check('a host name is looked up', reported([{'device': '4', 'available': False, 'power': 'unknown'}]))
     name('bar', '127.0.0.1')
     check('and again when the bar does not answer: it may have a new address', reported([on]))
+    fake.send_signal(signal.SIGXCPU)   # like a model without the audio resource
+    check('a bar that lacks one of the resources is reported unavailable',
+          reported([{'device': '4', 'available': False, 'power': 'unknown'}], 15))
+    fake.send_signal(signal.SIGXCPU)
+    reported([on])
     HubApi.devices = [device('4'), device('5', host='slow')]
     reported(lambda st: len(st) == 2)
     late = []
