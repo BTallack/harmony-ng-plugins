@@ -8,7 +8,6 @@
  * The identity and PSK are the bar's OCF credentials (the ones LocalThings uses); they are
  * never logged. */
 #include "plugin.h"
-#include <sys/wait.h>
 #define INV_INPUTS
 #include "hub_devices.h"
 #include "soundbar.h"
@@ -37,9 +36,6 @@
 #define SB_AGAIN_MS 2000    /* and before that, when no session could be opened */
 #define SB_TRIES 3          /* failures in a row that mean the bar is down */
 #define SB_LOOKUP_MS 500    /* for the address of a host name */
-#ifndef SB_RESOLVE
-#define SB_RESOLVE plg_resolve_ipv4_text
-#endif
 #define SB_RPC_MS 900           /* one request; leaves time to reopen a lost session and ask again */
 /* The Hub waits 2 s for the reply to a command (docs/PLUGINS.md, stopOnError), from its ts on. One
  * that waited behind a state read (SB_OPEN_MS at most) still gets SB_REPLY_MIN_MS. */
@@ -111,30 +107,6 @@ static bar_t *bar_of(const char *dev, int add) {
     return b;
 }
 
-/* The address of host. A name is looked up in a child process: the C library can wait many seconds
- * for a DNS server, and the other bars' keys would wait with it. 0, or -1. */
-static int lookup(const char *host, char ip[16]) {
-    struct in_addr a;
-    int p[2], ok;
-    pid_t pid;
-    if (!plg_parse_ipv4(host, &a)) return inet_ntop(AF_INET, &a, ip, 16) ? 0 : -1;
-    if (!plg_host_name_ok(host) || pipe(p)) return -1;
-    if ((pid = fork()) == 0) {
-        char out[16] = "";
-        if (SB_RESOLVE(host, out) || write(p[1], out, sizeof out) != (ssize_t)sizeof out) _exit(1);
-        _exit(0);
-    }
-    close(p[1]);   /* a child that fails closes the pipe: read() then gives 0 */
-    struct pollfd pf = {p[0], POLLIN, 0};
-    ok = pid > 0 && poll(&pf, 1, SB_LOOKUP_MS) > 0 && read(p[0], ip, 16) == 16;
-    close(p[0]);
-    if (pid > 0) {
-        kill(pid, SIGKILL);
-        waitpid(pid, NULL, 0);
-    }
-    return ok ? 0 : -1;
-}
-
 static void set_address(bar_t *b, const char *ip) {
     struct in_addr a;
     inet_pton(AF_INET, ip, &a);
@@ -147,7 +119,7 @@ static void set_address(bar_t *b, const char *ip) {
 static void bar_use(bar_t *b) {
     char ip[16];
     bar_t *o;
-    if (b->fails && !b->sb.c.up && !lookup(b->host, ip)) set_address(b, ip);
+    if (b->fails && !b->sb.c.up && !plg_lookup(b->host, ip, SB_LOOKUP_MS)) set_address(b, ip);
     for (o = s_bar; o < s_bar + MAX_BARS; o++)
         if (o != b && o->sb.c.up && !strcmp(o->sb.ip, b->sb.ip)) sb_close(&o->sb);
 }
@@ -172,7 +144,7 @@ static int configure(bar_t *b, const char *buf, const plg_msg_t *m, const char *
         *reason = "bad port";
     } else if (!plg_streq(m->host, b->host) || port != b->sb.port || il != b->sb.idlen || kl != b->sb.psklen
                || memcmp(id, b->sb.id, il) || memcmp(key, b->sb.psk, kl)) {
-        if (lookup(m->host, ip) != 0) {
+        if (plg_lookup(m->host, ip, SB_LOOKUP_MS) != 0) {
             *reason = "cannot resolve the host";
         } else {
             sb_close(&b->sb);

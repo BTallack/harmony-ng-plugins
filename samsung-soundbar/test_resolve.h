@@ -1,4 +1,4 @@
-/* Host names for test_fake_soundbar.py, in place of the C library's lookup (SB_RESOLVE): the address
+/* Host names for test_fake_soundbar.py, in place of the C library's lookup (PLG_RESOLVE): the address
  * is the content of the file $SB_TEST_NAMES/<name>, and "slow" takes ten seconds to fail. */
 #include <stdio.h>
 #include <stdlib.h>

@@ -74,6 +74,9 @@ gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/onkyo-eiscp/test_
 echo "[*] yamaha-musiccast self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/yamaha-musiccast/test_yamaha_musiccast.c" -o "$WORK/yamaha_musiccast_selfcheck"
 "$WORK/yamaha_musiccast_selfcheck"
+echo "[*] denon-avr self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/denon-avr/test_denon_avr.c" -o "$WORK/denon_avr_selfcheck"
+"$WORK/denon_avr_selfcheck"
 
 echo "[*] wol"
 gcc -Wall -Werror -I"$ROOT/common" "$ROOT/wol/wol.c" -o "$WORK/wol"
@@ -105,18 +108,24 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
 build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000 -DHID_RETRY_MS=2000
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
-build_tv sonos-upnp sonos_upnp.c test_fake_sonos.py -DSONOS_TIMEOUT_MS=1000
+echo "[*] sonos-upnp self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/sonos-upnp/test_sonos_upnp.c" -o "$WORK/sonos_upnp_selfcheck"
+"$WORK/sonos_upnp_selfcheck"
+build_tv sonos-upnp sonos_upnp.c test_fake_sonos.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
+    -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve
 build_tv sonos-upnp sonos_upnp.c test_household.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
     -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -DSONOS_ADD_TIMEOUT_MS=5000 -DSTEP_TTL_MS=1200
 build_tv sonos-upnp sonos_upnp.c test_state.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_ADDR="127.0.0.1"' \
     -DSSDP_PORT=19900 -DSSDP_WAIT_MS=600 -DHUB_API_PORT=18089 -DSTATE_POLL_MS=800 -DSTATE_HEARTBEAT_MS=3000 \
     -DINVENTORY_MS=1500
+build_tv music-assistant music_assistant.c test_fake_ma.py -DHUB_API_PORT=18090 -DINVENTORY_MS=1500 -DSTATE_HEARTBEAT_MS=3000 \
+    -DRETRY_MS=500 -DJOB_TTL_MS=2500 -DRESULT_TIMEOUT_MS=1500
 gcc -Wall -Werror -I"$BEARSSL_DIR/inc" "$ROOT/samsung-soundbar/fake_soundbar.c" "$LIB" -o "$WORK/fake_soundbar"
 # the probe's self-check: record round trip, CBOR and the replay window (no network)
 gcc -Wall -Werror -I"$ROOT/samsung-soundbar" -I"$BEARSSL_DIR/inc" "$ROOT/samsung-soundbar/tools/sb_probe.c" "$LIB" -o "$WORK/sb_probe"
 "$WORK/sb_probe" --encode mute on > /dev/null
 build_tv samsung-soundbar samsung_soundbar.c test_fake_soundbar.py -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DHUB_API_PORT=18089 -DINVENTORY_MS=700 \
-    -include "$ROOT/samsung-soundbar/test_resolve.h" -DSB_RESOLVE=test_resolve
+    -include "$ROOT/samsung-soundbar/test_resolve.h" -DPLG_RESOLVE=test_resolve
 echo "[*] ps5-remote self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/ps5-remote/test_ps5_remote.c" "$LIB" -o "$WORK/ps5_remote_selfcheck"
@@ -146,5 +155,11 @@ build_tv onkyo-eiscp onkyo_eiscp.c test_fake_onkyo.py
 build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 \
     -DHEARTBEAT_MS=3000 -DOFFLINE_POLL_MS=700 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000
 build_tv yamaha-musiccast yamaha_musiccast.c test_fake_yamaha.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DPOLL_ACTIVE_MS=30000 -DPOLL_IDLE_MS=30000 -DOFFLINE_RETRY_MS=1500
+build_tv denon-avr denon_avr.c test_fake_denon.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DREPORT_SETTLE_MS=50 -DHTTP_POLL_ACTIVE_MS=300 -DHTTP_POLL_IDLE_MS=1000 -DCMD_ONLY_IDLE_MS=400
+echo "[*] hdmi-cec against a fake HDMI-CEC bus"
+rm -rf "$WORK/hdmi_cec_e2e" && mkdir -p "$WORK/hdmi_cec_e2e"
+gcc -Wall -Werror -DHUB_API_PORT=18091 -I"$ROOT/common" "$ROOT/hdmi-cec/hdmi_cec.c" -o "$WORK/hdmi_cec"
+timeout 120 python3 "$ROOT/hdmi-cec/test_fake_cec.py" "$WORK/hdmi_cec" "$WORK/hdmi_cec_e2e" || {
+    echo "--- plugin log ---"; cat "$WORK/hdmi_cec_e2e/plugin.log"; exit 1; }
 
 echo "[+] Host tests passed"

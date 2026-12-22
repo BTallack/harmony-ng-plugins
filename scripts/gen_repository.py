@@ -20,6 +20,9 @@ block with "platform": "v4-time64" at the end of "next": a Hub on that platform 
 refuses it (harmony-ng plugin_mgr.c release_block_ok). Hubs older than that check do not read
 "platform": they take a block only when its version is newer than the top level's, and a time64
 block never is (same manifest version as the v4 release, or an older one kept for a lower minimum).
+
+A plugin whose manifest "platforms" leaves out v4 (hdmi-cec: Linux only) is not listed: there is no
+release for the top level.
 """
 import glob
 import hashlib
@@ -106,6 +109,11 @@ def main():
     for mpath in sorted(glob.glob(os.path.join(root, '*', 'manifest.json'))):
         m = json.load(open(mpath, encoding='utf-8-sig'))
         pid = m['id']
+        if 'v4' not in m.get('platforms', ['v4']):
+            # no Hub build, so no top-level release for Hubs that read nothing else: not listed
+            # (released as its platform archives only)
+            print(f'[-] {pid}: not for v4 (platforms {", ".join(m["platforms"])}), not listed')
+            continue
         if os.path.basename(os.path.dirname(mpath)) != pid:
             sys.exit(f'{mpath}: id "{pid}" does not match its directory')
         archive = os.path.join(archives, f'{pid}-plugin.tar.gz')

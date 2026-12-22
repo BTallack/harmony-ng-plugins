@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """gen_repository.py keeps the release every Hub runs at the top level and the releases that need
 a newer Harmony-NG in "next": run from run_host_tests.sh."""
+import json
 import os
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_repository as gr  # noqa: E402
@@ -63,4 +65,23 @@ full_manifest = {
 assert gr.catalog_device_definition(full_manifest) == {'device_type': 'tv', 'display_name': 'My TV'}
 assert gr.catalog_device_definition({'id': 'p', 'device_definition': {}}) is None
 assert gr.catalog_device_definition({'id': 'p'}) is None
+
+# a plugin whose "platforms" leaves out v4 has no top-level release: not listed, and no archive needed
+with tempfile.TemporaryDirectory() as root:
+    for pid, extra in (('a', {}), ('lin', {'platforms': ['linux-arm64']})):
+        os.makedirs(os.path.join(root, pid))
+        with open(os.path.join(root, pid, 'manifest.json'), 'w') as f:
+            json.dump(dict({'id': pid, 'name': pid, 'version': '1.0.0'}, **extra), f)
+    os.makedirs(os.path.join(root, 'dist'))
+    for name in ('a-plugin.tar.gz', 'lin-plugin-linux-arm64.tar.gz'):
+        open(os.path.join(root, 'dist', name), 'wb').close()
+    with open(os.path.join(root, 'repository.json'), 'w') as f:
+        json.dump({'plugins': []}, f)
+    argv, sys.argv = sys.argv, ['gen_repository.py', root, os.path.join(root, 'dist')]
+    try:
+        gr.main()
+    finally:
+        sys.argv = argv
+    listed = [p['id'] for p in json.load(open(os.path.join(root, 'repository.json')))['plugins']]
+    assert listed == ['a'], listed
 print('[+] gen_repository top level and next releases: all checks passed')

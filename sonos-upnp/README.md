@@ -20,6 +20,8 @@ With both a Sonos S1 and an S2 system at home, use IP addresses: each system lis
 rooms, so a room name may be looked for in the wrong one.
 
 A host name the Hub can resolve also works; it is used as it is, without the group layout.
+Its lookup gets half a second. When that fails, the last known address is used; with none, the next
+command after 5 s looks it up again.
 
 | Field | Default | What |
 |---|---|---|
@@ -82,11 +84,17 @@ speaker does not have (night mode on a Connect) is logged and skipped.
   summed and sent as one request, so a slow speaker lags but never overshoots. Seeks are summed
   the same way, and stop 1 s before the end of the track. A radio stream has no position:
   seeks are logged and skipped.
+- A newer command overrides steps that still wait: `SetVolume` drops the volume steps pressed before
+  it, and a skip, `Stop`, a favourite, an input, `Join:` or `Leave` drops the seeks.
 - A playlist can take a few seconds to add to the queue. Keys wait for it; volume and seek steps that
   waited more than 3 s are dropped.
 - A repeat that waited more than 1 s in the Hub's queue is dropped.
 - A request with no answer within 2 s is logged, and the commands and volume steps waiting for
   that speaker are dropped (no burst when it comes back). Other speakers' commands go on.
+- **Sequences.** The plugin answers every command, so a sequence step with `stopOnError` stops when
+  the speaker's address is missing, the command is unknown, too many commands wait, or the speaker
+  was away the last time it was asked and still does not answer. Otherwise the answer is that the
+  command was accepted, before the speaker has carried it out.
 - `max_volume` is checked against the volume the plugin last saw; a volume raised past it
   elsewhere is set back to it on the next volume up.
 - Nothing is stored on the Hub. Log: `/tmp/plugins/sonos-upnp.log`, one line per command.
@@ -112,8 +120,9 @@ a minute, so a changed State source takes up to a minute to count.
 
 ## Test
 
-`scripts/run_host_tests.sh` runs `test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks,
-timeouts) and `test_household.py` (a fake household of four speakers in two groups with a stereo
-pair: discovery, room names, coordinator routing, favourites, grouping, play modes, sound, a
-coordinator that changed, a speaker that moved, and Find speakers), and `test_state.py` (a fake Hub
-and two speakers: the state reports, and keys during a slow read).
+`scripts/run_host_tests.sh` runs `test_sonos_upnp.c` (a host name whose lookup fails),
+`test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks, timeouts, replies),
+`test_household.py` (a fake household of four speakers in two groups with a stereo pair: discovery,
+room names, coordinator routing, favourites, grouping, play modes, sound, a coordinator that
+changed, a speaker that moved, and Find speakers), and `test_state.py` (a fake Hub and two speakers:
+the state reports, and keys during a slow read).
