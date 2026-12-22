@@ -13,7 +13,7 @@ SHA-256). `ocf_dtls.h` is a client for that one cipher suite, ported from
 
 | Field | Value |
 |---|---|
-| Hostname / IP Address | the bar's address (give it a fixed lease) |
+| Hostname / IP Address | the bar's address (give it a fixed lease), or its name: looked up again when the bar stops answering |
 | Secure CoAP Port | the `port` of the `"sec": true` links in the bar's `/oic/res` (51879 on the HW-Q900T). It can change when the bar restarts. |
 | OCF Identity | the bar's credential identity, a UUID |
 | Pre-Shared Key | its key, 32 or 64 hex digits |
@@ -54,6 +54,8 @@ the bar only between keys, one request at a time.
   input (`InputHDMI1`), or one without a command whose own name matches (`HDMI 1`). An input the
   list does not have is reported as null. Without a list they are `HDMI1`, `HDMI2`, `Optical`,
   `Bluetooth` and `WiFi`.
+- A bar that does not answer is tried again twice, 2 s apart, and then reported unavailable; from then
+  on it is tried every 30 s.
 - Up to four soundbars.
 
 ## Replies
@@ -65,6 +67,6 @@ command, ok means the bar took it; it may switch a moment later (see above).
 ## Development
 
 - `test_fake_soundbar.py` runs the plugin against `fake_soundbar.c`, the bar's side of the
-  handshake and its resources (`scripts/run_host_tests.sh`).
+  handshake and its resources (`scripts/run_host_tests.sh`). `test_resolve.h` stands in for the name server there.
 - `tools/sb_probe.c` talks to a real bar from a Mac or PC: it only reads unless given `--write`.
   `tools/test_encoding.py` checks its requests byte for byte against smartthings-local.

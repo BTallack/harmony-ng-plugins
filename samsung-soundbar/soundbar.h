@@ -18,6 +18,7 @@
 #define SB_VOLSTEP "/sec/networkaudio/volumeUpDown"
 #define SB_VOLSTEP_KEY "x.com.samsung.networkaudio.volumeUpDown"
 #define SB_RTO_MS 600          /* the bar answers in 150-400 ms */
+#define SB_OPEN_MIN_MS 300     /* no handshake is started with less time left */
 #define SB_VOL_CACHE_MS 2000   /* a held volume key steps from the volume it last wrote */
 
 /* shortcut: the HW-Q900T's advertised lists; read supportedModes and
@@ -134,7 +135,7 @@ PLG_FN int sb_wait(const sb_t *s, int ms) {
 PLG_FN int sb_open(sb_t *s) {
     int wait = sb_wait(s, s->timeout_ms + 1000);
     if (s->c.up) return 0;
-    if (!wait) { s->c.err = "the bar did not answer in time"; return -1; }
+    if (wait < SB_OPEN_MIN_MS) { s->c.err = "the bar did not answer in time"; return -1; }
     return ocf_connect(&s->c, s->ip, s->port, s->src, s->id, s->idlen, s->psk, s->psklen, wait);
 }
 

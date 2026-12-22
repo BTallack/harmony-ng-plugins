@@ -25,6 +25,7 @@
 #endif
 
 #define OCF_DGRAM 1500
+#define OCF_HS_RTO_MS 400   /* the bar answers a handshake flight in under 100 ms; callers give 1 s or so */
 
 typedef struct {
     int fd, up;
@@ -214,7 +215,7 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
         dg[OCF_DGRAM], hm[512], master[48];
     size_t tsl = 0, clen = 0, flen, hlen = 0, hfill = 0;
     int st = 0, htype = -1, one = 1, fd;
-    unsigned rto = 1000;
+    unsigned rto = OCF_HS_RTO_MS;
     uint16_t next_rx = 0;
     uint64_t deadline = ocf_ms() + (uint64_t)timeout_ms, next_tx;
     struct sockaddr_in sa;
@@ -317,7 +318,7 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                     next_rx = (uint16_t)(ms + 1);
                     flen = ocf_client_hello(c, flight, crand, cookie, clen, ts, &tsl);
                     if (send(c->fd, flight, flen, 0) < 0) return ocf_abandon(c, "send failed");
-                    rto = 1000;
+                    rto = OCF_HS_RTO_MS;
                     next_tx = ocf_ms() + rto;
                     st = 1;
                     continue;
@@ -399,7 +400,7 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                     flen += ocf_hs(c, flight + flen, 20, verify, 12, ts, &tsl);
                     memset(skb, 0, sizeof skb); memset(pre, 0, sizeof pre); memset(kb, 0, sizeof kb);
                     if (send(c->fd, flight, flen, 0) < 0) return ocf_abandon(c, "send failed");
-                    rto = 1000;
+                    rto = OCF_HS_RTO_MS;
                     next_tx = ocf_ms() + rto;
                     st = 4;
                 } else if (mt == 20 && st == 5) {               /* server Finished, at epoch 1 */

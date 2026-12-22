@@ -7,7 +7,8 @@
  *   fake_soundbar <udp port> <psk hex>
  * Logs one line per event on stdout. SIGUSR1 forgets the session without a word (a reboot),
  * SIGHUP answers the next input write without switching (just powered on), SIGALRM loses the
- * answer to the next write, SIGVTALRM refuses the next write. */
+ * answer to the next write, SIGVTALRM refuses the next write, SIGPROF refuses the next handshake,
+ * SIGWINCH loses the next ClientHello. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -32,7 +33,9 @@ static char s_mode[64] = "hdmi1", s_smode[64] = "adaptive sound";   /* as big as
 static void on_usr1(int sig) { (void)sig; s_forget = 1; }
 static volatile sig_atomic_t s_slow;   /* SIGUSR2 toggles: answer after 300 ms, as the real bar */
 static void on_usr2(int sig) { (void)sig; s_slow = !s_slow; }
-static volatile sig_atomic_t s_deaf, s_lose, s_refuse;
+static volatile sig_atomic_t s_deaf, s_lose, s_refuse, s_refuse_hs, s_lose_hs;
+static void on_prof(int sig) { (void)sig; s_refuse_hs = 1; }
+static void on_winch(int sig) { (void)sig; s_lose_hs = 1; }
 static void on_vtalrm(int sig) { (void)sig; s_refuse = 1; }
 static void on_hup(int sig) { (void)sig; s_deaf = 1; }
 static void on_alrm(int sig) { (void)sig; s_lose = 1; }
@@ -72,6 +75,14 @@ static void on_handshake(const unsigned char *m, size_t n) {
     if (ml + 12 > n) return;
     if (m[0] == 1) {                                   /* ClientHello */
         size_t sid = body[34], cl = body[35 + sid];
+        if (s_lose_hs) { s_lose_hs = 0; printf("lost a ClientHello\n"); return; }
+        if (s_refuse_hs) {
+            s_refuse_hs = 0;
+            reset();
+            printf("refused a handshake\n");
+            say(out, ocf_record(&s, out, 21, (const unsigned char *)"\x02\x28", 2));
+            return;
+        }
         if (cl == 0) {                                 /* no cookie: ask for one */
             reset();
             memcpy(b, "\xFE\xFD\x03" "abc", 6);
@@ -262,6 +273,8 @@ int main(int argc, char **argv) {
     signal(SIGHUP, on_hup);
     signal(SIGALRM, on_alrm);
     signal(SIGVTALRM, on_vtalrm);
+    signal(SIGPROF, on_prof);
+    signal(SIGWINCH, on_winch);
     s_fd = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;

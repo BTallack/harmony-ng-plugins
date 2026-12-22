@@ -22,10 +22,12 @@
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <netdb.h>
+#include <sys/wait.h>
 #include "bearssl.h"
 #include <sanitizer/common_interface_defs.h>
 
 #define HUBFD 1000000   /* the plugin's own socket; any other fd is the bar's */
+#define NAMEFD 1000001  /* the pipe of a name lookup */
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 
 static uint64_t rs = 88172645463325252ULL, case_rs, now_ms = 1000000;
@@ -45,7 +47,7 @@ static int f_poll(struct pollfd *f, nfds_t n, int ms) {
     (void)n;
     if (++polls > 100000) { fprintf(stderr, "ERROR: a case never ends\n"); abort(); }
     f->revents = POLLIN;
-    if (f->fd == HUBFD ? hubq[0] != 0 : qn > 0) return 1;
+    if (f->fd == NAMEFD ? !one_in(4) : f->fd == HUBFD ? hubq[0] != 0 : qn > 0) return 1;
     now_ms += ms > 0 ? (uint64_t)ms : 0;
     return 0;
 }
@@ -78,7 +80,12 @@ static ssize_t f_sendto(int fd, const void *b, size_t n, int fl, const struct so
     return (ssize_t)n;
 }
 static ssize_t f_read(int fd, void *b, size_t n) {   /* /dev/urandom, repeatable */
-    (void)fd;
+    if (fd == NAMEFD) {
+        if (one_in(3)) return 0;
+        memset(b, 0, n);
+        snprintf(b, n, "192.0.2.%d", (int)(10 + rnd() % 6));
+        return (ssize_t)n;
+    }
     for (size_t i = 0; i < n; i++) ((unsigned char *)b)[i] = (unsigned char)rnd();
     return (ssize_t)n;
 }
@@ -88,6 +95,10 @@ static int f_clock(clockid_t c, struct timespec *t) {
     t->tv_nsec = (long)(now_ms % 1000) * 1000000;
     return 0;
 }
+/* a name lookup's child process: it always "answers", with an address, rubbish or nothing */
+static int f_pipe(int *p) { p[0] = NAMEFD; p[1] = NAMEFD; return 0; }
+static int f_close(int fd) { return fd == NAMEFD ? 0 : close(fd); }
+
 /* the server's write key, and a server Finished the fake bar knows */
 static void f_decinit(br_aes_ct_cbcdec_keys *k, const void *key, size_t n) {
     br_aes_ct_cbcenc_init(&srv_enc, key, n);
@@ -103,6 +114,11 @@ static void f_prf(void *dst, size_t len, const void *s, size_t sl, const char *l
 #define bind(a, b, c) f_ok()
 #define connect(a, b, c) f_ok()
 #define getaddrinfo(a, b, c, d) (-1)
+#define pipe f_pipe
+#define close f_close
+#define fork() 1
+#define kill(a, b) ((void)(a))
+#define waitpid(a, b, c) ((void)(a))
 #define poll f_poll
 #define recv f_recv
 #define send f_send
@@ -130,6 +146,7 @@ static const seed_t json[] = {
     MSG("VolumeUp", "release", ""), MSG("Volume", "tap", "\"value\":30,"), MSG("InputHDMI1", "tap", ""),
     MSG("InputBluetooth", "tap", ""), MSG("SoundAdaptive", "tap", ""), MSG("VolumeUp", "press", "\"ts\":999000,"),
     S("{\"device_id\":\"4\",\"command\":\"VolumeUp\",\"action\":\"repeat\",\"host\":\"192.0.2.10\"," CFG),
+    S("{\"id\":\"8\",\"device_id\":\"4\",\"command\":\"PowerOn\",\"host\":\"bar.lan\"," CFG),
     S("{\"command\":\"Mute\",\"host\":\"a-host-name-that-is-longer-than-the-sixty-three-characters-plg-parse-keeps\"," CFG)};
 static const seed_t cbor[] = {
     S("\xBF\x65value\xF5\xFF"), S("\xA1\x65value\xF4"), S("\xBF\x66volume\x18\x1E\x64mute\xF4\xFF"),
@@ -395,7 +412,7 @@ static void run_case(void) {
     for (int k = 1 + (int)(rnd() % 4); k; k--) {
         if (one_in(4)) {   /* a held key with its next repeat waiting */
             handle(HUBFD, (const char *)json[one_in(2) ? 5 : 6].b);
-            memcpy(hubq, json[N(json) - 2].b, json[N(json) - 2].n + 1);
+            memcpy(hubq, json[N(json) - 3].b, json[N(json) - 3].n + 1);
             if (one_in(2)) s_bar[0].sb.vol = -1;
             handle(HUBFD, (const char *)json[5].b);
         }

@@ -87,7 +87,7 @@ build_tv() {
     echo "[*] $d against a fake device"
     gcc -Wall -Werror -I"$ROOT/common" -I"$BEARSSL_DIR/inc" "$@" "$ROOT/$d/$src" "$LIB" -o "$WORK/$d"
     rm -rf "$WORK/${d}_e2e"
-    timeout 120 python3 "$ROOT/$d/$t" "$WORK/$d" "$WORK/${d}_e2e" || {
+    timeout 240 python3 "$ROOT/$d/$t" "$WORK/$d" "$WORK/${d}_e2e" || {
         echo "--- plugin log ---"; cat "$WORK/${d}_e2e/plugin.log"; exit 1; }
 }
 echo "[*] apple-tv self-check"
@@ -115,7 +115,8 @@ gcc -Wall -Werror -I"$BEARSSL_DIR/inc" "$ROOT/samsung-soundbar/fake_soundbar.c" 
 # the probe's self-check: record round trip, CBOR and the replay window (no network)
 gcc -Wall -Werror -I"$ROOT/samsung-soundbar" -I"$BEARSSL_DIR/inc" "$ROOT/samsung-soundbar/tools/sb_probe.c" "$LIB" -o "$WORK/sb_probe"
 "$WORK/sb_probe" --encode mute on > /dev/null
-build_tv samsung-soundbar samsung_soundbar.c test_fake_soundbar.py -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DHUB_API_PORT=18089 -DINVENTORY_MS=700
+build_tv samsung-soundbar samsung_soundbar.c test_fake_soundbar.py -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DHUB_API_PORT=18089 -DINVENTORY_MS=700 \
+    -include "$ROOT/samsung-soundbar/test_resolve.h" -DSB_RESOLVE=test_resolve
 echo "[*] ps5-remote self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/ps5-remote/test_ps5_remote.c" "$LIB" -o "$WORK/ps5_remote_selfcheck"

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """samsung-soundbar against fake_soundbar (DTLS-PSK CoAP on 127.0.0.1:25879). The plugin is built
 with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DHUB_API_PORT=18089 -DINVENTORY_MS=700; fake_soundbar.c
-is built next to it. The Hub's device list is served on 127.0.0.1:18089.
+is built next to it. The Hub's device list is served on 127.0.0.1:18089; host names come from files
+(test_resolve.h).
 Usage: test_fake_soundbar.py <plugin bin> <work>"""
 import http.server, json, os, queue, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -109,7 +110,7 @@ class Bar(Plugin):
         super().send(command, action, **dict({'device_id': '4'}, **fields))
 
 
-ENV = {'HARMONY_HUB_SOCKET': short + '/w/hub.sock'}
+ENV = {'HARMONY_HUB_SOCKET': short + '/w/hub.sock', 'SB_TEST_NAMES': short}
 p = Bar(BIN, short + '/w', 'samsung-soundbar', ENV)
 cfg = {'host': '127.0.0.1', 'port': PORT, 'identity': IDENTITY, 'psk': PSK}
 
@@ -207,6 +208,13 @@ try:
     check('a refused input: the Hub is told, and it is not sent again',
           [e for e in ev if e.startswith('POST')] == ['POST %s refused' % MODE]
           and {'id': '7', 'ok': False, 'reason': 'device refused the write'} in reports(0.1))
+    fake.send_signal(signal.SIGHUP)    # the input is not switched, and then a PowerOff fails
+    p.send('InputBluetooth', config=cfg)
+    events(0.3)
+    fake.send_signal(signal.SIGVTALRM)
+    p.send('PowerOff', config=cfg)
+    check('a PowerOff that failed still drops the wanted input: it would turn the bar on again',
+          [e for e in requests(events(2.5)) if e.startswith('POST')] == ['POST %s refused' % SWITCH])
     late = int(time.clock_gettime(time.CLOCK_MONOTONIC) * 1000) - 4000
     p.send('VolumeUp', id='8', ts=late, device_id='4', config=cfg)
     p.send('PowerOff', ts=late, device_id='4', config=cfg)
@@ -216,9 +224,15 @@ try:
           and {'id': '8', 'ok': False, 'reason': 'waited too long'} in reports(0.1))
 
     fake.send_signal(signal.SIGALRM)   # the bar takes the step, its answer is lost
+    reports(0.1)
     p.send('VolumeDown', device_id='4', config=cfg)
-    ev = requests(events(1.4))         # past the 1 s retransmit of other requests
+    ev = requests(events(1.4))         # past the retransmit of other requests
     check('a relative step whose answer is lost is not sent twice', ev == ['POST %s volumeDown' % STEP])
+    check('the state is read soon after a failed command', reported(lambda st: st[0].get('volume') == 0.98, 2.5))
+    events(2.2)                        # until the volume just read is too old to step from
+    fake.send_signal(signal.SIGALRM)
+    p.send('VolumeUp', device_id='4', config=cfg)
+    events(1.1)
     p.send('VolumeDown', device_id='4', config=cfg)
     ev = events(0.9)
     check('the next press opens a new session and steps',
@@ -230,6 +244,19 @@ try:
     ev = events(0.3)
     check('a lost session is reopened and the command still done',
           'established' in ev and requests(ev) == ['POST %s value=false' % SWITCH])
+
+    fake.send_signal(signal.SIGUSR1)
+    fake.send_signal(signal.SIGWINCH)  # and the first packet of the new handshake is lost
+    p.send('PowerOn', id='11', config=cfg)
+    check('a lost handshake packet is sent again within the 2 s', reply('11') == {'id': '11', 'ok': True}
+          and 'lost a ClientHello' in events(0.3))
+
+    fake.send_signal(signal.SIGUSR1)
+    fake.send_signal(signal.SIGPROF)
+    down = reported(lambda st: not st[0]['available'], 12)
+    ev = events(0.1, most=0.5)
+    check('one refused handshake does not make the bar unavailable',
+          not down and 'refused a handshake' in ev and 'established' in ev)
 
     fake.send_signal(signal.SIGUSR1)
     ev = events(0.1, most=8)
@@ -250,6 +277,15 @@ try:
     gone = reported([{'device': '4', 'available': False, 'power': 'unknown'}], 13)
     fake.send_signal(signal.SIGCONT)
     check('a bar that does not answer is reported unavailable, its power unknown', gone)
+
+    reported(lambda st: st[0]['available'])
+    fake.send_signal(signal.SIGSTOP)   # unplugged just after a state read: the next one is 5 s away
+    time.sleep(5.3)
+    p.send('PowerOff', id='12', config=cfg)
+    r12 = reply('12')
+    fake.send_signal(signal.SIGCONT)
+    check('a command that waits behind a state read is refused within the 2 s too', r12 and r12['ok'] is False)
+    events(1)
 
     reported(lambda st: st[0]['available'])   # the session is back
     fake.send_signal(signal.SIGSTOP)
@@ -334,6 +370,23 @@ try:
     check('its session is closed', 'close_notify' in events(0.1, most=1))
     HubApi.devices = [device('4')]
     check('and again once it is back', reported([on]))
+
+    def name(host, ip):
+        with open(os.path.join(short, host), 'w') as f:
+            f.write(ip)
+    name('bar', '127.0.0.2')
+    HubApi.devices = [device('4', host='bar')]
+    check('a host name is looked up', reported([{'device': '4', 'available': False, 'power': 'unknown'}]))
+    name('bar', '127.0.0.1')
+    check('and again when the bar does not answer: it may have a new address', reported([on]))
+    HubApi.devices = [device('4'), device('5', host='slow')]
+    reported(lambda st: len(st) == 2)
+    late = []
+    for i in range(8):
+        p.send('MuteOff', id='m%d' % i, config=cfg)
+        late += [] if reply('m%d' % i, 1.5) else [i]
+        time.sleep(0.3)
+    check('a name server that does not answer for one bar does not hold up another', not late)
     HubApi.devices = [device('4', psk='ffeeddccbbaa99887766554433221100')]
     check('new settings in the list are used at once', reported([{'device': '4', 'available': False, 'power': 'unknown'}]))
 finally:
