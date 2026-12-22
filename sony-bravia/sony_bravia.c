@@ -20,6 +20,11 @@ static const char *s_data;
 #ifndef BRAVIA_STATE_INTERVAL_MS
 #define BRAVIA_STATE_INTERVAL_MS 15000
 #endif
+/* A TV that does not answer costs up to HTTP_MS while keys wait: it is polled less often, the
+ * gap doubling from 2 intervals up to this, until it answers or takes a key again */
+#ifndef BRAVIA_OFFLINE_MAX_MS
+#define BRAVIA_OFFLINE_MAX_MS 120000
+#endif
 typedef struct {
     char device_id[64];
     char host[64];
@@ -27,6 +32,8 @@ typedef struct {
 } bravia_dev_t;
 static bravia_dev_t s_devs[BRAVIA_MAX_DEVS], s_listed[BRAVIA_MAX_DEVS]; /* s_listed: the list being read */
 static int s_ndevs, s_nlisted;
+static int s_misses[BRAVIA_MAX_DEVS];        /* polls in a row the TV did not answer */
+static uint64_t s_skip_until[BRAVIA_MAX_DEVS]; /* not polled before this: it was not answering */
 static inv_t s_inv = {.fd = -1};
 static int s_quiet; /* a state poll: a TV that is off the network is no news every 15 s */
 static uint64_t s_session;
@@ -48,7 +55,11 @@ static void inv_device(const char *dev, const char *cfg) {
 
 /* The whole list was read: it replaces the devices known until now */
 static void inv_done(void) {
-    if (s_nlisted != s_ndevs || memcmp(s_listed, s_devs, sizeof(s_devs)) != 0) s_last_state_ms = 0;
+    if (s_nlisted != s_ndevs || memcmp(s_listed, s_devs, sizeof(s_devs)) != 0) {
+        s_last_state_ms = 0;
+        memset(s_misses, 0, sizeof(s_misses));
+        memset(s_skip_until, 0, sizeof(s_skip_until));
+    }
     memcpy(s_devs, s_listed, sizeof(s_devs));
     s_ndevs = s_nlisted;
 }
@@ -163,6 +174,16 @@ static int do_power(const char *host, const char *psk, const char *cmd, const ch
     return 0;
 }
 
+/* The TV at host answered a key: poll it again at the next report */
+static void answered(const char *host) {
+    for (int i = 0; i < s_ndevs; i++) {
+        if (strcmp(s_devs[i].host, host) == 0) {
+            s_misses[i] = 0;
+            s_skip_until[i] = 0;
+        }
+    }
+}
+
 static void report_states(int fd) {
     if (s_ndevs <= 0) return;
     uint64_t now = plg_mono_ms();
@@ -171,10 +192,20 @@ static void report_states(int fd) {
     size_t pos = 0;
     states[pos++] = '[';
     for (int i = 0; i < s_ndevs && pos + 160 < sizeof(states); i++) {
-        char st[16];
-        s_quiet = 1;
-        power_status(s_devs[i].host, s_devs[i].psk, st, sizeof(st));
-        s_quiet = 0;
+        char st[16] = "";
+        if (now >= s_skip_until[i]) {
+            s_quiet = 1;
+            power_status(s_devs[i].host, s_devs[i].psk, st, sizeof(st));
+            s_quiet = 0;
+            if (st[0]) {
+                s_misses[i] = 0;
+                s_skip_until[i] = 0;
+            } else {
+                uint64_t gap = (uint64_t)BRAVIA_STATE_INTERVAL_MS << (s_misses[i] < 6 ? s_misses[i] + 1 : 7);
+                if (s_misses[i] < 100) s_misses[i]++;
+                s_skip_until[i] = plg_mono_ms() + (gap < BRAVIA_OFFLINE_MAX_MS ? gap : BRAVIA_OFFLINE_MAX_MS);
+            }
+        }
         const char *pwr = strcmp(st, "active") == 0 ? "on" : strcmp(st, "standby") == 0 ? "off" : "unknown";
         int avail = st[0] ? 1 : 0;
         char id_esc[96];
@@ -215,7 +246,10 @@ static void handle(int fd, const char *buf) {
         char code[32];
         ircc_code(k, code, sizeof(code));
         int rc = send_ircc(m.host, psk, code);
-        if (rc == 0) wol_learn(s_data, m.host);
+        if (rc == 0) {
+            wol_learn(s_data, m.host);
+            answered(m.host);
+        }
         plg_reply(fd, &m, rc == 0, rc == 0 ? NULL : "TV did not accept IRCC command");
         return;
     }
@@ -233,7 +267,10 @@ static void handle(int fd, const char *buf) {
             rc = do_power(m.host, psk, plg_streq(cmd, "Power") ? "PowerToggle" : cmd, mac);
         }
         plg_reply(fd, &m, rc == 0, rc == 0 ? NULL : err);
-        if (rc == 0) report_states(fd);
+        if (rc == 0) {
+            answered(m.host);
+            report_states(fd);
+        }
     } else if (plg_prefix(cmd, "ircc:")) {
         plg_json_escape(cmd + 5, esc, sizeof(esc));
         rc = send_ircc(m.host, psk, esc);

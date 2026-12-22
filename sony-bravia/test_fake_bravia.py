@@ -16,6 +16,8 @@ KNOWN = {'Home': 'AAAAAQAAAAEAAABgAw==', 'Back': 'AAAAAgAAAJcAAAAjAw==', 'Up': '
 
 class TV:
     power = 'active'
+    offline = False  # answers nothing but 503
+    polls = 0        # getPowerStatus requests
     ircc = queue.Queue()
     rpc = queue.Queue()
 
@@ -34,12 +36,20 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(403)
             self.end_headers()
             return
+        if TV.offline:
+            if 'getPowerStatus' in body:
+                TV.polls += 1
+            self.send_response(503)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         out = b''
         if self.path == '/sony/IRCC':
             TV.ircc.put(re.search('<IRCCCode>(.*)</IRCCCode>', body).group(1))
         else:
             m = json.loads(body)
             if m['method'] == 'getPowerStatus':
+                TV.polls += 1
                 out = json.dumps({'result': [{'status': TV.power}], 'id': 1}).encode()
             else:
                 TV.rpc.put((self.path, m['method'], m['params'][0] if m['params'] else None))
@@ -145,6 +155,23 @@ try:
     got = reports(4)
     check('state source plugin: power reported, repeated, for that device only',
           len(got) >= 2 and all(s == [{'device': '1', 'available': True, 'power': 'off'}] for s in got))
+
+    # a TV that does not answer is polled less often (each poll can cost HTTP_MS while keys wait)
+    TV.offline = True
+    reports(1.5)
+    TV.polls = 0
+    got = reports(7)
+    check('a TV that does not answer: reported unavailable',
+          got and all(s == [{'device': '1', 'available': False, 'power': 'unknown'}] for s in got))
+    check('and polled less often than each report (%d polls, %d reports)' % (TV.polls, len(got)),
+          len(got) >= 4 and TV.polls <= 3)
+    TV.offline = False
+    TV.polls = 0
+    p.send('Home', config=cfg)
+    TV.get(TV.ircc)
+    got = reports(2)
+    check('a key it takes: polled again at once',
+          TV.polls >= 1 and got and got[-1] == [{'device': '1', 'available': True, 'power': 'off'}])
     del hub_devices[0]['stateSource']
     reports(2)
     check('back to assumed: no more reports', reports(3) == [])

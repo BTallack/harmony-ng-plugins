@@ -33,7 +33,9 @@ No pairing: the key is the authentication. A wrong key is logged as refused.
 ## State
 
 A device whose state source on the Hub is the plugin (`"stateSource": "plugin"`) has its power
-reported every 15 s, from the start of the plugin. Other devices are not polled.
+reported every 15 s, from the start of the plugin. Other devices are not polled. A TV that does
+not answer is asked less often, every 30 s and then up to every 2 minutes, until it answers or
+takes a key.
 
 Bravia models with Android TV or Google TV also work with the `android-tv` plugin (apps by name,
 no key to set); this plugin needs no pairing and gives discrete power and inputs.
