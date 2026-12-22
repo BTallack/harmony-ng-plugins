@@ -136,6 +136,20 @@ PLG_FN void ps5_session_init(ps5_session_t *s) {
     s->state = PS5_SESS_CLOSED;
 }
 
+PLG_FN const char *ps5_sess_state_name(ps5_sess_state_t st) {
+    switch (st) {
+        case PS5_SESS_CLOSED:        return "CLOSED";
+        case PS5_SESS_WAIT_CTRL:     return "WAIT_CTRL";
+        case PS5_SESS_TK_INIT:       return "TK_INIT";
+        case PS5_SESS_TK_COOKIE:     return "TK_COOKIE";
+        case PS5_SESS_TK_BIG:        return "TK_BIG";
+        case PS5_SESS_TK_STREAMINFO: return "TK_STREAMINFO";
+        case PS5_SESS_CONNECTED:     return "CONNECTED";
+        case PS5_SESS_ERROR:         return "ERROR";
+        default:                     return "UNKNOWN";
+    }
+}
+
 PLG_FN void ps5_session_set_err(ps5_session_t *s, const char *msg) {
     if (s->state == PS5_SESS_ERROR) return;
     snprintf(s->last_err, sizeof(s->last_err), "%s", msg ? msg : "Session error");
@@ -283,11 +297,11 @@ PLG_FN int ps5_tk_send_congestion(ps5_session_t *s, uint16_t received, uint16_t 
 }
 
 PLG_FN int ps5_tk_send_message_data(ps5_session_t *s, uint16_t channel, const uint8_t *pb, size_t pb_len) {
-    if (pb_len > 1400) return -1;
+    if (pb_len > 1440) return -1;
     uint64_t key_pos = 0;
     if (ps5_tk_advance_key_pos(s, pb_len, &key_pos) != 0) return -1;
 
-    uint8_t pkt[26 + 1400];
+    uint8_t pkt[26 + 1440];
     memset(pkt, 0, 26);
     pkt[0] = PS5_PKT_CONTROL;
     ps5_put_u32_be(pkt + 1, s->tag_remote);
@@ -358,8 +372,10 @@ PLG_FN int ps5_tk_send_big(ps5_session_t *s) {
     pb_put_bytes(&tp, 2, big_pb, bp.len);
     if (tp.err) return -1;
 
-    /* ls_b64 can push BIG slightly over 1350 bytes; fragment across mtu=1400 if ever needed */
-    if (tp.len + 26 <= 1400) {
+    /* Send BIG unfragmented up to the advertised mtu=1454 (max sid_len=79 -> 1436 bytes). */
+    printf("[*] %s: Takion sending BIG (len=%zu, sid_len=%zu)\n",
+           PS5_PLUGIN_ID, tp.len + 26, strlen(s->session_id));
+    if (tp.len + 26 <= 1454) {
         return ps5_tk_send_message_data(s, 1, tk_pb, tp.len);
     }
     size_t first_chunk = 1400 - 26;
@@ -368,7 +384,7 @@ PLG_FN int ps5_tk_send_big(ps5_session_t *s) {
     pkt[0] = PS5_PKT_CONTROL;
     ps5_put_u32_be(pkt + 1, s->tag_remote);
     pkt[13] = PS5_CHUNK_DATA;
-    pkt[14] = 0; /* non-final fragment */
+    pkt[14] = 0x02; /* non-final begin fragment */
     ps5_put_u16_be(pkt + 15, (uint16_t)(4 + 9 + first_chunk));
     ps5_put_u32_be(pkt + 17, s->seq_local++);
     ps5_put_u16_be(pkt + 21, 1);
@@ -380,7 +396,7 @@ PLG_FN int ps5_tk_send_big(ps5_session_t *s) {
     pkt[0] = PS5_PKT_CONTROL;
     ps5_put_u32_be(pkt + 1, s->tag_remote);
     pkt[13] = PS5_CHUNK_DATA;
-    pkt[14] = 1;
+    pkt[14] = 0x01; /* final end fragment */
     ps5_put_u16_be(pkt + 15, (uint16_t)(4 + 9 + rem));
     ps5_put_u32_be(pkt + 17, s->seq_local++);
     ps5_put_u16_be(pkt + 21, 1);
@@ -670,8 +686,13 @@ PLG_FN int ps5_session_open(ps5_session_t *s, const char *host, int sess_port, i
     char srv_type_b64[48] = "";
     uint8_t srv_type_enc[16], srv_type_dec[16];
     ps5_http_header((const char *)s->ctrl_rx, "RP-Server-Type", srv_type_b64, sizeof(srv_type_b64));
-    if (srv_type_b64[0] && ps5_base64_decode(srv_type_b64, srv_type_enc, sizeof(srv_type_enc)) == 16) {
-        ps5_rpcrypt_crypt(&s->rc, s->ctrl_ctr_remote++, srv_type_enc, srv_type_dec, sizeof(srv_type_dec), 0);
+    if (srv_type_b64[0]) {
+        int st_dec_len = ps5_base64_decode(srv_type_b64, srv_type_enc, sizeof(srv_type_enc));
+        if (st_dec_len == 16) {
+            ps5_rpcrypt_crypt(&s->rc, s->ctrl_ctr_remote++, srv_type_enc, srv_type_dec, sizeof(srv_type_dec), 0);
+        } else {
+            printf("[*] %s: unexpected RP-Server-Type decoded len=%d\n", PS5_PLUGIN_ID, st_dec_len);
+        }
     }
 
     /* Shift any pre-buffered ctrl frames left */
@@ -727,7 +748,10 @@ PLG_FN void ps5_session_handle_ctrl_frame(ps5_session_t *s, uint16_t type, uint8
             memcpy(s->session_id, payload + 1, slen);
             s->session_id[slen] = '\0';
             s->have_session_id = 1;
+            printf("[*] %s: ctrl SESSION_ID received (len=%zu)\n", PS5_PLUGIN_ID, slen);
             ps5_ctrl_send_post_session_id(s);
+        } else {
+            printf("[-] %s: ctrl SESSION_ID empty (len=%zu)\n", PS5_PLUGIN_ID, len);
         }
     } else if (type == PS5_CTRL_LOGIN_PIN_REQ) {
         s->login_pin_requested = 1;
@@ -747,12 +771,20 @@ PLG_FN void ps5_session_handle_ctrl_frame(ps5_session_t *s, uint16_t type, uint8
         s->keyboard_open = 1;
     } else if (type == PS5_CTRL_KEYBOARD_CLOSE) {
         s->keyboard_open = 0;
+    } else if (s->state == PS5_SESS_WAIT_CTRL) {
+        printf("[*] %s: ctrl frame type=0x%04x len=%zu (state=WAIT_CTRL)\n", PS5_PLUGIN_ID, type, len);
     }
 }
 
 PLG_FN void ps5_session_handle_tk_data(ps5_session_t *s, const uint8_t *pb, size_t pb_len) {
     ps5_tk_parsed_t msg;
-    if (ps5_tk_decode(pb, pb_len, &msg) != 0) return;
+    if (ps5_tk_decode(pb, pb_len, &msg) != 0) {
+        if (s->state != PS5_SESS_CONNECTED) {
+            printf("[-] %s: failed decoding Takion message (state=%s, len=%zu)\n",
+                   PS5_PLUGIN_ID, ps5_sess_state_name(s->state), pb_len);
+        }
+        return;
+    }
 
     if (msg.type == TK_MSG_BANG && s->state == PS5_SESS_TK_BIG) {
         if (!msg.version_accepted || !msg.encrypted_key_accepted || msg.ecdh_pub_len < 65 || msg.ecdh_sig_len != 32) {
@@ -775,6 +807,7 @@ PLG_FN void ps5_session_handle_tk_data(ps5_session_t *s, const uint8_t *pb, size
         s->key_pos_local = 0;
         s->state = PS5_SESS_TK_STREAMINFO;
         s->state_enter_ms = plg_mono_ms();
+        printf("[*] %s: Takion BANG accepted, waiting for STREAMINFO\n", PS5_PLUGIN_ID);
     } else if (msg.type == TK_MSG_STREAMINFO && s->state == PS5_SESS_TK_STREAMINFO) {
         (void)ps5_tk_send_streaminfo_ack(s);
         (void)ps5_tk_send_controller_conn(s);
@@ -789,6 +822,9 @@ PLG_FN void ps5_session_handle_tk_data(ps5_session_t *s, const uint8_t *pb, size
         snprintf(ebuf, sizeof(ebuf), "PS5 disconnected session: %s",
                  msg.disconnect_reason[0] ? msg.disconnect_reason : "remote disconnect");
         ps5_session_set_err(s, ebuf);
+    } else if (s->state != PS5_SESS_CONNECTED) {
+        printf("[*] %s: ignoring Takion msg type=%u in state=%s (len=%zu)\n",
+               PS5_PLUGIN_ID, msg.type, ps5_sess_state_name(s->state), pb_len);
     }
 }
 
@@ -807,7 +843,13 @@ PLG_FN void ps5_session_handle_udp(ps5_session_t *s, uint8_t *pkt, size_t len) {
         uint32_t kpos = ps5_get_u32_be(pkt + 9);
         memset(pkt + 5, 0, 8);
         ps5_gkcrypt_gmac(&s->gk_remote, kpos, pkt, len, exp_mac);
-        if (ps5_ct_memcmp(got_mac, exp_mac, 4) != 0) return;
+        if (ps5_ct_memcmp(got_mac, exp_mac, 4) != 0) {
+            if (s->state != PS5_SESS_CONNECTED) {
+                printf("[-] %s: Takion UDP GMAC mismatch (state=%s, len=%zu, kpos=%u)\n",
+                       PS5_PLUGIN_ID, ps5_sess_state_name(s->state), len, kpos);
+            }
+            return;
+        }
     }
 
     uint8_t chunk = pkt[13];
@@ -826,10 +868,12 @@ PLG_FN void ps5_session_handle_udp(ps5_session_t *s, uint8_t *pkt, size_t len) {
         s->state_enter_ms = plg_mono_ms();
         s->retry_count = 0;
         s->next_retry_ms = s->state_enter_ms + 1500;
+        printf("[*] %s: Takion INIT_ACK received, sending COOKIE\n", PS5_PLUGIN_ID);
         (void)ps5_tk_send_cookie(s);
     } else if (chunk == PS5_CHUNK_COOKIE_ACK && s->state == PS5_SESS_TK_COOKIE) {
         s->state = PS5_SESS_TK_BIG;
         s->state_enter_ms = plg_mono_ms();
+        printf("[*] %s: Takion COOKIE_ACK received, starting BIG handshake\n", PS5_PLUGIN_ID);
         if (ps5_tk_send_big(s) != 0) {
             ps5_session_set_err(s, "Failed sending Takion BIG handshake");
         }
@@ -839,6 +883,9 @@ PLG_FN void ps5_session_handle_udp(ps5_session_t *s, uint8_t *pkt, size_t len) {
         s->seq_remote = rseq;
         if (dtype == 0 && clen > 9) {
             ps5_session_handle_tk_data(s, cbody + 9, clen - 9);
+        } else if (dtype != 0 && s->state != PS5_SESS_CONNECTED) {
+            printf("[*] %s: skipping Takion DATA dtype=%u (state=%s, clen=%zu)\n",
+                   PS5_PLUGIN_ID, dtype, ps5_sess_state_name(s->state), clen);
         }
         (void)ps5_tk_send_data_ack(s, rseq);
     }
@@ -932,7 +979,19 @@ PLG_FN void ps5_session_pump(ps5_session_t *s) {
         (void)ps5_tk_send_cookie(s);
     } else if ((s->state == PS5_SESS_WAIT_CTRL || s->state == PS5_SESS_TK_BIG ||
                 s->state == PS5_SESS_TK_STREAMINFO) && now - s->state_enter_ms > 5000) {
-        ps5_session_set_err(s, "PS5 Remote Play handshake timed out");
+        char ebuf[192];
+        if (s->state == PS5_SESS_WAIT_CTRL) {
+            snprintf(ebuf, sizeof(ebuf),
+                     "PS5 Remote Play handshake timed out in WAIT_CTRL (session_id=%d, pin_req=%d, login_ok=%d)",
+                     s->have_session_id, s->login_pin_requested, s->login_ok);
+        } else if (s->state == PS5_SESS_TK_BIG) {
+            snprintf(ebuf, sizeof(ebuf),
+                     "PS5 Remote Play handshake timed out in TK_BIG waiting for BANG");
+        } else {
+            snprintf(ebuf, sizeof(ebuf),
+                     "PS5 Remote Play handshake timed out in TK_STREAMINFO waiting for STREAMINFO");
+        }
+        ps5_session_set_err(s, ebuf);
         return;
     }
 
