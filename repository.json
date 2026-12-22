@@ -486,39 +486,39 @@
     {
       "id": "ps5-remote",
       "name": "PlayStation 5 Remote Play",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin.tar.gz",
-      "sha256": "5506c7ab8b63352eebecaa2ef4f5bbb53bb7b1b3d3bc280506f8a9f66e22f46d",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin.tar.gz",
+      "sha256": "b2850c820a9f9b57a3cece9867903ad5ecb7e06259d710400093e2e4ad9a93c4",
       "next": [
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-v4-time64.tar.gz",
-          "sha256": "4d5a3404500e63f7816c96f962b37dc3d8e0f542ea0930541622707ba5bb75c7",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-v4-time64.tar.gz",
+          "sha256": "e5d82a3510566f6fe8af2e89441347c35f6402faf3250b25d707ce6170c1bd74",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-arm64.tar.gz",
-          "sha256": "5ba2fd182bd74cad6d06838066c8b43302cbd392d5208fe796ba417b3fc522bd",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-linux-arm64.tar.gz",
+          "sha256": "bdf08184c7fb5bad61a4b16f7e36275a82204fce0c60dfdabdb0653e024198f9",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-armhf.tar.gz",
-          "sha256": "7aca137e4348ce06b78653a4c7c65015668167bbda33b88d26b2f51aaf2f175f",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-linux-armhf.tar.gz",
+          "sha256": "0333c0888ccc43d0e0000a419e3381c0525fda34d068130c3d454ba90be0492e",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-x86_64.tar.gz",
-          "sha256": "f937b58cc39284297ea2bca7c24b32182ba66e76a57f6e7db0d092c49b999e58",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-linux-x86_64.tar.gz",
+          "sha256": "c7f293b9f743860458d72dabd9aef1dc1b77d03c4dcf5fca5868744a9da035a5",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
