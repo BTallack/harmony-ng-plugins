@@ -534,10 +534,7 @@ static void send_held(void) {
         char cmd[128];
         snprintf(cmd, sizeof(cmd), "%s", d->src_held);
         int held;
-        if (source(d, cmd, &held) == 0) {
-            s_dirty |= d->report;
-            if (d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
-        }
+        if (source(d, cmd, &held) == 0 && d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
     }
 }
 
@@ -574,11 +571,16 @@ static void handle(int fd, const char *buf) {
         int max = (int)plg_json_num(buf, "max_volume", 100, 0, 100);
         int v = m.value < 0 ? 0 : m.value > max ? max : (int)m.value;
         snprintf(cmd, sizeof(cmd), "setPlayerCmd:vol:%d", v);
-        if ((rc = wiim_cmd(d, cmd)) == 0) d->volume = v;
+        if ((rc = wiim_cmd(d, cmd)) == 0 && d->volume != v) {
+            d->volume = v;
+            s_dirty |= d->report;
+        }
     } else if (plg_streq(c, "MuteToggle")) {
         if (d->muted < 0 || plg_mono_ms() - d->status_at > VOLUME_FRESH_MS) read_status(d);
-        if (d->muted >= 0 && (rc = wiim_cmd(d, d->muted ? "setPlayerCmd:mute:0" : "setPlayerCmd:mute:1")) == 0)
+        if (d->muted >= 0 && (rc = wiim_cmd(d, d->muted ? "setPlayerCmd:mute:0" : "setPlayerCmd:mute:1")) == 0) {
             d->muted = !d->muted;
+            s_dirty |= d->report;
+        }
     } else if (plg_streq(c, "PowerOn")) {
         rc = 0; /* always on: nothing to send */
     } else if (plg_streq(c, "PowerOff")) {
@@ -611,7 +613,10 @@ static void handle(int fd, const char *buf) {
                 } else {
                     if (plg_streq(sc, "setPlayerCmd:pause") || plg_streq(sc, "setPlayerCmd:stop")) d->src_held[0] = '\0';
                     rc = wiim_cmd(d, sc);
-                    if (rc == 0 && plg_prefix(sc, "setPlayerCmd:mute:")) d->muted = sc[18] == '1';
+                    if (rc == 0 && plg_prefix(sc, "setPlayerCmd:mute:") && d->muted != (sc[18] == '1')) {
+                        d->muted = sc[18] == '1';
+                        s_dirty |= d->report;
+                    }
                 }
                 break;
             }
@@ -623,10 +628,9 @@ static void handle(int fd, const char *buf) {
         return;
     }
     if (held) printf("[*] " ID ": %s %s waits (source switches are spaced %d ms)\n", d->host, c, SOURCE_GAP_MS);
-    if (rc == 0 && !held) {
-        s_dirty |= d->report;
-        if (d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
-    }
+    /* no report now: it would carry the old state and hold the real change back REPORT_GAP_MS.
+     * The state is read again AFTER_CMD_MS later, and that read reports what changed. */
+    if (rc == 0 && !held && d->report) d->next_poll = plg_mono_ms() + AFTER_CMD_MS;
     plg_reply(fd, &m, rc == 0, rc == 0 ? "" : d->available || !d->known ? "the device refused or did not answer" : "offline");
 }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """wiim against a fake WiiM (LinkPlay HTTP API over TLS, kept alive as lighttpd does) and a fake
 Hub (its device list on 127.0.0.1:18089 and its report socket). The plugin is built with
--DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 -DHEARTBEAT_MS=3000
+-DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 -DHEARTBEAT_MS=4000
 -DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000.
 Usage: test_fake_wiim.py <bin> <work>"""
 import http.server, json, os, socket, ssl, sys, threading, time
@@ -177,6 +177,17 @@ check('volume 0.20, idle, Chromecast', s and s['volume'] == 0.2 and s['playing']
 print('[*] commands')
 check('Play', reply(send('Play'))['ok'] and 'setPlayerCmd:resume' in wiim.calls)
 check('state follows Play', wait_for(lambda: (last_state() or {}).get('playing') == 'playing', 5))
+k = len(reports)
+wait_for(lambda: len(reports) > k, 5)
+time.sleep(2.2)  # REPORT_GAP_MS has passed, the next heartbeat (HEARTBEAT_MS 4 s here) is 1.8 s away
+k, t0 = len(reports), time.time()
+reply(send('Pause'))
+check('state follows Pause', wait_for(lambda: (last_state() or {}).get('playing') == 'paused', 5))
+after = [s['playing'] for r in reports[k:] for s in r['states'] if s['device'] == '7']
+check('the first report after a command has the new state, not the old one', after[:1] == ['paused'])
+check('the new state within 1.5 s', time.time() - t0 < 1.5)
+reply(send('Play'))
+wait_for(lambda: (last_state() or {}).get('playing') == 'playing', 5)
 wiim.calls.clear()
 r = send('VolumeUp', 'press')
 check('VolumeUp press steps 2', reply(r)['ok'] and wait_for(lambda: wiim.vol == 22))
@@ -269,7 +280,7 @@ check('command to an offline device fails', reply(send('Play'))['ok'] is False)
 
 print('[*] heartbeat and stop')
 k = len(reports)
-time.sleep(3.5)
+time.sleep(4.5)
 check('heartbeat', len(reports) > k)
 check('stops on SIGTERM', p.stop() == 0)
 hub.shutdown()
