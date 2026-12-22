@@ -142,8 +142,14 @@ version to publish a change.
 
 ## How to Create a Plugin
 
+First check that a plugin is the right place. Values for one model (ports, payloads, IR codes, a
+Bluetooth identity) go in a [device template](devices/README.md); code for one kind of device (a
+protocol, pairing, state reports) goes in a plugin. When neither can do what a device needs, the
+Hub gets a small generic change first: see
+[Where a change belongs](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/PLUGINS.md#where-a-change-belongs-core-template-or-plugin) in the Harmony-NG plugin guide.
+
 Start from [`template/`](template/README.md): a working plugin on the shared headers in
-`common/`, with its test. See the full [**Harmony-NG Plugin Architecture & Developer Guide**](https://github.com/iranl/harmony-ng/blob/main/docs/PLUGINS.md).
+`common/`, with its test. See the full [**Harmony-NG Plugin Architecture & Developer Guide**](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/PLUGINS.md).
 
 ### 1. Requirements
 - Atheros AR9330 MIPS 24Kc (big-endian) compatibility.
