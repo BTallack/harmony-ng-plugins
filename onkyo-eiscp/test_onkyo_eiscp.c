@@ -348,6 +348,76 @@ static void test_inputs(void) {
     printf("  PASS input name mapping\n");
 }
 
+/* a description as the receiver sends it, longer than the receive buffer */
+static size_t nri_packet(const char *selectors, char *out, size_t out_sz) {
+    static char xml[9000];
+    int n = snprintf(xml, sizeof(xml), "!1NRI<?xml version=\"1.0\" encoding=\"utf-8\"?><response status=\"ok\"><selectorlist>%s</selectorlist>", selectors);
+    while (n < 8000) n += snprintf(xml + n, sizeof(xml) - (size_t)n, "<control id=\"Bass %d\" value=\"1\" />", n);
+    snprintf(xml + n, sizeof(xml) - (size_t)n, "</response>\x1a\r\n");
+    return packet_msg(xml, out, out_sz);
+}
+
+static void test_receiver_names(void) {
+    static onkyo_dev_t d;
+    static char buf[20000];
+    char name[64];
+    const char *sel =
+        "<selector id=\"11\" value=\"1\" name=\"Apple TV\" zone=\"07\" iconid=\"11\" />"
+        "<selector id=\"2b\" value=\"1\" name=\" R&amp;B &quot;x&quot; \" />"
+        "<selector id=\"23\" value=\"1\" name=\"\xc3\x89t\xc3\xa9\" />"
+        "<selector id=\"02\" value=\"1\" name=\"  \" />"               /* empty */
+        "<selector id=\"01\" value=\"1\" name=\"bad \xff\" />"        /* not UTF-8 */
+        "<selector id=\"05\" value=\"1\" name=\"0123456789012345678901234567890123456789012345678901234567890123\" />"
+        "<selector id=\"80\" value=\"1\" name=\"Source\" />"
+        "<selector value=\"1\" name=\"no id\" /><selector id=\"zz\" name=\"bad id\" />";
+    size_t n = nri_packet(sel, buf, sizeof(buf));
+    n += packet_msg("!1SLI11\x1a\r\n", buf + n, sizeof(buf) - n);
+    /* whole, and cut into pieces of every size: the message behind it is not lost */
+    for (size_t step = 1; step <= n; step = step < 20 ? step + 1 : step * 3) {
+        memset(&d, 0, sizeof(d));
+        d.sock = 42;
+        dev_reset_state(&d);
+        for (size_t i = 0; i < n; i += step) dev_rx_feed(&d, buf + i, n - i < step ? n - i : step);
+        assert(d.nnames == 3 && d.selector == 0x11 && d.rx_len == 0 && !d.nri_left);
+    }
+    assert(input_name_for(&d, 0x11, name, sizeof(name)) == 0 && strcmp(name, "Apple TV") == 0);
+    assert(input_name_for(&d, 0x2b, name, sizeof(name)) == 0 && strcmp(name, "R&B \"x\"") == 0);
+    assert(input_name_for(&d, 0x23, name, sizeof(name)) == 0 && strcmp(name, "\xc3\x89t\xc3\xa9") == 0);
+    assert(input_name_for(&d, 0x02, name, sizeof(name)) == 0 && strcmp(name, "Game") == 0);
+    assert(input_name_for(&d, 0x01, name, sizeof(name)) == 0 && strcmp(name, "CBL/SAT") == 0);
+    assert(input_name_for(&d, 0x05, name, sizeof(name)) == 0 && strcmp(name, "PC") == 0);
+
+    /* with a list: the entry whose command selects the input, else one with the receiver's name */
+    snprintf(d.inputs[0], 64, "Movies");
+    d.input_sel[0] = 0x11 + 1;
+    snprintf(d.inputs[1], 64, "\xc3\x89t\xc3\xa9");
+    snprintf(d.inputs[2], 64, "TV"); /* its command selects SLI 12: no TV/CD (23) */
+    d.input_sel[2] = 0x12 + 1;
+    d.ninputs = 3;
+    assert(input_name_for(&d, 0x11, name, sizeof(name)) == 0 && strcmp(name, "Movies") == 0);
+    assert(input_name_for(&d, 0x23, name, sizeof(name)) == 0 && strcmp(name, "\xc3\x89t\xc3\xa9") == 0);
+    assert(input_name_for(&d, 0x2b, name, sizeof(name)) == -1);
+    d.nnames = 0;
+    assert(input_name_for(&d, 0x23, name, sizeof(name)) == -1);
+
+    /* a renamed input counts; one that never ends is given up, what follows is read */
+    s_report_dirty = 0;
+    n = nri_packet("<selector id=\"11\" name=\"Den\" />", buf, sizeof(buf));
+    dev_rx_feed(&d, buf, n);
+    assert(d.nnames == 1 && strcmp(d.names[0].name, "Den") == 0 && s_report_dirty);
+    dev_rx_feed(&d, buf, n / 2);
+    assert(d.nri_left);
+    d.nri_until_ms = 1;
+    n = packet_msg("!1SLI02\x1a\r\n", buf, sizeof(buf));
+    dev_rx_feed(&d, buf, n);
+    assert(!d.nri_left && d.selector == 2);
+
+    assert(text_ok("") && text_ok("a \xe2\x82\xac \xf0\x9f\x8e\xb5") && !text_ok("\xc3") && !text_ok("\xc0\xaf") &&
+           !text_ok("\xe0\x80\xaf") && !text_ok("\xed\xa0\x80") && !text_ok("\xf4\x90\x80\x80") && !text_ok("\x80") &&
+           !text_ok("\xc2\x85") && !text_ok("a\tb") && !text_ok("\x7f"));
+    printf("  PASS the receiver's own input names\n");
+}
+
 static void test_devices_json(void) {
     const char *json =
         "{\n"
@@ -369,6 +439,7 @@ static void test_devices_json(void) {
     assert(strcmp(out[0].device_id, "5") == 0 && strcmp(out[0].host, "192.0.2.10") == 0);
     assert(out[0].port == 60128 && out[0].ninputs == 2);
     assert(strcmp(out[0].inputs[0], "Game") == 0 && strcmp(out[0].inputs[1], "TV/CD") == 0);
+    assert(out[0].input_sel[0] == 0x02 + 1 && out[0].input_sel[1] == 0x23 + 1);
     assert(strcmp(out[1].device_id, "6") == 0 && strcmp(out[1].host, "recv.local") == 0 && out[1].port == 60129);
     assert(strcmp(out[2].device_id, "7") == 0 && out[2].port == 60128 && out[2].ninputs == 0);
     assert(out[0].sock == -1 && out[0].power == -1);
@@ -389,6 +460,14 @@ static void test_devices_json(void) {
     assert(strcmp(out[0].device_id, "5") == 0 && strcmp(out[0].host, "192.0.2.10") == 0);
     assert(out[0].port == DEFAULT_PORT && out[0].ninputs == 1 && strcmp(out[0].inputs[0], "TV/CD") == 0);
     assert(strcmp(out[1].device_id, "8") == 0 && out[1].host[0] == '\0' && out[1].ninputs == 0);
+
+    /* a command that selects no input, or is no name: the entry counts by its name alone */
+    assert(parse_devices_json("{\"devices\": [{\"id\": \"5\", \"plugin\": \"onkyo-eiscp\", \"inputs\": ["
+                              "{\"name\": \"A\", \"command\": \"Setup\"}, {\"command\": {\"x\": [1]}, \"name\": \"B\"},"
+                              "{\"name\": \"C\", \"command\": null}, {\"command\": \"InputNet\", \"name\": \"D\"}]}]}",
+                              out, MAX_DEVS, &n) == 0);
+    assert(n == 1 && out[0].ninputs == 4 && !out[0].input_sel[0] && !out[0].input_sel[1] && !out[0].input_sel[2] &&
+           out[0].input_sel[3] == 0x2b + 1);
 
     /* null only as a whole token: "nullx" is no null, and malformed */
     jcur jn = {"null}"};
@@ -634,6 +713,7 @@ int main(void) {
     test_power_toggle();
     test_power_toggle_known();
     test_inputs();
+    test_receiver_names();
     test_devices_json();
     test_state_source();
     printf("[+] onkyo_eiscp unit tests passed\n");
