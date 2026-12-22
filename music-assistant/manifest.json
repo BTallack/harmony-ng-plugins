@@ -1,7 +1,7 @@
 {
   "id": "music-assistant",
   "name": "Music Assistant",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control any Music Assistant player: play, pause, skip, seek and volume that ramps while the key is held. Play goes on where the music stopped, also after a long pause. Reports what the player does to the Hub.",

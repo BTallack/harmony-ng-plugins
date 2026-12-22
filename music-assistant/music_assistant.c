@@ -26,6 +26,9 @@
 #define RETRY_MS 5000             /* connect again after this, doubled up to RETRY_MAX_MS */
 #endif
 #define RETRY_MAX_MS 60000
+#define RETRY_SOON_MS 500         /* a connection that had worked: the first try comes this soon, */
+#define AWAY_MS 4000              /* and the Hub is told of an outage that lasts this long */
+#define LOOKUP_MS 500             /* the server's name */
 #ifndef IDLE_MS
 #define IDLE_MS 60000             /* the server pings every 25 s: silent this long, it is gone */
 #endif
@@ -61,7 +64,7 @@ typedef struct {
     /* volume steps and seek seconds, see the top */
     int target, dirty, group;
     long seek;
-    int look_msg, vol_msg, seek_msg; /* message id on its way, 0 none */
+    int look_msg, vol_msg, seek_msg, mute_msg; /* message id on its way, 0 none */
     uint64_t play_at;      /* the last Play or PlayPause, 0 after a Pause or Stop */
     uint64_t step_at, vol_at, skip_at, seek_at; /* *_at of the last key, of the last message */
     plg_msg_t held;        /* a command whose answer waits for the lookup; no id: none */
@@ -92,6 +95,7 @@ enum { ST_OFF, ST_AUTH, ST_READY };
 static int s_st, s_refused;  /* s_refused: the server does not take this token */
 static uint64_t s_retry_at, s_auth_at;
 static uint64_t s_ping_at;   /* our last ping on this connection, 0 none */
+static uint64_t s_away_at;   /* the connection dropped: until then the players count as they were, 0 none */
 static int s_retry_ms = RETRY_MS, s_said_away;
 static int s_msg;            /* last message id */
 static int s_auth_msg;
@@ -175,12 +179,18 @@ static void held_reply(player_t *p, const char *why) {
 static void disconnect(const char *why) {
     if (s_st != ST_OFF) printf("[-] " ID ": %s\n", why);
     ws_close(&s_ws);
-    s_st = ST_OFF;
+    uint64_t now = plg_mono_ms();
     s_ping_at = 0;
-    s_retry_at = plg_mono_ms() + (uint64_t)s_retry_ms;
-    s_retry_ms = s_retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : s_retry_ms * 2;
+    if (s_st == ST_READY) s_away_at = now + AWAY_MS;
+    if (s_st == ST_READY && now - s_auth_at > RETRY_MS) { /* not one that the server closes each time */
+        s_retry_at = now + RETRY_SOON_MS;
+    } else {
+        s_retry_at = now + (uint64_t)s_retry_ms;
+        s_retry_ms = s_retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : s_retry_ms * 2;
+    }
+    s_st = ST_OFF;
     for (int i = 0; i < MAX_PLAYERS; i++) {
-        s_p[i].asked = s_p[i].available = 0;
+        s_p[i].asked = 0;
         s_p[i].vol_msg = s_p[i].seek_msg = 0; /* no result will come */
         held_reply(&s_p[i], NULL); /* the command itself waits for the next connection */
     }
@@ -194,9 +204,14 @@ static void lost(const char *why) {
 }
 
 static void do_connect(void) {
-    if (ws_connect(&s_ws, s_srv.host, s_srv.port, "/ws", NULL, NULL, NET_TIMEOUT_MS) != 0) {
+    /* Connect to the address found here: ws_connect() given the name would look it up again in
+     * this process, and that lookup can block (plain ws, so no TLS name to check) */
+    char ip[16];
+    int found = plg_lookup(s_srv.host, ip, LOOKUP_MS) == 0;
+    if (!found || ws_connect(&s_ws, ip, s_srv.port, "/ws", NULL, NULL, NET_TIMEOUT_MS) != 0) {
         char m[160];
-        snprintf(m, sizeof(m), "No Music Assistant at %s:%d", s_srv.host, s_srv.port);
+        if (found) snprintf(m, sizeof(m), "No Music Assistant at %s:%d", s_srv.host, s_srv.port);
+        else snprintf(m, sizeof(m), "The Hub cannot look up the name '%s' (quickly enough): set the server's IP address", s_srv.host);
         if (!s_said_away) printf("[-] " ID ": %s\n", m); /* once, not at every try */
         s_said_away = 1;
         lost(m);
@@ -410,6 +425,7 @@ static void on_result(const char *msg, int id) {
             return;
         }
         s_st = ST_READY;
+        s_away_at = 0;
         s_retry_ms = RETRY_MS;
         s_said_away = 0;
         printf("[+] " ID ": connected to Music Assistant %s at %s:%d\n", s_version, s_srv.host, s_srv.port);
@@ -427,6 +443,10 @@ static void on_result(const char *msg, int id) {
         }
         if (id == p->vol_msg) p->vol_msg = 0;
         if (id == p->seek_msg) p->seek_msg = 0;
+        if (id == p->mute_msg) {
+            p->mute_msg = 0;
+            if (code[0]) look_up(i); /* refused: the mute shown is not so, the player is read again */
+        }
     }
     if (code[0]) printf("[-] " ID ": Music Assistant: %s (error %s)\n", err, code);
 }
@@ -469,7 +489,9 @@ static void flush_out(void) {
             continue;
         }
         if (can_send() && s_p[j.player].asked == 3 && s_p[j.player].pid[0]) {
-            if (command(j.cmd, "player_id", s_p[j.player].pid, j.args)) {
+            int id = command(j.cmd, "player_id", s_p[j.player].pid, j.args);
+            if (id) {
+                if (strstr(j.cmd, "mute")) s_p[j.player].mute_msg = id;
                 printf("[+] " ID ": %s '%s'\n", j.cmd, s_p[j.player].want);
                 continue;
             }
@@ -503,12 +525,20 @@ static void flush_out(void) {
 
 /* This and the functions below that take a command: NULL when it was taken, else why not */
 static const char *push(int player, const char *cmd, const char *args) {
+    if (strcmp(cmd, "pause") == 0 || strcmp(cmd, "stop") == 0) { /* a Play that still waits is over */
+        int n = 0;
+        for (int k = 0; k < s_qlen; k++)
+            if (s_q[k].player != player || !strstr(s_q[k].cmd, "/play")) s_q[n++] = s_q[k];
+        s_qlen = n;
+    }
     if (s_qlen == QUEUE_LEN) return "too many commands waiting";
     job_t *j = &s_q[s_qlen++];
     snprintf(j->cmd, sizeof(j->cmd), "players/cmd/%s", cmd);
     snprintf(j->args, sizeof(j->args), "%s", args);
     j->player = player;
     j->at = plg_mono_ms();
+    /* seconds not sent yet were meant for the track before this */
+    if (strcmp(cmd, "next") == 0 || strcmp(cmd, "previous") == 0 || strcmp(cmd, "stop") == 0) s_p[player].seek = 0;
     return NULL;
 }
 
@@ -712,7 +742,7 @@ static void state_report(int fd) {
         int k = player_get(d->want);
         if (k < 0) continue;
         const player_t *p = &s_p[k];
-        hub_state_add(&(hub_state_t){d->id, s_st == ST_READY && p->pid[0] && p->available, p->on ? "on" : "off",
+        hub_state_add(&(hub_state_t){d->id, (s_st == ST_READY || s_away_at) && p->pid[0] && p->available, p->on ? "on" : "off",
                                      p->vol[d->group], p->muted[d->group], p->playing, NULL});
     }
     s_reported = plg_mono_ms();
@@ -743,6 +773,10 @@ static int work(int fd) {
         s_retry_at = now; /* a command waits */
     }
     if (s_st == ST_OFF && s_srv.host[0] && !s_refused && now >= s_retry_at) do_connect();
+    if (s_away_at && now >= s_away_at) {
+        s_away_at = 0;
+        s_dirty = 1;
+    }
     for (int i = 0; i < MAX_PLAYERS && s_st == ST_READY; i++) if (s_p[i].want[0] && !s_p[i].asked) look_up(i);
     flush_out();
 
@@ -763,6 +797,7 @@ static int work(int fd) {
     }
     if (s_scan.active) sooner(&timeout, s_scan.last + SCAN_DEADLINE_MS + 1, now);
     if (s_pair_until) sooner(&timeout, s_pair_until, now);
+    if (s_away_at) sooner(&timeout, s_away_at, now);
     if (s_st == ST_OFF && s_srv.host[0] && !s_refused) sooner(&timeout, s_retry_at, now);
     if (s_st == ST_READY && ping_waits()) sooner(&timeout, s_ping_at + PROBE_MS + 1, now);
     if (s_st != ST_OFF) sooner(&timeout, now + 1000, now); /* the deadlines of the connection */

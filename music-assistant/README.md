@@ -18,7 +18,7 @@ Tested against Music Assistant 2.11.
 
 | Field | Default | What |
 |---|---|---|
-| `host` | | Address of the Music Assistant server |
+| `host` | | Address of the Music Assistant server. An IP address is best: a name has to be looked up within half a second |
 | `port` | 8095 | |
 | `token` | | Long-lived access token |
 | `player` | | The player's name as Music Assistant shows it (case does not matter), or its player ID |
@@ -59,9 +59,9 @@ out when the key is released.
 ## How it behaves
 
 - **One connection**, kept open, for commands and for the players' state. When it drops, the
-  plugin connects again after 5 s, then less often, up to once a minute; a key press tries again
-  within a second. Keys pressed meanwhile wait up to 5 s, then they are dropped (no burst when the
-  server comes back). After 2 s without a message the plugin asks the server for a sign of life
+  plugin connects again after half a second, then after 5 s and less often, up to once a minute; a
+  key press tries again within a second. The Hub is told when an outage lasts 4 s. Keys
+  pressed meanwhile wait up to 5 s, then they are dropped (no burst when the server comes back). After 2 s without a message the plugin asks the server for a sign of life
   before it sends a key, so a connection that died silently (the Hub moved from Wi-Fi to Ethernet)
   costs about 2 s, not the key. A refused token is not tried again until the settings change or **Check
   connection** is pressed.
