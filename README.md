@@ -1,6 +1,6 @@
 # Harmony-NG Official Community Plugins
 
-Official plugins repository for [**Harmony-NG**](https://github.com/iranl/harmony-ng).
+Official plugins repository for [**Harmony-NG**](https://github.com/Harmony-NG/harmony-ng).
 
 This repository contains official reference plugins, curated device templates, packaging tools, and the master `repository.json` catalog served to the Harmony Hub Marketplace.
 
@@ -110,7 +110,7 @@ manifest. A Hub refuses a plugin of the other platform. Build `v4-time64` first:
 writes `repository.json`, where each `v4-time64` archive becomes a release block at the end of
 the entry's `next`.
 
-For [harmony-ng-linux](https://github.com/dwglazer/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
+For [harmony-ng-linux](https://github.com/Harmony-NG/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
 `linux-x86_64`) builds the plugins into `build/<platform>/` and `dist/<id>-plugin-<platform>.tar.gz`.
 `build_plugins.sh` auto-selects a musl cross-compiler, GNU cross-compiler, or native `gcc` matching
 the target architecture (override with `TOOLCHAIN_BIN`, `CROSS_PREFIX`, or `CC`/`AR`/`STRIP`/`READELF`),
@@ -143,7 +143,7 @@ version to publish a change.
 ## How to Create a Plugin
 
 Start from [`template/`](template/README.md): a working plugin on the shared headers in
-`common/`, with its test. See the full [**Harmony-NG Plugin Architecture & Developer Guide**](https://github.com/iranl/harmony-ng/blob/main/docs/PLUGINS.md).
+`common/`, with its test. See the full [**Harmony-NG Plugin Architecture & Developer Guide**](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/PLUGINS.md).
 
 ### 1. Requirements
 - Atheros AR9330 MIPS 24Kc (big-endian) compatibility.
