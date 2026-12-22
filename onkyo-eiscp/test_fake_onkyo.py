@@ -485,6 +485,28 @@ try:
     send('5', 'eiscp:LMD0B', id='r8')
     rep = wait_reply('r8')
     check('raw eiscp:LMD0B sent', rep and rep.get('ok') is True and fake.cmd() == 'LMD0B')
+    # menu keys and listening modes: once per button, only the arrows repeat while held
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'manifest.json')) as f:
+        dd = json.load(f)['device_definition']
+    names = [c['name'] for c in dd['default_commands'] + dd['optional_commands']]
+    extra = names[names.index('Setup'):names.index('ModeAllChStereo') + 1] + names[names.index('Menu'):]
+    codes = {}
+    for n, c in enumerate(extra):
+        send('5', c, id='m%d' % n)
+        rep = wait_reply('m%d' % n)
+        codes[c] = fake.cmd() if rep and rep.get('ok') is True else None
+    check('every menu key and listening mode of the manifest is sent', len(extra) == 35
+          and all(m and m[:3] in ('OSD', 'LMD') for m in codes.values()))
+    check('the menu keys', [codes[c] for c in ('Setup', 'QuickMenu', 'DirectionUp', 'DirectionLeft', 'Enter', 'Return')]
+          == ['OSDMENU', 'OSDQUICK', 'OSDUP', 'OSDLEFT', 'OSDENTER', 'OSDEXIT'])
+    check('the listening modes', [codes[c] for c in ('ListenModeUp', 'ModeMovie', 'ModeStereo', 'ListenModeStraight')]
+          == ['LMDUP', 'LMDMOVIE', 'LMD00', 'LMD40'])
+    for c, want in (('DirectionDown', ['OSDDOWN'] * 3), ('Enter', ['OSDENTER']), ('ListenModeUp', ['LMDUP'])):
+        for a in ('press', 'repeat', 'repeat', 'release'):
+            send('5', c, a)
+        check('held %s -> %d x %s' % (c, len(want), want[0]), [fake.cmd() for _ in want] == want and fake.cmd(0.5) is None)
+    send('5', 'DirectionDown', 'repeat', ts=1)
+    check('an arrow repeat that waited too long is dropped', fake.cmd(0.5) is None)
     send('5', 'Nope', id='r9')
     rep = wait_reply('r9')
     check('unknown command refused', rep and rep.get('ok') is False and rep.get('reason') == 'unknown command')

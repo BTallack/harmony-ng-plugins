@@ -1195,6 +1195,43 @@ static const struct { const char *cmd; const char *msg; } s_cmd_map[] = {
     {"InputNetwork", "SLI2B"},
     {"InputPort", "SLI2C"},
     {"InputBluetooth", "SLI2E"},
+    /* on-screen menu */
+    {"Setup", "OSDMENU"},
+    {"Menu", "OSDMENU"},
+    {"QuickMenu", "OSDQUICK"},
+    {"DirectionUp", "OSDUP"},
+    {"DirectionDown", "OSDDOWN"},
+    {"DirectionLeft", "OSDLEFT"},
+    {"DirectionRight", "OSDRIGHT"},
+    {"Enter", "OSDENTER"},
+    {"Select", "OSDENTER"},
+    {"Return", "OSDEXIT"},
+    {"Back", "OSDEXIT"},
+    {"Exit", "OSDEXIT"},
+    /* listening modes */
+    {"ListenModeUp", "LMDUP"},
+    {"ListenModeDown", "LMDDOWN"},
+    {"ModeMovie", "LMDMOVIE"},
+    {"ModeMusic", "LMDMUSIC"},
+    {"ModeGame", "LMDGAME"},
+    {"ModeStereo", "LMD00"},
+    {"ModeDirect", "LMD01"},
+    {"ModeSurround", "LMD02"},
+    {"ModeAllChStereo", "LMD0C"},
+    {"ListenModeStraight", "LMD40"},
+    {"ListenModeDolbyPLIIxMovie", "LMD80"},
+    {"ListenModeDTSNeo6Cinema", "LMD82"},
+    {"ListenModeTheaterDimensional", "LMD0D"},
+    {"ListenModeMono", "LMD0F"},
+    {"ListeningModeFullMono", "LMD13"},
+    {"ListeningModeOrchestra", "LMD08"},
+    {"ListeningModeUnplugged", "LMD09"},
+    {"ListeningModeStudioMix", "LMD0A"},
+    {"ListeningModeTVLogic", "LMD0B"},
+    {"ListeningModeGameRPG", "LMD03"},
+    {"ListeningModeGameAction", "LMD05"},
+    {"ListeningModeGameRock", "LMD06"},
+    {"ListeningModeGameSports", "LMD0E"},
 };
 
 PLG_FN const char *cmd_to_eiscp(const char *cmd) {
@@ -1262,7 +1299,8 @@ PLG_FN void dev_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m) {
         plg_reply(hub_fd, m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
         return;
     }
-    if (!plg_once(m)) return;
+    /* the arrows of the on-screen menu repeat too, everything else acts once per button */
+    if (!plg_once(m) && (!m->is_repeat || m->stale || !plg_prefix(cmd, "Direction"))) return;
 
     char local[64];
     const char *msg = NULL;
@@ -1284,7 +1322,7 @@ PLG_FN void dev_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m) {
         snprintf(local, sizeof(local), "MVL%02X", volume_to_mvl(d, m->value));
         msg = local;
     } else if ((msg = cmd_to_eiscp(cmd)) != NULL) {
-        /* input selector */
+        /* input selector, menu key or listening mode */
     } else if (plg_prefix(cmd, "eiscp:")) {
         const char *raw = cmd + 6;
         if (!raw_eiscp_ok(raw)) {

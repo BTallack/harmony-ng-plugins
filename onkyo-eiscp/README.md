@@ -56,9 +56,22 @@ including changes made from the receiver's own remote or front panel).
 | `InputNet`, `InputNetwork` | `SLI2B` | |
 | `InputPort` | `SLI2C` | |
 | `InputBluetooth` | `SLI2E` | |
-| `eiscp:<MSG>` | `<MSG>` | Raw eISCP message, e.g. `eiscp:LMD0B` (listening mode TV Logic). Printable ASCII, 3–48 chars. Add such a command in the device editor with keyCode `PLUGIN:onkyo-eiscp:eiscp:LMD0B`. |
+| `Setup` (`Menu`), `QuickMenu` | `OSDMENU`, `OSDQUICK` | The receiver's own on-screen menus |
+| `DirectionUp` / `DirectionDown` / `DirectionLeft` / `DirectionRight` | `OSDUP` / `OSDDOWN` / `OSDLEFT` / `OSDRIGHT` | Repeat while a key is held |
+| `Enter` (`Select`), `Return` (`Back`, `Exit`) | `OSDENTER`, `OSDEXIT` | |
+| `ListenModeUp` / `ListenModeDown` | `LMDUP` / `LMDDOWN` | Next or previous listening mode |
+| `ModeMovie` / `ModeMusic` / `ModeGame` | `LMDMOVIE` / `LMDMUSIC` / `LMDGAME` | Again: the next mode of that group |
+| `ModeStereo`, `ModeDirect`, `ModeSurround`, `ModeAllChStereo` | `LMD00`, `LMD01`, `LMD02`, `LMD0C` | |
+| `ListenModeStraight`, `ListenModeDolbyPLIIxMovie`, `ListenModeDTSNeo6Cinema`, `ListenModeTheaterDimensional`, `ListenModeMono`, `ListeningModeFullMono` | `LMD40`, `LMD80`, `LMD82`, `LMD0D`, `LMD0F`, `LMD13` | On newer models `LMD80` is Dolby Atmos / Dolby Surround and `LMD82` DTS:X / Neural:X |
+| `ListeningModeOrchestra`, `ListeningModeUnplugged`, `ListeningModeStudioMix`, `ListeningModeTVLogic` | `LMD08`, `LMD09`, `LMD0A`, `LMD0B` | |
+| `ListeningModeGameRPG`, `ListeningModeGameAction`, `ListeningModeGameRock`, `ListeningModeGameSports` | `LMD03`, `LMD05`, `LMD06`, `LMD0E` | |
+| `eiscp:<MSG>` | `<MSG>` | Raw eISCP message, e.g. `eiscp:DIMDIM` (display dimmer). Printable ASCII, 3–48 chars. Add such a command in the device editor with keyCode `PLUGIN:onkyo-eiscp:eiscp:DIMDIM`. |
 
-The input commands keep the stock Harmony names (`InputBd/Dvd`, `InputTv/Cd`, ...), so activities
+Which listening modes are there depends on the model, the speakers and the sound that plays: the
+receiver ignores one it cannot use, and the plugin still answers ok. The menu, the arrows and the
+modes are not part of the reported state.
+
+The commands keep the stock Harmony names (`InputBd/Dvd`, `InputTv/Cd`, `Setup`, ...), so activities
 migrated from the stock Hub find the same commands.
 
 ## State reporting
