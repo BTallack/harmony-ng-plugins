@@ -2,7 +2,8 @@
 """wiim against a fake WiiM (LinkPlay HTTP API over TLS, kept alive as lighttpd does) and a fake
 Hub (its device list on 127.0.0.1:18089 and its report socket). The plugin is built with
 -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 -DHEARTBEAT_MS=4000
--DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000.
+-DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000
+-DFAIL_FAST_MS=1500 -include scripts/slow_resolve.h -DPLG_RESOLVE=slow_resolve (every name lookup hangs).
 Usage: test_fake_wiim.py <bin> <work>"""
 import http.server, json, os, socket, ssl, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -95,11 +96,12 @@ class Wiim:
 wiim = Wiim()
 DEV = {'id': '7', 'name': 'Kitchen', 'plugin': 'wiim', 'stateSource': 'plugin',
        'config': {'host': '127.0.0.1', 'port': wiim.port, 'https': True}}
+EXTRA = []  # more devices in the Hub's list
 
 
 class HubApi(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({'devices': [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}]}).encode()
+        body = json.dumps({'devices': [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Connection', 'close')
@@ -152,10 +154,10 @@ cfg = dict(DEV['config'], volume_step=2, hold_step=3, max_volume=30)
 n = [0]
 
 
-def send(cmd, action='tap', **kw):
+def send(cmd, action='tap', dev='7', host='127.0.0.1', config=None, **kw):
     n[0] += 1
     rid = str(n[0])
-    p.send(cmd, action, id=rid, device_id='7', host='127.0.0.1', config=cfg, **kw)
+    p.send(cmd, action, id=rid, device_id=dev, host=host, config=config or cfg, **kw)
     return rid
 
 
@@ -168,6 +170,15 @@ p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=wiim.port)
 st = p.status()
 check('check finds the device', st and st['ok'] and st['stage'] == 'done' and 'WiiM Sound Test' in st['message'])
+p.clear_status()
+p.send('pair', 'start_pair')
+st = p.status()
+check('check without a host asks for one', st and not st['ok'] and 'IP address' in st['message'])
+p.clear_status()
+t = time.time()
+p.send('pair', 'start_pair', host='wiim.example')
+st = p.status()
+check('check on a name whose lookup hangs gives up within 1.5 s', st and not st['ok'] and time.time() - t < 1.5)
 
 print('[*] state from the Hub list')
 s = wait_for(last_state, 6)
@@ -244,6 +255,53 @@ check('PowerOn sends nothing', reply(send('PowerOn'))['ok'] and len(wiim.calls) 
 check('connections kept alive', wiim.conns < len(wiim.calls) / 2)
 print('    %d requests over %d connections' % (len(wiim.calls), wiim.conns))
 
+print('[*] source names')
+for mode, vendor, app in (('47', '', 'Line In 2'), ('60', '', 'Aux In'), ('12', '', 'Network'), ('33', 'Roon', 'Roon'),
+                          ('0', '', '')):
+    wiim.mode, wiim.vendor = mode, vendor
+    check('mode %s%s: %s' % (mode, ' (%s)' % vendor if vendor else '', app or 'no source'),
+          wait_for(lambda: ((last_state() or {}).get('app') or '') == app, 3))
+wiim.mode, wiim.vendor = '5', 'CAST'
+
+print('[*] a device that cannot be reached, a name that cannot be looked up')
+accepted = []
+hole = socket.socket()
+hole.bind(('127.0.0.1', 0))
+hole.listen(8)
+
+
+def take():
+    while True:
+        try:
+            accepted.append(hole.accept()[0])  # kept open, never answered: TLS waits
+        except OSError:
+            return
+
+
+threading.Thread(target=take, daemon=True).start()
+hcfg = dict(cfg, port=hole.getsockname()[1])
+t = time.time()
+r = reply(send('Play', dev='8', config=hcfg))
+check('no TLS answer: the command fails', r['ok'] is False and len(accepted) == 1)
+t = time.time()
+r = reply(send('Next', dev='8', config=hcfg))
+check('the next key right after: "offline" at once, no new connection',
+      r['ok'] is False and r.get('reason') == 'offline' and time.time() - t < 0.3 and len(accepted) == 1)
+check('PowerOn still accepted', reply(send('PowerOn', dev='8', config=hcfg))['ok'])
+check('another device is served meanwhile', reply(send('Play'))['ok'])
+time.sleep(1.6)  # FAIL_FAST_MS (1.5 s in this build)
+reply(send('Play', dev='8', config=hcfg))
+check('tried again once FAIL_FAST_MS passed', len(accepted) == 2)
+t = time.time()
+r = reply(send('Play', dev='9', host='kitchen.example', config=dict(cfg, host='kitchen.example')))
+check('a name whose lookup hangs: the command fails within 1.5 s', r['ok'] is False and time.time() - t < 1.5)
+check('and it is logged', p.logged('kitchen.example: no address found'))
+t = time.time()
+check('another device is served right after', reply(send('Pause'))['ok'] and time.time() - t < 0.5)
+hole.close()
+for c in accepted:
+    c.close()
+
 print('[*] slow answers and missed reads')
 time.sleep(1.2)
 wiim.calls.clear()
@@ -277,6 +335,12 @@ wiim.srv.shutdown()
 wiim.srv.socket.close()
 check('offline reported', wait_for(lambda: (last_state() or {}).get('available') is False, 8))
 check('command to an offline device fails', reply(send('Play'))['ok'] is False)
+
+print('[*] more devices than the plugin reports')
+EXTRA[:] = [{'id': str(20 + i), 'plugin': 'wiim', 'stateSource': 'plugin', 'config': {'host': '127.0.0.1', 'port': 9}}
+            for i in range(6)]
+check('the ones over the limit are logged',
+      wait_for(lambda: p.logged('1 more device(s) have the plugin as state source: not reported (6 at most)'), 5))
 
 print('[*] heartbeat and stop')
 k = len(reports)

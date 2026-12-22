@@ -49,6 +49,12 @@
 #ifndef SOURCE_GAP_MS
 #define SOURCE_GAP_MS 3000 /* at most one source switch (preset, input) in this time */
 #endif
+#ifndef FAIL_FAST_MS
+#define FAIL_FAST_MS 3000 /* a device that could not be reached this recently is answered "offline" at once */
+#endif
+#define LOOKUP_MS 500          /* a host name's lookup: keys wait meanwhile */
+#define LOOKUP_RETRY_MS 5000   /* a name that found no address is looked up again after this */
+#define DNS_MAX_AGE_MS 300000  /* a name's address is looked up again after this */
 #define MAX_DEVS 6
 #define RESP_SZ 8192
 
@@ -58,6 +64,10 @@ typedef struct {
     int port, https;
     int report;              /* in the Hub's list with state source "plugin" */
     /* connection */
+    char ip[16];             /* the host's address ("" none yet), looked up again at dns_until */
+    uint64_t dns_until;
+    int dns_failed;          /* the last lookup found nothing (logged once) */
+    uint64_t conn_fail_at;   /* when a connection last failed, 0 after one that worked */
     int fd;                  /* -1: closed */
     tls_conn_t *tc;          /* allocated on the first HTTPS request */
     br_ssl_session_parameters sess; /* resumed on a new connection (session_id_len 0: none) */
@@ -91,23 +101,44 @@ static void conn_close(wdev_t *d) {
     d->fd = -1;
 }
 
+/* The address to connect to: the host when it is one, else the name looked up in a child process
+ * that is given up after LOOKUP_MS (a DNS server that does not answer would hold keys and the other
+ * devices for seconds). A name is looked up again after DNS_MAX_AGE_MS, one that found nothing after
+ * LOOKUP_RETRY_MS; meanwhile the last address found stays. 0 when there is one. */
+static int dev_ip(wdev_t *d) {
+    uint64_t now = plg_mono_ms();
+    if (now < d->dns_until) return d->ip[0] ? 0 : -1;
+    char ip[16];
+    if (plg_lookup(d->host, ip, LOOKUP_MS) == 0) {
+        snprintf(d->ip, sizeof(d->ip), "%s", ip);
+        d->dns_until = now + DNS_MAX_AGE_MS;
+        d->dns_failed = 0;
+    } else {
+        if (!d->dns_failed) printf("[-] " ID ": %s: no address found%s\n", d->host, d->ip[0] ? ", keeping the last one" : "");
+        d->dns_failed = 1;
+        d->dns_until = now + LOOKUP_RETRY_MS;
+    }
+    return d->ip[0] ? 0 : -1;
+}
+
 static int conn_open(wdev_t *d) {
-    int fd = plg_tcp_connect(d->host, d->port, WIIM_TIMEOUT_MS);
+    d->conn_fail_at = plg_mono_ms(); /* until the connection is made */
+    if (dev_ip(d) != 0) return -1;
+    int fd = plg_tcp_connect(d->ip, d->port, WIIM_TIMEOUT_MS);
     if (fd < 0) return -1;
-    if (!d->https) {
-        d->fd = fd;
-        return 0;
-    }
-    if (!d->tc && !(d->tc = calloc(1, sizeof(*d->tc)))) {
-        close(fd);
-        return -1;
-    }
-    /* no pin: any certificate (see the top of this file) */
-    if (tls_open_session(d->tc, fd, NULL, &d->sess) != 0) {
-        printf("[-] " ID ": %s: no TLS connection\n", d->host);
-        return -1;
+    if (d->https) {
+        if (!d->tc && !(d->tc = calloc(1, sizeof(*d->tc)))) {
+            close(fd);
+            return -1;
+        }
+        /* no pin: any certificate (see the top of this file) */
+        if (tls_open_session(d->tc, fd, NULL, &d->sess) != 0) {
+            printf("[-] " ID ": %s: no TLS connection\n", d->host);
+            return -1;
+        }
     }
     d->fd = fd;
+    d->conn_fail_at = 0;
     return 0;
 }
 
@@ -235,7 +266,8 @@ static int wiim_cmd(wdev_t *d, const char *cmd) {
 /* ---- State ---- */
 
 /* What is playing: the service the device names (vendor), else its mode (consts of the LinkPlay
- * API, as python-linkplay has them) */
+ * API, as python-linkplay has them; 60 as Linkplay's own SDK names it). Another stream (modes 1 to
+ * 39: QPlay, the device's radio and song lists, ...) is "Network". */
 static const char *mode_name(int mode) {
     switch (mode) {
     case 1: return "AirPlay";
@@ -246,20 +278,22 @@ static const char *mode_name(int mode) {
     case 31: return "Spotify";
     case 32: return "TIDAL";
     case 36: return "Qobuz";
-    case 40: case 47: return "Line In";
+    case 40: return "Line In";
     case 41: case 53: return "Bluetooth";
     case 43: case 56: return "Optical";
     case 44: return "RCA";
     case 45: case 57: return "Coaxial";
     case 46: return "FM";
+    case 47: return "Line In 2";
     case 48: return "XLR";
     case 49: return "HDMI";
     case 50: return "CD";
     case 51: return "USB DAC";
     case 54: return "Phono";
     case 58: return "HDMI ARC";
+    case 60: return "Aux In";
     case 99: return "Multiroom";
-    default: return NULL;
+    default: return mode >= 1 && mode < 40 ? "Network" : NULL;
     }
 }
 
@@ -362,6 +396,9 @@ static void set_addr(wdev_t *d, const char *host, int port, int https) {
     d->port = port;
     d->https = https;
     memset(&d->sess, 0, sizeof(d->sess));
+    d->ip[0] = '\0';
+    d->dns_until = d->conn_fail_at = 0;
+    d->dns_failed = 0;
     d->known = d->available = d->missed = 0;
     d->volume = d->muted = -1;
     d->status_at = d->next_poll = d->offline_at = 0;
@@ -404,15 +441,18 @@ static struct {
     char id[64], host[64];
     int port, https;
 } s_found[MAX_DEVS];
-static int s_nfound;
+static int s_nfound, s_nover, s_nover_logged; /* found; over MAX_DEVS (this list, as last logged) */
 
 static void inv_device(const char *dev, const char *cfg) {
     char v[64];
-    if (s_nfound == MAX_DEVS) return;
     plg_json_str(dev, "plugin", v, sizeof(v));
     if (strcmp(v, ID) != 0) return;
     plg_json_str(dev, "stateSource", v, sizeof(v));
     if (strcmp(v, "plugin") != 0) return;
+    if (s_nfound == MAX_DEVS) {
+        s_nover++;
+        return;
+    }
     plg_json_str(dev, "id", s_found[s_nfound].id, sizeof(s_found[0].id));
     plg_json_str(cfg, "host", s_found[s_nfound].host, sizeof(s_found[0].host));
     if (!s_found[s_nfound].host[0]) plg_json_str(cfg, "ip_address", s_found[s_nfound].host, sizeof(s_found[0].host));
@@ -439,6 +479,9 @@ static void inv_done(void) {
         printf("[*] " ID ": reporting the state of %d device(s)\n", after);
         s_dirty = 1;
     }
+    if (s_nover && s_nover != s_nover_logged)
+        printf("[-] " ID ": %d more device(s) have the plugin as state source: not reported (%d at most)\n", s_nover, MAX_DEVS);
+    s_nover_logged = s_nover;
     s_inv_ok = 1;
 }
 
@@ -487,7 +530,11 @@ static void check(const plg_msg_t *m, const char *buf) {
     tmp.port = cfg_port(buf, tmp.https);
     snprintf(tmp.host, sizeof(tmp.host), "%s", m->host);
     char resp[RESP_SZ], msg[200], name[64], project[48], fw[48];
-    int code = m->host[0] ? wiim_get(&tmp, "getStatusEx", resp, sizeof(resp)) : -1;
+    if (!plg_host_name_ok(m->host)) {
+        plg_status(ID, 0, "start_pair", "error", "Enter the device's IP address or host name", "");
+        return;
+    }
+    int code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
     conn_close(&tmp);
     free(tmp.tc);
     if (code != 200 || !strchr(resp, '{')) {
@@ -559,6 +606,15 @@ static void handle(int fd, const char *buf) {
     set_addr(d, m.host, cfg_port(buf, https), https);
 
     const char *c = m.command;
+    /* a device that could not be reached moments ago: "offline" at once, not after another connect
+     * timeout per key (the plugin takes no datagram meanwhile, and the Hub drops them when its queue
+     * is full). The state read still tries, and a working connection ends this. */
+    if (d->conn_fail_at && plg_mono_ms() - d->conn_fail_at < FAIL_FAST_MS && !plg_streq(c, "PowerOn")) {
+        if (m.is_release || m.is_repeat) return;
+        printf("[-] " ID ": %s %s not sent: no connection %d ms ago\n", d->host, c, (int)(plg_mono_ms() - d->conn_fail_at));
+        plg_reply(fd, &m, 0, "offline");
+        return;
+    }
     int rc = -1, handled = 1, held = 0;
     char cmd[128];
     if (plg_streq(c, "VolumeUp") || plg_streq(c, "VolumeDown")) {
@@ -647,7 +703,7 @@ int main(int argc, char **argv) {
     char buf[4096];
     while (plg_running) {
         if (s_inv.fd < 0 && plg_mono_ms() >= s_inv.next) {
-            s_nfound = 0;
+            s_nfound = s_nover = 0;
             inv_start(&s_inv);
         }
         struct pollfd p[2] = {{.fd = fd, .events = POLLIN}, {.fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT}};
