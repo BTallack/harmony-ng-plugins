@@ -408,7 +408,8 @@ try:
     wait_for(lambda: len(Sonos.calls) >= 4, 5)
     check("the busy speaker's commands go on", [a for a, _ in settle()] == ['SetMute'] * 4)
 
-    # last: (the speaker stays known to refuse SetRelativeVolume) a speaker that refuses SetRelativeVolume (Arc): volume is read and set, then sent that way
+    # Last, because the plugin remembers a speaker that refuses SetRelativeVolume (Arc) for the rest of the run:
+    # the volume is read and set instead, and sent that way from then on
     Sonos.arc = True
     Sonos.volume = 20
     Sonos.take()
@@ -429,7 +430,6 @@ try:
     check('Arc (Master read works): read and set on Master only',
           [(a, x['Channel']) for a, x in c] == [('GetVolume', 'Master'), ('SetVolume', 'Master')] and Sonos.volume == 22)
     Sonos.arc_master_read = False
-    Sonos.volume = 22
     Sonos.volume = 1
     p.send('VolumeDown', config=cfg)
     settle()
