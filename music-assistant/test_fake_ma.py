@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """music-assistant against a fake server and a fake Hub (its device list on 127.0.0.1:18090 and its
 report socket). The plugin is built with -DHUB_API_PORT=18090 -DINVENTORY_MS=1500
--DSTATE_HEARTBEAT_MS=3000 -DRETRY_MS=500 -DJOB_TTL_MS=2500 -DRESULT_TIMEOUT_MS=1500.
+-DSTATE_HEARTBEAT_MS=3000 -DRETRY_MS=500 -DJOB_TTL_MS=2500 -DRESULT_TIMEOUT_MS=1500, and with a name
+lookup that hangs (scripts/slow_resolve.h).
 Usage: test_fake_ma.py <bin> <work>"""
 import http.server, json, os, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
@@ -30,6 +31,7 @@ class MA:
         self.players = {p['player_id']: p for p in (Player('RINCON_A', 'Living Room'), Player('up_b', 'Kitchen "2"', 10))}
         self.cmds, self.auths = [], []
         self.volume_delay, self.auth_error, self.token = 0, None, TOKEN
+        self.no_mute = False
         self.srv = FakeWsServer(MA_PORT, WORK, tls=False, on_open=self.hello, on_text=self.text)
 
     def hello(self, c):
@@ -79,6 +81,8 @@ class MA:
         if cmd in ('players/cmd/play', 'players/cmd/pause'):
             p['playback_state'] = 'playing' if cmd.endswith('play') else 'paused'
             self.event(p['player_id'])
+        if cmd == 'players/cmd/volume_mute' and self.no_mute:
+            return error(999, 'this player cannot be muted')
         if cmd == 'players/cmd/volume_mute':
             p['volume_muted'] = args['muted']
             self.event(p['player_id'])
@@ -238,6 +242,16 @@ check('mute', wait_for(lambda: ma.got('volume_mute')[-1:] == [{'player_id': 'RIN
 check('the Hub sees the mute', wait_for(lambda: state('8', muted=True), 4))
 key('MuteToggle')
 check('unmute', wait_for(lambda: ma.got('volume_mute')[-1]['muted'] is False))
+wait_for(lambda: state('8', muted=False), 4)
+ma.no_mute = True
+key('MuteOn')
+time.sleep(4.5)
+check('a mute the server refused is not shown', state('8', muted=False))
+n = len(ma.got('volume_mute'))
+key('MuteToggle')
+check('and the next toggle mutes', wait_for(lambda: len(ma.got('volume_mute')) == n + 1) and ma.got('volume_mute')[-1]['muted'])
+ma.no_mute = False
+time.sleep(0.3)
 key('MuteOn', cfg={'player': 'up_b', 'group_volume': True})
 check('mute of the group', wait_for(lambda: ma.got('group_volume_mute') == [{'player_id': 'up_b', 'muted': True}]))
 
@@ -301,6 +315,30 @@ key('Rewind', 'press')
 key('Rewind', 'release')
 check('tapped Rewind is Previous', wait_for(lambda: len(ma.got('previous')) == n + 1))
 
+print('[*] order, while the commands wait for a sign of life')
+
+
+def quiet():
+    time.sleep(2.3)
+    ma.cmds.clear()
+
+
+quiet()
+key('SeekForward')
+key('Next')
+time.sleep(0.6)
+check('a seek before Next does not go into the new track', len(ma.got('next')) == 1 and not ma.got('skip'))
+quiet()
+key('Next')
+key('SeekForward')
+check('one after it does', wait_for(lambda: len(ma.got('next')) == 1 and len(ma.got('skip')) == 1))
+quiet()
+key('Play')
+key('Next')
+key('PowerOff')
+time.sleep(0.6)
+check('PowerOff ends a Play that still waits', not ma.got('play') and len(ma.got('next')) == 1 and len(ma.got('pause')) == 1)
+
 print('[*] connection')
 real = ma.players['RINCON_A']
 c = ma.srv.open_conns()[0]
@@ -320,6 +358,18 @@ check('a key pressed while the connection is down arrives', wait_for(lambda: len
 time.sleep(0.4)
 check('once, after a new lookup', len(ma.got('next')) == n + 1 and
       len([1 for _, c, _ in ma.cmds if c == 'players/get_by_name']) > looks)
+
+wait_for(lambda: state('8', available=True), 4)
+time.sleep(0.6)
+seen = len(reports)
+ma.auth_error = (17, 'Starting up')
+ma.srv.open_conns()[0].close()
+time.sleep(1.6)
+ma.auth_error = None
+time.sleep(4.5)
+check('the Hub never sees the player away in an outage of 2 s',
+      all(d['available'] for r in reports[seen:] for d in r['states'] if d['device'] == '8') and len(reports) > seen
+      and len(ma.srv.open_conns()) == 1)
 
 
 def cut_off():  # the Hub moved from Wi-Fi to Ethernet: the old connection takes writes, nothing arrives or comes
@@ -354,7 +404,7 @@ ma.auth_error = (17, 'Starting up')
 ma.srv.open_conns()[0].close()
 n, v = len(ma.auths), len(ma.got('skip'))
 check('a server that is not ready is tried again', wait_for(lambda: len(ma.auths) >= n + 2, 5))
-check('the Hub sees it away', wait_for(lambda: state('8', available=False, power='unknown', volume=None), 4))
+check('the Hub sees it away', wait_for(lambda: state('8', available=False, power='unknown', volume=None), 8))
 key('SeekForward')
 check('a command that waits for the connection is accepted', answer('Next'))
 check('until too many wait', [answer('Next') for _ in range(15)] == [True] * 15 and
@@ -363,7 +413,7 @@ check('a mute that finds no room is refused', answer('MuteOn', ok=False, reason=
 n = len(ma.got('next'))
 time.sleep(3)
 ma.auth_error = None
-check('and it comes back', wait_for(lambda: state('8', available=True), 12))
+check('and it comes back', wait_for(lambda: state('8', available=True), 20))
 time.sleep(0.3)
 check('keys from long before are dropped', len(ma.got('next')) == n and len(ma.got('skip')) == v)
 
@@ -399,6 +449,11 @@ s = pair()
 check('a new token counts at once', s.get('ok') and 'found' in s['message'])
 devices[:] = []
 check('the last device gone: the connection closes', wait_for(lambda: not ma.srv.open_conns(), 5))
+
+key('Play', cfg={'host': 'slow.test'})
+time.sleep(1.2)
+t = time.time()
+check('a name lookup that hangs does not hold up the keys', answer('Next', cfg={'host': 'slow.test'}) and time.time() - t < 1)
 
 gap = min(b - a for a, b in zip(report_at, report_at[1:]))
 check('reports keep well under the Hub\'s limit of one per second: %.2f s' % gap, gap > 1.8)
