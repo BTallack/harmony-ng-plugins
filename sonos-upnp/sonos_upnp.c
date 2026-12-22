@@ -55,6 +55,7 @@
 #define HELD_MS 1800 /* a reply waits this long for a speaker that was away: the Hub waits 2 s for it */
 #endif
 #define LOOKUP_MS 500 /* a host name's lookup: keys wait meanwhile */
+#define LOOKUP_RETRY_MS 5000 /* a name with no address yet: looked up again after this */
 #define STATE_AFTER_KEY_MS 700 /* read again this long after a command */
 #define STATE_COALESCE_MS 2000 /* at most one report in this time */
 #define MAX_STATES 16
@@ -125,7 +126,7 @@ static int s_nm;
 static uint64_t s_topo_at; /* when s_m was read; 0: read it again before the next command */
 /* Per configured host: the speaker's ID and where it was last seen (to find it at a new
  * address), its last known volume (max_volume), until when it goes straight to its address
- * (in no layout), its host name's lookup (dns_ip empty: failed), and whether it was away when last
+ * (in no layout), its host name's lookup (dns_ip empty: never found), and whether it was away when last
  * asked */
 static struct {
     char host[64], uuid[40], at[16], dns_ip[16];
@@ -588,11 +589,12 @@ static int resolve_direct(const job_t *j) {
     char ip[16];
     if (is_ip(j->host)) {
         snprintf(ip, sizeof(ip), "%.15s", j->host);
-    } else { /* a host name: looked up once per layout period, found or not */
+    } else { /* a host name: looked up once per layout period */
         int a = alias_get(j->host);
         if (s_alias[a].dns_until <= plg_mono_ms()) {
-            plg_lookup(j->host, s_alias[a].dns_ip, LOOKUP_MS); /* empty when it fails */
-            s_alias[a].dns_until = plg_mono_ms() + TOPO_MAX_AGE_MS;
+            if (plg_lookup(j->host, ip, LOOKUP_MS) == 0) /* else the last known address stays */
+                snprintf(s_alias[a].dns_ip, sizeof(s_alias[a].dns_ip), "%s", ip);
+            s_alias[a].dns_until = plg_mono_ms() + (s_alias[a].dns_ip[0] ? TOPO_MAX_AGE_MS : LOOKUP_RETRY_MS);
         }
         if (!s_alias[a].dns_ip[0]) return -1;
         snprintf(ip, sizeof(ip), "%s", s_alias[a].dns_ip);
