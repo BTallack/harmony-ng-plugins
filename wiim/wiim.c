@@ -235,10 +235,10 @@ static int wiim_get(wdev_t *d, const char *cmd, char *resp, size_t resp_sz) {
     for (int attempt = 0; attempt < 2; attempt++) {
         int reused = d->fd >= 0;
         if (!reused && conn_open(d) != 0) return -1;
-        int keep = 0, code = -1, got = 0, timed_out = 0, wrote;
-        errno = 0;
-        wrote = conn_write(d, req, (size_t)n) == 0;
+        int keep = 0, code = -1, got = 0, timed_out = 0;
+        int wrote = conn_write(d, req, (size_t)n) == 0;
         if (wrote) {
+            errno = 0;
             code = read_answer(d, resp, resp_sz, &keep, &got);
             timed_out = code < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
         }
@@ -522,32 +522,48 @@ static int volume(wdev_t *d, const plg_msg_t *m, const char *buf, int dir) {
     return 0;
 }
 
+/* Check (pairing): which transport the device answers, and its name. HTTPS first (every WiiM),
+ * then plain HTTP (older LinkPlay devices: Arylic, Audio Pro, ...), on the port the request names,
+ * else 443; plain HTTP on 80 where that is 443 (the Port field's default, which the Hub's device
+ * form sends). The request carries no HTTPS setting, so what answered is returned as the device's
+ * "https" and "port" fields. */
 static void check(const plg_msg_t *m, const char *buf) {
-    wdev_t tmp;
-    memset(&tmp, 0, sizeof(tmp));
-    tmp.fd = -1;
-    tmp.https = cfg_https(buf);
-    tmp.port = cfg_port(buf, tmp.https);
-    snprintf(tmp.host, sizeof(tmp.host), "%s", m->host);
-    char resp[RESP_SZ], msg[200], name[64], project[48], fw[48];
+    char resp[RESP_SZ], msg[200], name[64], project[48], fw[48], cfg[48];
     if (!plg_host_name_ok(m->host)) {
         plg_status(ID, 0, "start_pair", "error", "Enter the device's IP address or host name", "");
         return;
     }
-    int code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
-    conn_close(&tmp);
+    int given = (int)plg_json_num(buf, "port", 0, 1, 65535);
+    int ports[2] = {given ? given : 443, given && given != 443 ? given : 80};
+    wdev_t tmp;
+    memset(&tmp, 0, sizeof(tmp));
+    tmp.fd = -1;
+    snprintf(tmp.host, sizeof(tmp.host), "%s", m->host);
+    int code = -1, found = -1;
+    for (int i = 0; i < 2 && found < 0; i++) {
+        tmp.https = i == 0;
+        tmp.port = ports[i];
+        code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
+        conn_close(&tmp);
+        if (code == 200 && strchr(resp, '{')) found = i;
+        if (tmp.conn_fail_at && !tmp.ip[0]) break; /* no address for the name: the second try would fail too */
+    }
     free(tmp.tc);
-    if (code != 200 || !strchr(resp, '{')) {
-        snprintf(msg, sizeof(msg), "No LinkPlay API on %s port %d (%s)", m->host, tmp.port, tmp.https ? "HTTPS" : "HTTP");
+    if (found < 0) {
+        if (!tmp.ip[0])
+            snprintf(msg, sizeof(msg), "No address found for %s", m->host);
+        else
+            snprintf(msg, sizeof(msg), "No LinkPlay API on %s (HTTPS port %d, HTTP port %d)", m->host, ports[0], ports[1]);
         plg_status(ID, 0, "start_pair", "error", msg, "");
         return;
     }
     plg_json_str(resp, "DeviceName", name, sizeof(name));
     plg_json_str(resp, "project", project, sizeof(project));
     plg_json_str(resp, "firmware", fw, sizeof(fw));
-    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s)", name[0] ? name : "a LinkPlay device",
-             project[0] ? project : "?", fw[0] ? fw : "?");
-    plg_status(ID, 1, "start_pair", "done", msg, "");
+    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s) over %s on port %d", name[0] ? name : "a LinkPlay device",
+             project[0] ? project : "?", fw[0] ? fw : "?", found == 0 ? "HTTPS" : "plain HTTP", ports[found]);
+    snprintf(cfg, sizeof(cfg), "\"https\": %s, \"port\": %d", found == 0 ? "true" : "false", ports[found]);
+    plg_status(ID, 1, "start_pair", "done", msg, cfg);
 }
 
 /* A preset or input switch. One within SOURCE_GAP_MS of the last waits until then, and a newer one
@@ -608,8 +624,12 @@ static void handle(int fd, const char *buf) {
     const char *c = m.command;
     /* a device that could not be reached moments ago: "offline" at once, not after another connect
      * timeout per key (the plugin takes no datagram meanwhile, and the Hub drops them when its queue
-     * is full). The state read still tries, and a working connection ends this. */
-    if (d->conn_fail_at && plg_mono_ms() - d->conn_fail_at < FAIL_FAST_MS && !plg_streq(c, "PowerOn")) {
+     * is full). The state read still tries, and a working connection ends this. Not for PowerOn, and
+     * PowerOff without pause: they send nothing. */
+    char pp[8];
+    plg_json_str(buf, "pause_on_power_off", pp, sizeof(pp));
+    int sends_nothing = plg_streq(c, "PowerOn") || (plg_streq(c, "PowerOff") && (strcmp(pp, "false") == 0 || strcmp(pp, "0") == 0));
+    if (d->conn_fail_at && plg_mono_ms() - d->conn_fail_at < FAIL_FAST_MS && !sends_nothing) {
         if (m.is_release || m.is_repeat) return;
         printf("[-] " ID ": %s %s not sent: no connection %d ms ago\n", d->host, c, (int)(plg_mono_ms() - d->conn_fail_at));
         plg_reply(fd, &m, 0, "offline");

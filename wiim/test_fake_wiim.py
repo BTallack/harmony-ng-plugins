@@ -15,7 +15,7 @@ os.makedirs(WORK, exist_ok=True)
 
 
 class Wiim:
-    def __init__(self):
+    def __init__(self, tls=True):
         self.calls, self.conns = [], 0
         self.vol, self.mute, self.status, self.mode, self.vendor = 20, 0, 'stop', '5', 'CAST'
         self.down = False
@@ -63,9 +63,10 @@ class Wiim:
 
         self.srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
         self.srv.daemon_threads = True
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(*make_cert(WORK, 'wiim'))
-        self.srv.socket = ctx.wrap_socket(self.srv.socket, server_side=True)
+        if tls:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(*make_cert(WORK, 'wiim'))
+            self.srv.socket = ctx.wrap_socket(self.srv.socket, server_side=True)
         self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
@@ -94,6 +95,7 @@ class Wiim:
 
 
 wiim = Wiim()
+old = Wiim(tls=False)  # an older LinkPlay device: plain HTTP only
 DEV = {'id': '7', 'name': 'Kitchen', 'plugin': 'wiim', 'stateSource': 'plugin',
        'config': {'host': '127.0.0.1', 'port': wiim.port, 'https': True}}
 EXTRA = []  # more devices in the Hub's list
@@ -170,6 +172,16 @@ p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=wiim.port)
 st = p.status()
 check('check finds the device', st and st['ok'] and st['stage'] == 'done' and 'WiiM Sound Test' in st['message'])
+check('over HTTPS, and sets the fields', st and 'HTTPS' in st['message'] and st.get('config') == {'https': True, 'port': wiim.port})
+p.clear_status()
+p.send('pair', 'start_pair', host='127.0.0.1', port=old.port)
+st = p.status()
+check('check finds a plain-HTTP device after HTTPS fails', st and st['ok'] and 'plain HTTP' in st['message']
+      and st.get('config') == {'https': False, 'port': old.port})
+p.clear_status()
+p.send('pair', 'start_pair', host='127.0.0.1', port=9)
+st = p.status()
+check('nothing on the port: both named', st and not st['ok'] and 'HTTPS port 9, HTTP port 9' in st['message'])
 p.clear_status()
 p.send('pair', 'start_pair')
 st = p.status()
@@ -178,7 +190,8 @@ p.clear_status()
 t = time.time()
 p.send('pair', 'start_pair', host='wiim.example')
 st = p.status()
-check('check on a name whose lookup hangs gives up within 1.5 s', st and not st['ok'] and time.time() - t < 1.5)
+check('check on a name whose lookup hangs gives up within 1.5 s, looked up once',
+      st and not st['ok'] and 'No address found' in st['message'] and time.time() - t < 1.0)
 
 print('[*] state from the Hub list')
 s = wait_for(last_state, 6)
@@ -255,6 +268,9 @@ check('PowerOn sends nothing', reply(send('PowerOn'))['ok'] and len(wiim.calls) 
 check('connections kept alive', wiim.conns < len(wiim.calls) / 2)
 print('    %d requests over %d connections' % (len(wiim.calls), wiim.conns))
 
+ocfg = dict(cfg, https=False, port=old.port)
+check('commands over plain HTTP', reply(send('Play', dev='10', config=ocfg))['ok'] and 'setPlayerCmd:resume' in old.calls)
+
 print('[*] source names')
 for mode, vendor, app in (('47', '', 'Line In 2'), ('60', '', 'Aux In'), ('12', '', 'Network'), ('33', 'Roon', 'Roon'),
                           ('0', '', '')):
@@ -288,6 +304,9 @@ r = reply(send('Next', dev='8', config=hcfg))
 check('the next key right after: "offline" at once, no new connection',
       r['ok'] is False and r.get('reason') == 'offline' and time.time() - t < 0.3 and len(accepted) == 1)
 check('PowerOn still accepted', reply(send('PowerOn', dev='8', config=hcfg))['ok'])
+check('PowerOff without pause still accepted', reply(send('PowerOff', dev='8', config=dict(hcfg, pause_on_power_off=False)))['ok'])
+check('PowerOff that pauses: "offline"',
+      reply(send('PowerOff', dev='8', config=dict(hcfg, pause_on_power_off=True))).get('reason') == 'offline')
 check('another device is served meanwhile', reply(send('Play'))['ok'])
 time.sleep(1.6)  # FAIL_FAST_MS (1.5 s in this build)
 reply(send('Play', dev='8', config=hcfg))
