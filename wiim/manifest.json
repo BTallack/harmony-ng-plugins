@@ -1,7 +1,7 @@
 {
   "id": "wiim",
   "name": "WiiM / LinkPlay",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "min_harmony_version": "4.0.0",
   "author": "derFrink",
   "description": "WiiM streamers and speakers (Mini, Pro, Amp, Ultra, Sound, ...) and other LinkPlay devices over their local HTTP API: play, pause, skip, volume that steps while a key is held, mute, presets 1-12, inputs, and the device's state (playing, volume, mute, source).",
@@ -30,7 +30,7 @@
     "config_fields": [
       { "key": "host", "label": "IP Address", "type": "string", "placeholder": "192.168.1.75" },
       { "key": "https", "label": "HTTPS (WiiM; off for older LinkPlay devices on port 80)", "type": "boolean", "default": true },
-      { "key": "port", "label": "Port", "type": "number", "default": 443 },
+      { "key": "port", "label": "Port (empty: 443 with HTTPS, 80 without)", "type": "number" },
       { "key": "max_volume", "label": "Maximum volume (100: no limit)", "type": "number", "default": 100 },
       { "key": "volume_step", "label": "Volume step per press", "type": "number", "default": 2 },
       { "key": "hold_step", "label": "Volume step per repeat while held", "type": "number", "default": 2 },

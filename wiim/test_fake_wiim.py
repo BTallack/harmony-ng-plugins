@@ -22,6 +22,10 @@ class Wiim:
         self.slow = {}             # command -> seconds to wait before answering it, once
         self.fail_status = 0       # status reads answered 500 (a busy device)
         self.drop_after = False    # close the connection after the next answer, without saying so
+        self.refuse = set()        # commands answered "failed", once each
+        self.chunked = False       # answers in chunked transfer encoding (two chunks, with an extension)
+        self.chunk_size = '%x'     # how the chunk size is written
+        self.inputs = ['wifi', 'line-in', 'auxIn', 'optical', 'fancy-new'] if tls else None  # None: an older device
         wiim = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -49,9 +53,18 @@ class Wiim:
                 body = wiim.answer(cmd).encode()
                 try:
                     self.send_response(200)
-                    self.send_header('Content-Length', str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    if wiim.chunked:
+                        self.send_header('Transfer-Encoding', 'chunked')
+                        self.end_headers()
+                        half = len(body) // 2
+                        for part in (body[:half], body[half:]):
+                            if part:
+                                self.wfile.write(b'%s;ext=1\r\n%s\r\n' % ((wiim.chunk_size % len(part)).encode(), part))
+                        self.wfile.write(b'0\r\n\r\n')
+                    else:
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
                 except OSError:
                     pass  # the plugin gave up waiting
                 if wiim.drop_after:
@@ -71,6 +84,13 @@ class Wiim:
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def answer(self, cmd):
+        if cmd in self.refuse:
+            self.refuse.discard(cmd)
+            return 'failed'
+        if cmd == 'getAudioInputCapbility':
+            # with a numeric mode in the list and a "mode" after it, which are not inputs
+            return json.dumps({'ver': '1.0', 'audioInput': [{'mode': m} for m in self.inputs] + [{'mode': 7, 'name': 'odd'}],
+                               'mode': 'stray'}) if self.inputs else 'unknown command'
         if cmd == 'getStatusEx':
             return json.dumps({'DeviceName': 'WiiM Sound Test', 'project': 'WiiM_Sound', 'firmware': 'Linkplay.5.2.1'})
         if cmd == 'getPlayerStatusEx':
@@ -98,12 +118,13 @@ wiim = Wiim()
 old = Wiim(tls=False)  # an older LinkPlay device: plain HTTP only
 DEV = {'id': '7', 'name': 'Kitchen', 'plugin': 'wiim', 'stateSource': 'plugin',
        'config': {'host': '127.0.0.1', 'port': wiim.port, 'https': True}}
+FIRST = []  # devices listed before DEV
 EXTRA = []  # more devices in the Hub's list
 
 
 class HubApi(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({'devices': [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
+        body = json.dumps({'devices': FIRST + [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Connection', 'close')
@@ -172,12 +193,15 @@ p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=wiim.port)
 st = p.status()
 check('check finds the device', st and st['ok'] and st['stage'] == 'done' and 'WiiM Sound Test' in st['message'])
-check('over HTTPS, and sets the fields', st and 'HTTPS' in st['message'] and st.get('config') == {'https': True, 'port': wiim.port})
+check('over HTTPS, and sets the fields (a port was named)', st and 'HTTPS' in st['message']
+      and st.get('config') == {'https': True, 'port': wiim.port})
+check('names the inputs as the Input commands do', st and st['message'].endswith('Inputs: Network, Line In, Aux In, Optical, fancy-new'))
 p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=old.port)
 st = p.status()
 check('check finds a plain-HTTP device after HTTPS fails', st and st['ok'] and 'plain HTTP' in st['message']
       and st.get('config') == {'https': False, 'port': old.port})
+check('a device without the input query still passes, without a list', st and st['ok'] and 'Inputs' not in st['message'])
 p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=9)
 st = p.status()
@@ -258,8 +282,27 @@ k = len(wiim.calls)
 send('Preset5'); send('Preset6'); reply(send('Pause'))
 time.sleep(1.8)
 check('Pause drops a waiting switch', 'MCUKeyShortClick:5' in wiim.calls[k:] and 'MCUKeyShortClick:6' not in wiim.calls[k:])
+time.sleep(1.3)
+k = len(wiim.calls)
+wiim.refuse.add('MCUKeyShortClick:7')
+r1 = reply(send('Preset7'))
+r2 = reply(send('Preset7'))  # pressed again within SOURCE_GAP_MS, after the refusal
+check('a refused switch fails', r1['ok'] is False)
+check('the same switch again after a refusal waits its turn, then goes out (not dropped)',
+      r2['ok'] and wait_for(lambda: wiim.calls[k:].count('MCUKeyShortClick:7') == 2, 3))
 check('Raw command URL-encoded', reply(send('Raw:EQLoad:Bass Booster'))['ok'] and 'EQLoad:Bass%20Booster' in wiim.calls)
 check('device refusal is a failure', reply(send('Raw:bogus'))['ok'] is False)
+wiim.chunked = True
+k = wiim.conns
+check('chunked answer: a refusal is a failure', reply(send('Raw:bogus'))['ok'] is False)
+t = time.time()
+check('chunked answer: OK is a success, without waiting for the connection to end',
+      reply(send('Raw:EQLoad:Flat'))['ok'] and time.time() - t < 0.6)
+check('chunked answer: the connection is kept', wiim.conns == k)
+wiim.chunk_size = '0x%x'
+check('chunked answer: a size that is not plain hex digits is refused', reply(send('Raw:EQLoad:Flat'))['ok'] is False)
+wiim.chunk_size = '%x'
+wiim.chunked = False
 check('unknown command refused', reply(send('Frobnicate'))['ok'] is False)
 check('PowerOff pauses', reply(send('PowerOff'))['ok'] and wiim.calls[-1] == 'setPlayerCmd:pause')
 calls = len(wiim.calls)
@@ -354,6 +397,21 @@ t = time.time()
 check('back soon after', wait_for(lambda: (last_state() or {}).get('available') is True, 6))
 print('    available again after %.1f s' % (time.time() - t))
 
+print('[*] a new device in a full list')
+def off(i):  # a listed device that is never reached (nothing listens on port 9)
+    return {'id': str(i), 'plugin': 'wiim', 'stateSource': 'plugin', 'config': {'host': '127.0.0.1', 'port': 9}}
+EXTRA[:] = [off(30 + i) for i in range(5)]
+check('six devices reported', wait_for(lambda: p.logged('reporting the state of 6 device(s)'), 5))
+time.sleep(1)
+k, kr = wiim.conns, len(reports)
+FIRST[:] = [off(40)]  # a new one listed first, and the last one gone: still six
+EXTRA[:] = [off(30 + i) for i in range(4)]
+check('the new device is reported',
+      wait_for(lambda: any(s['device'] == '40' for r in reports[kr:] for s in r['states']), 5))
+time.sleep(1)
+check('the devices still listed keep their connection (no eviction cascade)', wiim.conns == k)
+FIRST[:] = []
+EXTRA[:] = []
 print('[*] offline')
 wiim.down = True
 wiim.srv.shutdown()

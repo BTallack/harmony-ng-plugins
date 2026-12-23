@@ -167,7 +167,51 @@ static void url_command(const char *cmd, char *out, size_t out_sz) {
     out[o] = '\0';
 }
 
-/* One answer: headers, then the body by its Content-Length (or up to the end of the connection).
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* A chunked body, raw[0..n), into out (cut at out_sz, always ended): 1 complete, 0 more to read,
+ * -1 malformed. Chunk extensions and trailers are skipped. */
+static int unchunk(const char *raw, size_t n, char *out, size_t out_sz) {
+    size_t i = 0, o = 0;
+    out[0] = '\0';
+    for (;;) {
+        const char *nl = memmem(raw + i, n - i, "\r\n", 2);
+        if (!nl) return 0;
+        /* The size: hex digits only, read up to nl (raw is not a C string, so no strtoul) */
+        size_t j = i;
+        unsigned long sz = 0;
+        for (int v; raw + j < nl && (v = hex_val(raw[j])) >= 0; j++) {
+            if (sz > 0xFFFFFFF) return -1;
+            sz = sz * 16 + (unsigned long)v;
+        }
+        if (j == i) return -1;
+        while (raw + j < nl && (raw[j] == ' ' || raw[j] == '\t')) j++;
+        if (raw + j < nl && raw[j] != ';') return -1;
+        i = (size_t)(nl - raw) + 2;
+        if (sz == 0) {
+            for (;;) { /* trailers, up to an empty line */
+                const char *t = memmem(raw + i, n - i, "\r\n", 2);
+                if (!t) return 0;
+                if (t == raw + i) return 1;
+                i = (size_t)(t - raw) + 2;
+            }
+        }
+        if (sz > n || n - i < sz + 2) return sz > RESP_SZ ? -1 : 0;
+        for (size_t k = 0; k < sz; k++)
+            if (o + 1 < out_sz) out[o++] = raw[i + k];
+        out[o] = '\0';
+        i += sz;
+        if (raw[i] != '\r' || raw[i + 1] != '\n') return -1;
+        i += 2;
+    }
+}
+
+/* One answer: headers, then the body by its Content-Length, chunked, or up to the end of the connection.
  * The body goes to resp, cut at resp_sz (the rest is read and dropped). Status code or -1;
  * *keep: the connection can take the next request; *answered: some of the answer arrived. */
 static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep, int *answered) {
@@ -189,12 +233,32 @@ static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep, int *an
     if (strncmp(hdr, "HTTP/1.", 7) != 0) return -1;
     int code = atoi(hdr + 9);
     long clen = -1;
-    int close_after = strncmp(hdr, "HTTP/1.0", 8) == 0;
+    int close_after = strncmp(hdr, "HTTP/1.0", 8) == 0, chunked = 0;
     for (char *line = strstr(hdr, "\r\n"); line && line < end; line = strstr(line + 2, "\r\n")) {
         const char *l = line + 2;
         if (plg_prefix(l, "Content-Length:")) clen = strtol(l + 15, NULL, 10);
         else if (plg_prefix(l, "Connection:")) close_after = strstr(l, "close") && strstr(l, "close") < strstr(l, "\r\n");
-        else if (plg_prefix(l, "Transfer-Encoding:")) close_after = 1, clen = -1; /* chunked: not met on LinkPlay */
+        else if (plg_prefix(l, "Transfer-Encoding:")) {
+            const char *c = strstr(l, "chunked"), *eol = strstr(l, "\r\n");
+            if (c && c < eol) chunked = 1; /* not met on LinkPlay so far */
+            else close_after = 1;
+            clen = -1;
+        }
+    }
+    if (chunked) {
+        static char raw[RESP_SZ + 1024];
+        size_t rn = h - (size_t)(end + 4 - hdr);
+        memcpy(raw, end + 4, rn); /* rn < sizeof(hdr) <= sizeof(raw) */
+        int st;
+        while ((st = unchunk(raw, rn, resp, resp_sz)) == 0) {
+            if (rn == sizeof(raw)) return -1;
+            int n = conn_read(d, raw + rn, sizeof(raw) - rn);
+            if (n <= 0) return -1;
+            rn += (size_t)n;
+        }
+        if (st < 0) return -1;
+        *keep = !close_after;
+        return code;
     }
     /* the part of the body read with the headers */
     size_t got = h - (size_t)(end + 4 - hdr), r = 0;
@@ -465,12 +529,17 @@ static void inv_done(void) {
         before += s_devs[i].report;
         s_devs[i].report = 0;
     }
-    for (int i = 0; i < s_nfound; i++) {
-        wdev_t *d = add_dev(s_found[i].id);
-        if (!d) continue;
-        set_addr(d, s_found[i].host, s_found[i].port, s_found[i].https);
-        d->report = 1;
-        after++;
+    /* the devices held already first: with all places taken, a new device listed before them would
+     * take the place of one of them, that one the next, and so on, each losing its connection */
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < s_nfound; i++) {
+            wdev_t *d = find_dev(s_found[i].id);
+            if (pass == 0 ? !d : d != NULL) continue;
+            if (!d && !(d = add_dev(s_found[i].id))) continue;
+            set_addr(d, s_found[i].host, s_found[i].port, s_found[i].https);
+            d->report = 1;
+            after++;
+        }
     }
     if (!s_inv_ok || before != after) {
         printf("[*] " ID ": reporting the state of %d device(s)\n", after);
@@ -520,13 +589,47 @@ static int volume(wdev_t *d, const plg_msg_t *m, const char *buf, int dir) {
     return 0;
 }
 
-/* Check (pairing): which transport the device answers, and its name. HTTPS first (every WiiM),
- * then plain HTTP (older LinkPlay devices: Arylic, Audio Pro, ...), on the port the request names,
- * else 443; plain HTTP on 80 where that is 443 (the Port field's default, which the Hub's device
- * form sends). The request carries no HTTPS setting, so what answered is returned as the device's
- * "https" and "port" fields. */
+/* The inputs a device lists (getAudioInputCapbility, WiiM firmware), as the plugin's Input commands
+ * name them, comma-separated into out; "" when the device doesn't know the query. */
+static void input_list(wdev_t *d, char *out, size_t out_sz) {
+    static const map_t names[] = {
+        {"wifi", "Network"}, {"line-in", "Line In"}, {"line-in2", "Line In 2"}, {"auxIn", "Aux In"},
+        {"bluetooth", "Bluetooth"}, {"optical", "Optical"}, {"co-axial", "Coaxial"}, {"HDMI", "HDMI"},
+        {"phono", "Phono"}, {"udisk", "USB"}, {"PCUSB", "USB DAC"},
+    };
+    char resp[1024];
+    size_t o = 0;
+    out[0] = '\0';
+    if (wiim_get(d, "getAudioInputCapbility", resp, sizeof(resp)) != 200) return;
+    /* Only the "mode" strings inside the audioInput array (its objects hold no arrays) */
+    const char *p = strstr(resp, "\"audioInput\"");
+    if (p) p = strchr(p, '[');
+    const char *end = p ? strchr(p, ']') : NULL;
+    if (!end) return;
+    while ((p = strstr(p, "\"mode\"")) && p < end) {
+        p += 6;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ':') p++;
+        if (*p != '"') continue; /* not a string: skipped */
+        const char *e = strchr(++p, '"');
+        if (!e || e > end) break;
+        char mode[24];
+        snprintf(mode, sizeof(mode), "%.*s", (int)(e - p < 23 ? e - p : 23), p);
+        const char *nm = mode;
+        for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+            if (plg_streq(mode, names[i].name)) nm = names[i].cmd;
+        if (o + strlen(nm) + 3 >= out_sz) break;
+        o += (size_t)snprintf(out + o, out_sz - o, "%s%s", o ? ", " : "", nm);
+        p = e + 1;
+    }
+}
+
+/* Check (pairing): which transport the device answers, its name, and its inputs. HTTPS first (every
+ * WiiM), then plain HTTP (older LinkPlay devices: Arylic, Audio Pro, ...), on the port the request
+ * names, else 443; plain HTTP on 80 where that is 443. The request carries no HTTPS setting, so what
+ * answered is returned as the device's "https" field, and "port" with it unless the request named
+ * no port and the usual one answered: an empty Port field follows HTTPS (443 with, 80 without). */
 static void check(const plg_msg_t *m, const char *buf) {
-    char resp[RESP_SZ], msg[200], name[64], project[48], fw[48], cfg[48];
+    char resp[RESP_SZ], msg[400], name[64], project[48], fw[48], cfg[48], inputs[160];
     if (!plg_host_name_ok(m->host)) {
         plg_status(ID, 0, "start_pair", "error", "Enter the device's IP address or host name", "");
         return;
@@ -537,15 +640,21 @@ static void check(const plg_msg_t *m, const char *buf) {
     memset(&tmp, 0, sizeof(tmp));
     tmp.fd = -1;
     snprintf(tmp.host, sizeof(tmp.host), "%s", m->host);
-    int code = -1, found = -1;
-    for (int i = 0; i < 2 && found < 0; i++) {
+    int found = -1;
+    for (int i = 0; i < 2; i++) {
         tmp.https = i == 0;
         tmp.port = ports[i];
-        code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
+        int code = wiim_get(&tmp, "getStatusEx", resp, sizeof(resp));
+        if (code == 200 && strchr(resp, '{')) {
+            found = i;
+            break;
+        }
         conn_close(&tmp);
-        if (code == 200 && strchr(resp, '{')) found = i;
         if (tmp.conn_fail_at && !tmp.ip[0]) break; /* no address for the name: the second try would fail too */
     }
+    inputs[0] = '\0';
+    if (found >= 0) input_list(&tmp, inputs, sizeof(inputs)); /* on the same connection */
+    conn_close(&tmp);
     free(tmp.tc);
     if (found < 0) {
         if (!tmp.ip[0])
@@ -558,16 +667,22 @@ static void check(const plg_msg_t *m, const char *buf) {
     plg_json_str(resp, "DeviceName", name, sizeof(name));
     plg_json_str(resp, "project", project, sizeof(project));
     plg_json_str(resp, "firmware", fw, sizeof(fw));
-    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s) over %s on port %d", name[0] ? name : "a LinkPlay device",
-             project[0] ? project : "?", fw[0] ? fw : "?", found == 0 ? "HTTPS" : "plain HTTP", ports[found]);
-    snprintf(cfg, sizeof(cfg), "\"https\": %s, \"port\": %d", found == 0 ? "true" : "false", ports[found]);
+    snprintf(msg, sizeof(msg), "Found %s (%s, firmware %s) over %s on port %d%s%s", name[0] ? name : "a LinkPlay device",
+             project[0] ? project : "?", fw[0] ? fw : "?", found == 0 ? "HTTPS" : "plain HTTP", ports[found],
+             inputs[0] ? ". Inputs: " : "", inputs);
+    int usual = ports[found] == (found == 0 ? 443 : 80);
+    if (!given && usual)
+        snprintf(cfg, sizeof(cfg), "\"https\": %s", found == 0 ? "true" : "false");
+    else
+        snprintf(cfg, sizeof(cfg), "\"https\": %s, \"port\": %d", found == 0 ? "true" : "false", ports[found]);
     plg_status(ID, 1, "start_pair", "done", msg, cfg);
 }
 
 /* A preset or input switch. One within SOURCE_GAP_MS of the last waits until then, and a newer one
  * replaces a waiting one: Preset1, Preset2, Preset3 pressed quickly send Preset1, then Preset3.
  * Several switches in a row (presets, then Bluetooth) left the WiiM's player unable to start
- * anything until it was restarted. The same switch again within the time is dropped. */
+ * anything until it was restarted. The same switch again within the time is dropped, unless the
+ * first one failed: then it is a retry, and waits like any other. */
 static int source(wdev_t *d, const char *cmd, int *held) {
     uint64_t now = plg_mono_ms();
     *held = 0;
@@ -583,7 +698,9 @@ static int source(wdev_t *d, const char *cmd, int *held) {
     d->src_held[0] = '\0';
     snprintf(d->src_last, sizeof(d->src_last), "%s", cmd);
     d->src_at = now;
-    return wiim_cmd(d, cmd);
+    int rc = wiim_cmd(d, cmd);
+    if (rc != 0) d->src_last[0] = '\0'; /* the same switch again is a retry: it waits, it is not dropped */
+    return rc;
 }
 
 /* Sends a waiting switch once its time came */
