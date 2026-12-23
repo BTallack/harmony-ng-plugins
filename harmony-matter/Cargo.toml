@@ -1,0 +1,37 @@
+[package]
+name = "harmony-matter"
+version = "0.4.0"
+edition = "2024"
+description = "A Harmony-NG Hub's activities as Matter devices for Apple Home and Google Home"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Harmony-NG/harmony-ng-plugins"
+
+[dependencies]
+# rs-matter's API is unstable: pinned to one exact release (tag v0.5.1). The features are
+# those of its bridge example that this program needs.
+rs-matter = { version = "=0.5.1", features = ["async-io", "groups"] }
+embassy-time = { version = "0.5", features = ["std"] }
+embassy-time-queue-utils = { version = "0.3", features = ["generic-queue-64"] }
+rand = { version = "0.10", features = ["std", "std_rng", "sys_rng", "thread_rng"] }
+static_cell = "2"
+async-io = "2.6.0"
+env_logger = { version = "0.11.13", default-features = false }
+futures-lite = "2.7.0"
+# In optimised builds, debug and trace messages are compiled out: their text is a large part
+# of the binary, which matters on the hub.
+log = { version = "0.4.35", features = ["release_max_level_info"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+basic-toml = "0.1.10"
+
+# For `getifaddrs`. Already in the dependency tree through async-io.
+libc = "0.2"
+
+# The build for the hub: as small as it gets.
+[profile.hub]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

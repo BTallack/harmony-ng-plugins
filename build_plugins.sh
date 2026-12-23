@@ -236,6 +236,29 @@ if for_platform hdmi-cec; then
     ONLY_SOME="$ONLY_SOME hdmi-cec"
 fi
 
+# harmony-matter: Rust (rs-matter), so it needs more than the C toolchain (harmony-matter/build.sh).
+# A local build without that leaves it out, and says so; in CI (CI is set there) it must build.
+can_build_matter() {
+    [ -z "${CI:-}" ] || return 0
+    command -v cargo >/dev/null 2>&1 || return 1
+    case "$PLATFORM" in
+        v4|v4-time64) [ -n "${MATTER_TOOLCHAIN_BIN:-}" ] ;;
+        *) command -v rustup >/dev/null 2>&1 ;;
+    esac
+}
+export SKIPPED_PLUGINS=""
+if can_build_matter; then
+    echo "[*] Compiling harmony-matter (Rust)..."
+    mkdir -p "$OUT/harmony-matter/bin"
+    PLATFORM="$PLATFORM" sh "$PLUGINS_ROOT/harmony-matter/build.sh" "$OUT/harmony-matter/bin/harmony-matter"
+    [ "$OUT" = "$PLUGINS_ROOT" ] || cp "$PLUGINS_ROOT/harmony-matter/bin/run" "$OUT/harmony-matter/bin/run"
+    chmod +x "$OUT/harmony-matter/bin/run"
+    ONLY_SOME="$ONLY_SOME harmony-matter"
+else
+    echo "[-] harmony-matter left out: it needs Rust, and MATTER_TOOLCHAIN_BIN for a Hub (harmony-matter/README.md)"
+    SKIPPED_PLUGINS="harmony-matter"
+fi
+
 # 6. android-tv
 echo "[*] Compiling android-tv with the Hub's BearSSL..."
 mkdir -p "$OUT/android-tv/bin"
@@ -244,11 +267,12 @@ $STRIP "$OUT/android-tv/bin/android_tv"
 echo "[+] android_tv binary built: $(ls -lh "$OUT/android-tv/bin/android_tv" | awk '{print $5}')"
 
 # The plugins run on the Linux 6.18 Hub system (shared uClibc-ng, the toolchain's own C library):
-# the stock uClibc 0.9.30 limits (no <ctype.h>, __ctype_*_loc) are gone
+# the stock uClibc 0.9.30 limits (no <ctype.h>, __ctype_*_loc) are gone. (harmony-matter is static
+# and needs no library.)
 for b in openwebif/bin/openwebif roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5-wake/bin/ps5_page switch2-wake/bin/switch2_wake wol/bin/wol \
          sony-bravia/bin/sony_bravia sony-audio/bin/sony_audio onkyo-eiscp/bin/onkyo_eiscp yamaha-musiccast/bin/yamaha_musiccast denon-avr/bin/denon_avr fire-tv/bin/fire_tv android-adb/bin/android_adb samsung-tv/bin/samsung_tv lg-webos/bin/lg_webos ps5-remote/bin/ps5_remote \
          ps5-ava/bin/ps5_ava android-tv/bin/android_tv apple-tv/bin/apple_tv sonos-upnp/bin/sonos_upnp sky-q/bin/skyq wiim/bin/wiim music-assistant/bin/music_assistant mantelmount-udp/bin/mantelmount_udp \
-         $(for p in $ONLY_SOME; do ls "$OUT/$p/bin/" | sed "s|^|$p/bin/|"; done); do
+         $(for p in ${ONLY_SOME/harmony-matter/}; do ls "$OUT/$p/bin/" | sed "s|^|$p/bin/|"; done); do
     # A library other than libc must be in the manifest's requires_libs: the Hub then refuses
     # the install on firmware without it, instead of a plugin that cannot start
     for lib in $($READELF -d "$OUT/$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
