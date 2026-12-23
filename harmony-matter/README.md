@@ -17,7 +17,8 @@ Google Nest device with Matter).
 
 1. Install the plugin. It turns on the Hub's IPv6, which Matter needs.
 2. In the Hub's web app open the plugin's pairing dialog and press **Show pairing code**. The
-   code works for 15 minutes; press again for another 15.
+   code works for 15 minutes; press again for another 15. A newer Harmony-NG also shows a QR
+   code to scan.
 3. **Apple Home**: **+** › **Add Accessory** › **More options**, choose the bridge and type the
    code. Apple calls it an uncertified accessory: choose **Add Anyway**.
 

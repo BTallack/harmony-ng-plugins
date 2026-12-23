@@ -190,6 +190,7 @@ def run_checks(binary, work):
     first = pair(plugin)
     code = re.search(r'\d{4}-\d{3}-\d{4}', first.get('message', ''))
     check('the pairing dialog gets a code', first.get('stage') == 'done' and code)
+    check('and a text for the QR code', first.get('qr', '').startswith('MT:'))
     check('and the same one on a second try', pair(plugin).get('message') == first.get('message'))
 
     # 4. a key

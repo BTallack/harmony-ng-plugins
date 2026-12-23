@@ -50,7 +50,7 @@ use rs_matter::{DevCommData, Matter, clusters, devices, root_endpoint, with};
 
 use static_cell::StaticCell;
 
-use crate::buttons::{self, EventQueue, FIRST_BUTTON_ENDPOINT, SwitchEvent};
+use crate::buttons::{self, EventQueue, FIRST_BUTTON_ENDPOINT, PairingCode, SwitchEvent};
 use crate::commissioning::Commissioning;
 use crate::config::{Config, DeviceKind};
 use crate::hub::{Activity, HubClient, HubError, HubEvent};
@@ -401,7 +401,7 @@ fn pairing_code<C: Crypto>(
     matter: &Matter<'_>,
     crypto: &C,
     commissioning: &Commissioning,
-) -> Result<String, String> {
+) -> Result<PairingCode, String> {
     if matter.has_fabrics() {
         return Err(
             "the bridge is already in a home. To add it to another app, open the bridge's \
@@ -413,10 +413,10 @@ fn pairing_code<C: Crypto>(
         .close_comm_window(&())
         .and_then(|_| matter.open_basic_comm_window(MAX_COMM_WINDOW_TIMEOUT_SECS, crypto, &()))
         .map_err(|e| format!("cannot open the pairing window: {e:?}"))?;
-    let (_, manual) = commissioning
+    let (qr, manual) = commissioning
         .pairing_texts(VENDOR_ID, PRODUCT_ID)
         .map_err(|e| format!("pairing code: {e:?}"))?;
-    Ok(manual)
+    Ok(PairingCode { qr, manual })
 }
 
 /// Polls every task; never finishes, because the hub tasks never do.

@@ -227,12 +227,18 @@ struct Datagram {
     action: String,
 }
 
+/// The text of the QR code (`MT:...`) and the 11-digit code, for the pairing dialog.
+pub struct PairingCode {
+    pub qr: String,
+    pub manual: String,
+}
+
 /// The hub's pairing dialog (docs/PLUGINS.md, Pairing Protocol, type `listen`): answers with
 /// the code to type in the Home app, in `<socket>.status`, written whole with a rename.
 fn pairing(
     d: &Datagram,
     socket: &std::path::Path,
-    pairing_code: &impl Fn() -> Result<String, String>,
+    pairing_code: &impl Fn() -> Result<PairingCode, String>,
 ) {
     let status = pair_status(&d.action, pairing_code()).to_string();
     let path = socket.with_extension("status");
@@ -242,21 +248,29 @@ fn pairing(
     }
 }
 
-fn pair_status(action: &str, code: Result<String, String>) -> serde_json::Value {
-    let (ok, stage, message) = match code {
-        Ok(code) => (
-            true,
-            "done",
-            format!(
-                "Pairing code: {code}. In the Home app add an accessory, or in Google Home a \
-                 Matter-enabled device, and type this code within 15 minutes."
-            ),
-        ),
-        Err(why) => (false, "error", why),
+fn pair_status(action: &str, code: Result<PairingCode, String>) -> serde_json::Value {
+    let (ok, stage) = if code.is_ok() {
+        (true, "done")
+    } else {
+        (false, "error")
     };
-    serde_json::json!({
-        "ok": ok, "action": action, "stage": stage, "message": message, "paired": false,
-    })
+    let mut status = serde_json::json!({
+        "ok": ok, "action": action, "stage": stage, "paired": false,
+    });
+    match code {
+        Ok(code) => {
+            // Shown as a QR code; a hub that does not know the field shows only the message.
+            status["qr"] = code.qr.into();
+            status["message"] = format!(
+                "Pairing code: {}. In the Home app add an accessory, or in Google Home a \
+                 Matter-enabled device, and type this code within 15 minutes.",
+                code.manual
+            )
+            .into();
+        }
+        Err(why) => status["message"] = why.into(),
+    }
+    status
 }
 
 /// Reads the hub's datagrams on the plugin socket and turns them into switch events.
@@ -265,7 +279,7 @@ pub async fn listen(
     socket: std::path::PathBuf,
     count: usize,
     queue: &EventQueue,
-    pairing_code: impl Fn() -> Result<String, String>,
+    pairing_code: impl Fn() -> Result<PairingCode, String>,
 ) {
     use async_io::{Async, Timer};
     use futures_lite::future;
@@ -422,12 +436,19 @@ mod tests {
 
     #[test]
     fn pairing_dialog() {
-        let s = pair_status("start_pair", Ok("3497-011-2332".into()));
+        let s = pair_status(
+            "start_pair",
+            Ok(PairingCode {
+                qr: "MT:DEMO".into(),
+                manual: "3497-011-2332".into(),
+            }),
+        );
         assert_eq!(
             (s["ok"].as_bool(), s["stage"].as_str()),
             (Some(true), Some("done"))
         );
         assert!(s["message"].as_str().unwrap().contains("3497-011-2332"));
+        assert_eq!(s["qr"], "MT:DEMO");
         assert_eq!(s["action"], "start_pair");
         let s = pair_status("start_pair", Err("already in a home".into()));
         assert_eq!(
@@ -435,6 +456,7 @@ mod tests {
             (Some(false), Some("error"))
         );
         assert_eq!(s["message"], "already in a home");
+        assert!(s.get("qr").is_none());
     }
 
     #[test]
