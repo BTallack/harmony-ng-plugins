@@ -21,7 +21,7 @@ what is playing). The plugin reports the state of 6 devices at most; its log nam
 |---|---|---|
 | `host` | | IP address or host name (looked up again every 5 minutes; a lookup is given up after half a second) |
 | `https` | on | WiiM firmware answers only HTTPS on port 443. Older LinkPlay devices answer plain HTTP on port 80: **Check** sets it |
-| `port` | empty | Empty (or 0): 443 with HTTPS, 80 without. A port typed here is used as it is |
+| `port` | empty | Empty (or 0): 443 with HTTPS, 80 without. A port typed here is used as it is. A device saved before 0.1.3 has 443 here (the old default): when turning `https` off by hand, empty the field (or run **Check** again) |
 | `max_volume` | 100 | Volume up and `SetVolume` stop at this volume (100: no limit) |
 | `volume_step` | 2 | Volume change per tap or press |
 | `hold_step` | 2 | Volume change per repeat while the key is held |

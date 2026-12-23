@@ -24,6 +24,7 @@ class Wiim:
         self.drop_after = False    # close the connection after the next answer, without saying so
         self.refuse = set()        # commands answered "failed", once each
         self.chunked = False       # answers in chunked transfer encoding (two chunks, with an extension)
+        self.chunk_size = '%x'     # how the chunk size is written
         self.inputs = ['wifi', 'line-in', 'auxIn', 'optical', 'fancy-new'] if tls else None  # None: an older device
         wiim = self
 
@@ -58,7 +59,7 @@ class Wiim:
                         half = len(body) // 2
                         for part in (body[:half], body[half:]):
                             if part:
-                                self.wfile.write(b'%x;ext=1\r\n%s\r\n' % (len(part), part))
+                                self.wfile.write(b'%s;ext=1\r\n%s\r\n' % ((wiim.chunk_size % len(part)).encode(), part))
                         self.wfile.write(b'0\r\n\r\n')
                     else:
                         self.send_header('Content-Length', str(len(body)))
@@ -87,8 +88,9 @@ class Wiim:
             self.refuse.discard(cmd)
             return 'failed'
         if cmd == 'getAudioInputCapbility':
-            return json.dumps({'ver': '1.0', 'audioInput': [{'mode': m} for m in self.inputs]}) if self.inputs \
-                else 'unknown command'
+            # with a numeric mode in the list and a "mode" after it, which are not inputs
+            return json.dumps({'ver': '1.0', 'audioInput': [{'mode': m} for m in self.inputs] + [{'mode': 7, 'name': 'odd'}],
+                               'mode': 'stray'}) if self.inputs else 'unknown command'
         if cmd == 'getStatusEx':
             return json.dumps({'DeviceName': 'WiiM Sound Test', 'project': 'WiiM_Sound', 'firmware': 'Linkplay.5.2.1'})
         if cmd == 'getPlayerStatusEx':
@@ -297,6 +299,9 @@ t = time.time()
 check('chunked answer: OK is a success, without waiting for the connection to end',
       reply(send('Raw:EQLoad:Flat'))['ok'] and time.time() - t < 0.6)
 check('chunked answer: the connection is kept', wiim.conns == k)
+wiim.chunk_size = '0x%x'
+check('chunked answer: a size that is not plain hex digits is refused', reply(send('Raw:EQLoad:Flat'))['ok'] is False)
+wiim.chunk_size = '%x'
 wiim.chunked = False
 check('unknown command refused', reply(send('Frobnicate'))['ok'] is False)
 check('PowerOff pauses', reply(send('PowerOff'))['ok'] and wiim.calls[-1] == 'setPlayerCmd:pause')

@@ -167,6 +167,13 @@ static void url_command(const char *cmd, char *out, size_t out_sz) {
     out[o] = '\0';
 }
 
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
 /* A chunked body, raw[0..n), into out (cut at out_sz, always ended): 1 complete, 0 more to read,
  * -1 malformed. Chunk extensions and trailers are skipped. */
 static int unchunk(const char *raw, size_t n, char *out, size_t out_sz) {
@@ -175,9 +182,16 @@ static int unchunk(const char *raw, size_t n, char *out, size_t out_sz) {
     for (;;) {
         const char *nl = memmem(raw + i, n - i, "\r\n", 2);
         if (!nl) return 0;
-        char *e;
-        unsigned long sz = strtoul(raw + i, &e, 16);
-        if (e == raw + i || e > nl) return -1;
+        /* The size: hex digits only, read up to nl (raw is not a C string, so no strtoul) */
+        size_t j = i;
+        unsigned long sz = 0;
+        for (int v; raw + j < nl && (v = hex_val(raw[j])) >= 0; j++) {
+            if (sz > 0xFFFFFFF) return -1;
+            sz = sz * 16 + (unsigned long)v;
+        }
+        if (j == i) return -1;
+        while (raw + j < nl && (raw[j] == ' ' || raw[j] == '\t')) j++;
+        if (raw + j < nl && raw[j] != ';') return -1;
         i = (size_t)(nl - raw) + 2;
         if (sz == 0) {
             for (;;) { /* trailers, up to an empty line */
@@ -587,10 +601,17 @@ static void input_list(wdev_t *d, char *out, size_t out_sz) {
     size_t o = 0;
     out[0] = '\0';
     if (wiim_get(d, "getAudioInputCapbility", resp, sizeof(resp)) != 200) return;
+    /* Only the "mode" strings inside the audioInput array (its objects hold no arrays) */
     const char *p = strstr(resp, "\"audioInput\"");
-    while (p && (p = strstr(p, "\"mode\"")) && (p = strchr(p + 6, '"'))) {
+    if (p) p = strchr(p, '[');
+    const char *end = p ? strchr(p, ']') : NULL;
+    if (!end) return;
+    while ((p = strstr(p, "\"mode\"")) && p < end) {
+        p += 6;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ':') p++;
+        if (*p != '"') continue; /* not a string: skipped */
         const char *e = strchr(++p, '"');
-        if (!e) break;
+        if (!e || e > end) break;
         char mode[24];
         snprintf(mode, sizeof(mode), "%.*s", (int)(e - p < 23 ? e - p : 23), p);
         const char *nm = mode;
