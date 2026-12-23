@@ -918,39 +918,39 @@
     {
       "id": "wiim",
       "name": "WiiM / LinkPlay",
-      "version": "0.1.2",
+      "version": "0.1.3",
       "min_harmony_version": "4.0.0",
       "author": "derFrink",
       "description": "WiiM streamers and speakers (Mini, Pro, Amp, Ultra, Sound, ...) and other LinkPlay devices over their local HTTP API: play, pause, skip, volume that steps while a key is held, mute, presets 1-12, inputs, and the device's state (playing, volume, mute, source).",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wiim",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.2/wiim-plugin.tar.gz",
-      "sha256": "bd2ff536a41fac6d711898f9562f19ec3d7169996997502dec14aa030307ae4b",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.3/wiim-plugin.tar.gz",
+      "sha256": "80da02423ee0eae6d7b4083857adff106271f7abf82a68ba29d382ba421cdb92",
       "next": [
         {
-          "version": "0.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.2/wiim-plugin-v4-time64.tar.gz",
-          "sha256": "d640603bc928f679a89d8bc9f2d64e48d95014621fb4ca7efd0c358dee3c815a",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.3/wiim-plugin-v4-time64.tar.gz",
+          "sha256": "7bf850a55c6dca4ca4f86018035274ad0a7cbfa5aca095d08cd486926f51331c",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "0.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.2/wiim-plugin-linux-arm64.tar.gz",
-          "sha256": "b81bf41305d19332fa7cd831c80a92a504d1de86b2896ec9df609bcc11a9192e",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.3/wiim-plugin-linux-arm64.tar.gz",
+          "sha256": "bbe6edf9aa9eca0cd5981061c02d27efc46d6671e3327ad70eb5bdefb9df101b",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "0.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.2/wiim-plugin-linux-armhf.tar.gz",
-          "sha256": "ada7aa89aed4a19ecab6af432f2a741dc1f092f44fa64f4f1f3348c063201213",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.3/wiim-plugin-linux-armhf.tar.gz",
+          "sha256": "868287c6d6b789b239638cc74f861f9eb7f853b5ffb995860975959b2d837aab",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "0.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.2/wiim-plugin-linux-x86_64.tar.gz",
-          "sha256": "cba6c987ee35d756274818a97bb063ba7cfaa8f435b86dc90ae822f60768727e",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.3/wiim-plugin-linux-x86_64.tar.gz",
+          "sha256": "36a28b603fb22481fc2469e56f7c71c6959bac02aa3791941520e4ab848a82e6",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
