@@ -37,3 +37,4 @@ bin/
 # 2 MB, built by CI from source
 /harmony-matter/bin/harmony-matter
 /CLAUDE.md
+harmony-matter/target/

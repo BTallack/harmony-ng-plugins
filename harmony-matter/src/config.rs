@@ -31,6 +31,10 @@ pub struct Config {
     pub remote_keys: bool,
     #[serde(rename = "hub", default)]
     pub hubs: Vec<HubConfig>,
+    /// A dimmer switch that builds before 0.4.0 could follow. Read and ignored, so that their
+    /// configuration still loads.
+    #[serde(default)]
+    rocker: serde::de::IgnoredAny,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -148,6 +152,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(c.buttons, ["Lights", "Curtain"]);
+    }
+
+    #[test]
+    fn a_rocker_of_an_older_build_is_ignored() {
+        let hub = "[[hub]]\nlabel = \"A\"\nhost = \"h\"\n";
+        for rocker in [
+            "rocker = \"Dimmer\"\n",
+            "rocker = { name = \"Dimmer\", ip = \"::1\" }\n",
+        ] {
+            let c = Config::parse(&format!("{rocker}{hub}")).unwrap();
+            assert_eq!(c.hubs.len(), 1);
+        }
     }
 
     #[test]
