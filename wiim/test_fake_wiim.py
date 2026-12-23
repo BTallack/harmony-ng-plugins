@@ -245,6 +245,7 @@ check('Preset3', reply(send('Preset3'))['ok'] and 'MCUKeyShortClick:3' in wiim.c
 check('Preset with value', reply(send('Preset', value=11))['ok'] and wait_for(lambda: 'MCUKeyShortClick:11' in wiim.calls, 3))
 check('InputLineIn', reply(send('InputLineIn'))['ok'] and wait_for(lambda: 'setPlayerCmd:switchmode:line-in' in wiim.calls, 3))
 check('source Line In in the state', wait_for(lambda: (last_state() or {}).get('app') == 'Line In', 5))
+check('InputAux', reply(send('InputAux'))['ok'] and wait_for(lambda: 'setPlayerCmd:switchmode:auxIn' in wiim.calls, 3))
 check('Input:<mode>', reply(send('Input:HDMI'))['ok'] and wait_for(lambda: 'setPlayerCmd:switchmode:HDMI' in wiim.calls, 3))
 time.sleep(1.3)
 k = len(wiim.calls)

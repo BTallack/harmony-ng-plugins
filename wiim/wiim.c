@@ -496,6 +496,7 @@ static const map_t s_simple[] = {
     {"MuteOn", "setPlayerCmd:mute:1"},   {"MuteOff", "setPlayerCmd:mute:0"},
     {"InputNetwork", "setPlayerCmd:switchmode:wifi"}, {"InputBluetooth", "setPlayerCmd:switchmode:bluetooth"},
     {"InputLineIn", "setPlayerCmd:switchmode:line-in"}, {"InputLineIn2", "setPlayerCmd:switchmode:line-in2"},
+    {"InputAux", "setPlayerCmd:switchmode:auxIn"}, /* WiiM Sound; "aux" leaves it without a source */
     {"InputOptical", "setPlayerCmd:switchmode:optical"}, {"InputCoaxial", "setPlayerCmd:switchmode:co-axial"},
     {"InputHdmi", "setPlayerCmd:switchmode:HDMI"}, {"InputPhono", "setPlayerCmd:switchmode:phono"},
     {"InputUsb", "setPlayerCmd:switchmode:udisk"}, {"InputUsbDac", "setPlayerCmd:switchmode:PCUSB"},

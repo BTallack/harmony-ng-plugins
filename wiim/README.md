@@ -38,8 +38,8 @@ what is playing). The plugin reports the state of 6 devices at most; its log nam
 | `PowerOn` | Nothing: a WiiM is always on and has no standby over its API. Kept so that activities can name the device |
 | `PowerOff` | `Pause` (see `pause_on_power_off`) |
 | `Preset1` to `Preset12`, `Preset` | Plays a preset of the WiiM Home app (`Preset` takes the command's value, 1 to 12) |
-| `InputNetwork` `InputBluetooth` `InputLineIn` `InputOptical` | Switches the input. Also offered: `InputCoaxial` `InputHdmi` `InputPhono` `InputUsb` `InputUsbDac` `InputLineIn2`; a device refuses the inputs it does not have |
-| `Input:<mode>` | Any input the API names (`wifi`, `line-in`, `bluetooth`, `optical`, `co-axial`, `HDMI`, `phono`, `udisk`, `PCUSB`, ...), e.g. a command named `Input:HDMI` |
+| `InputNetwork` `InputBluetooth` `InputLineIn` `InputOptical` | Switches the input. Also offered: `InputAux` `InputCoaxial` `InputHdmi` `InputPhono` `InputUsb` `InputUsbDac` `InputLineIn2`. Use only the inputs your device has: a WiiM Sound has network, Bluetooth and Aux, answers `OK` to `InputLineIn` and `InputOptical` too, and stays where it is |
+| `Input:<mode>` | Any input the API names (`wifi`, `line-in`, `auxIn`, `bluetooth`, `optical`, `co-axial`, `HDMI`, `phono`, `udisk`, `PCUSB`, ...), e.g. a command named `Input:HDMI` |
 | `Raw:<command>` | Any command of the LinkPlay HTTP API, e.g. `Raw:EQLoad:Rock` or `Raw:setPlayerCmd:loopmode:2` |
 | `Reboot` | Restarts the device (optional command) |
 
