@@ -43,7 +43,7 @@
 #define COMP_BTN_DOWN      1
 #define COMP_BTN_UP        2
 
-/* Companion HidCommand codes (from pyatv documentation) */
+/* Companion HidCommand codes. 1-17 follow pyatv; 18/19 are modified to reflect current Apple TV implementations. */
 typedef enum {
     HID_UNKNOWN      = 0,
     HID_UP           = 1,
@@ -63,8 +63,8 @@ typedef enum {
     HID_CHANNEL_UP   = 15,
     HID_CHANNEL_DOWN = 16,
     HID_GUIDE        = 17,
-    HID_PAGE_UP      = 18,
-    HID_PAGE_DOWN    = 19
+    HID_MUTE           = 18,
+    HID_CONTROL_CENTER = 19
 } atv_hid_cmd_t;
 
 typedef struct {
@@ -104,15 +104,8 @@ static const atv_cmd_map_t ATV_CMD_MAP[] = {
     {"ChannelUp", HID_CHANNEL_UP},
     {"ChannelDown", HID_CHANNEL_DOWN},
     {"Guide", HID_GUIDE},
-    {"PageUp", HID_PAGE_UP},
-    {"Next", HID_PAGE_UP},
-    {"FastForward", HID_PAGE_UP},
-    {"Fwd", HID_PAGE_UP},
-    {"PageDown", HID_PAGE_DOWN},
-    {"Prev", HID_PAGE_DOWN},
-    {"Previous", HID_PAGE_DOWN},
-    {"Rewind", HID_PAGE_DOWN},
-    {"Rev", HID_PAGE_DOWN},
+    {"Mute", HID_MUTE},
+    {"ControlCenter", HID_CONTROL_CENTER},
 };
 
 /* Media Control commands (_mcc), sent as one request each: a discrete Play and Pause (not the
@@ -131,9 +124,16 @@ static const atv_media_map_t ATV_MEDIA_MAP[] = {
     {"Pause", MCC_PAUSE, 0},
     {"Stop", MCC_PAUSE, 0}, /* tvOS has no Stop: Pause, never the toggle that resumes */
     {"NextTrack", MCC_NEXT_TRACK, 0},
+    {"Next", MCC_NEXT_TRACK, 0},
     {"PreviousTrack", MCC_PREVIOUS_TRACK, 0},
+    {"Previous", MCC_PREVIOUS_TRACK, 0},
+    {"Prev", MCC_PREVIOUS_TRACK, 0},
     {"SkipForward", MCC_SKIP_BY, 10},
+    {"FastForward", MCC_SKIP_BY, 10},
+    {"Fwd", MCC_SKIP_BY, 10},
     {"SkipBackward", MCC_SKIP_BY, -10},
+    {"Rewind", MCC_SKIP_BY, -10},
+    {"Rev", MCC_SKIP_BY, -10},
     {"SkipBack", MCC_SKIP_BY, -10},
 };
 

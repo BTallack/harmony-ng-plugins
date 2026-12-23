@@ -220,7 +220,29 @@ static void test_mdns_and_maps(void) {
     assert(atv_map_command("PlayPause") == HID_PLAY_PAUSE);
     assert(atv_map_command("Siri") == HID_SIRI);
     assert(atv_map_command("Guide") == HID_GUIDE);
+    assert(atv_map_command("FastForward") == HID_UNKNOWN);
     assert(atv_map_command("Nonexistent") == HID_UNKNOWN);
+    assert(atv_map_media("FastForward") && atv_map_media("FastForward")->mcc == MCC_SKIP_BY &&
+           atv_map_media("FastForward")->skip_s == 10);
+    assert(atv_map_command("Rewind") == HID_UNKNOWN);
+    assert(atv_map_media("Rewind") && atv_map_media("Rewind")->mcc == MCC_SKIP_BY &&
+           atv_map_media("Rewind")->skip_s == -10);
+    assert(atv_map_command("Next") == HID_UNKNOWN);
+    assert(atv_map_media("Next") && atv_map_media("Next")->mcc == MCC_NEXT_TRACK);
+    assert(atv_map_command("Previous") == HID_UNKNOWN);
+    assert(atv_map_media("Previous") && atv_map_media("Previous")->mcc == MCC_PREVIOUS_TRACK);
+    assert(atv_map_command("Fwd") == HID_UNKNOWN);
+    assert(atv_map_media("Fwd") && atv_map_media("Fwd")->mcc == MCC_SKIP_BY &&
+           atv_map_media("Fwd")->skip_s == 10);
+    assert(atv_map_command("Rev") == HID_UNKNOWN);
+    assert(atv_map_media("Rev") && atv_map_media("Rev")->mcc == MCC_SKIP_BY &&
+           atv_map_media("Rev")->skip_s == -10);
+    assert(atv_map_command("Prev") == HID_UNKNOWN);
+    assert(atv_map_media("Prev") && atv_map_media("Prev")->mcc == MCC_PREVIOUS_TRACK);
+    assert(atv_map_command("PageUp") == HID_UNKNOWN);
+    assert(atv_map_command("Mute") == HID_MUTE);
+    assert(atv_map_command("PageDown") == HID_UNKNOWN);
+    assert(atv_map_command("ControlCenter") == HID_CONTROL_CENTER);
 
     assert(strcmp(atv_resolve_app("netflix"), "com.netflix.Netflix") == 0);
     assert(strcmp(atv_resolve_app("YouTube"), "com.google.ios.youtube") == 0);
