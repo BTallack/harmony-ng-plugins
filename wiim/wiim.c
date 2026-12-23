@@ -167,7 +167,37 @@ static void url_command(const char *cmd, char *out, size_t out_sz) {
     out[o] = '\0';
 }
 
-/* One answer: headers, then the body by its Content-Length (or up to the end of the connection).
+/* A chunked body, raw[0..n), into out (cut at out_sz, always ended): 1 complete, 0 more to read,
+ * -1 malformed. Chunk extensions and trailers are skipped. */
+static int unchunk(const char *raw, size_t n, char *out, size_t out_sz) {
+    size_t i = 0, o = 0;
+    out[0] = '\0';
+    for (;;) {
+        const char *nl = memmem(raw + i, n - i, "\r\n", 2);
+        if (!nl) return 0;
+        char *e;
+        unsigned long sz = strtoul(raw + i, &e, 16);
+        if (e == raw + i || e > nl) return -1;
+        i = (size_t)(nl - raw) + 2;
+        if (sz == 0) {
+            for (;;) { /* trailers, up to an empty line */
+                const char *t = memmem(raw + i, n - i, "\r\n", 2);
+                if (!t) return 0;
+                if (t == raw + i) return 1;
+                i = (size_t)(t - raw) + 2;
+            }
+        }
+        if (sz > n || n - i < sz + 2) return sz > RESP_SZ ? -1 : 0;
+        for (size_t k = 0; k < sz; k++)
+            if (o + 1 < out_sz) out[o++] = raw[i + k];
+        out[o] = '\0';
+        i += sz;
+        if (raw[i] != '\r' || raw[i + 1] != '\n') return -1;
+        i += 2;
+    }
+}
+
+/* One answer: headers, then the body by its Content-Length, chunked, or up to the end of the connection.
  * The body goes to resp, cut at resp_sz (the rest is read and dropped). Status code or -1;
  * *keep: the connection can take the next request; *answered: some of the answer arrived. */
 static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep, int *answered) {
@@ -189,12 +219,32 @@ static int read_answer(wdev_t *d, char *resp, size_t resp_sz, int *keep, int *an
     if (strncmp(hdr, "HTTP/1.", 7) != 0) return -1;
     int code = atoi(hdr + 9);
     long clen = -1;
-    int close_after = strncmp(hdr, "HTTP/1.0", 8) == 0;
+    int close_after = strncmp(hdr, "HTTP/1.0", 8) == 0, chunked = 0;
     for (char *line = strstr(hdr, "\r\n"); line && line < end; line = strstr(line + 2, "\r\n")) {
         const char *l = line + 2;
         if (plg_prefix(l, "Content-Length:")) clen = strtol(l + 15, NULL, 10);
         else if (plg_prefix(l, "Connection:")) close_after = strstr(l, "close") && strstr(l, "close") < strstr(l, "\r\n");
-        else if (plg_prefix(l, "Transfer-Encoding:")) close_after = 1, clen = -1; /* chunked: not met on LinkPlay */
+        else if (plg_prefix(l, "Transfer-Encoding:")) {
+            const char *c = strstr(l, "chunked"), *eol = strstr(l, "\r\n");
+            if (c && c < eol) chunked = 1; /* not met on LinkPlay so far */
+            else close_after = 1;
+            clen = -1;
+        }
+    }
+    if (chunked) {
+        static char raw[RESP_SZ + 1024];
+        size_t rn = h - (size_t)(end + 4 - hdr);
+        memcpy(raw, end + 4, rn); /* rn < sizeof(hdr) <= sizeof(raw) */
+        int st;
+        while ((st = unchunk(raw, rn, resp, resp_sz)) == 0) {
+            if (rn == sizeof(raw)) return -1;
+            int n = conn_read(d, raw + rn, sizeof(raw) - rn);
+            if (n <= 0) return -1;
+            rn += (size_t)n;
+        }
+        if (st < 0) return -1;
+        *keep = !close_after;
+        return code;
     }
     /* the part of the body read with the headers */
     size_t got = h - (size_t)(end + 4 - hdr), r = 0;

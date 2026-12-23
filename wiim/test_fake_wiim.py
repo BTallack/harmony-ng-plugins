@@ -23,6 +23,7 @@ class Wiim:
         self.fail_status = 0       # status reads answered 500 (a busy device)
         self.drop_after = False    # close the connection after the next answer, without saying so
         self.refuse = set()        # commands answered "failed", once each
+        self.chunked = False       # answers in chunked transfer encoding (two chunks, with an extension)
         self.inputs = ['wifi', 'line-in', 'optical', 'fancy-new'] if tls else None  # None: an older device
         wiim = self
 
@@ -51,9 +52,18 @@ class Wiim:
                 body = wiim.answer(cmd).encode()
                 try:
                     self.send_response(200)
-                    self.send_header('Content-Length', str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    if wiim.chunked:
+                        self.send_header('Transfer-Encoding', 'chunked')
+                        self.end_headers()
+                        half = len(body) // 2
+                        for part in (body[:half], body[half:]):
+                            if part:
+                                self.wfile.write(b'%x;ext=1\r\n%s\r\n' % (len(part), part))
+                        self.wfile.write(b'0\r\n\r\n')
+                    else:
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
                 except OSError:
                     pass  # the plugin gave up waiting
                 if wiim.drop_after:
@@ -280,6 +290,14 @@ check('the same switch again after a refusal waits its turn, then goes out (not 
       r2['ok'] and wait_for(lambda: wiim.calls[k:].count('MCUKeyShortClick:7') == 2, 3))
 check('Raw command URL-encoded', reply(send('Raw:EQLoad:Bass Booster'))['ok'] and 'EQLoad:Bass%20Booster' in wiim.calls)
 check('device refusal is a failure', reply(send('Raw:bogus'))['ok'] is False)
+wiim.chunked = True
+k = wiim.conns
+check('chunked answer: a refusal is a failure', reply(send('Raw:bogus'))['ok'] is False)
+t = time.time()
+check('chunked answer: OK is a success, without waiting for the connection to end',
+      reply(send('Raw:EQLoad:Flat'))['ok'] and time.time() - t < 0.6)
+check('chunked answer: the connection is kept', wiim.conns == k)
+wiim.chunked = False
 check('unknown command refused', reply(send('Frobnicate'))['ok'] is False)
 check('PowerOff pauses', reply(send('PowerOff'))['ok'] and wiim.calls[-1] == 'setPlayerCmd:pause')
 calls = len(wiim.calls)
