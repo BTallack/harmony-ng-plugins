@@ -22,9 +22,10 @@ refuses it (harmony-ng plugin_mgr.c release_block_ok). Hubs older than that chec
 block never is (same manifest version as the v4 release, or an older one kept for a lower minimum).
 
 A plugin whose manifest "platforms" leaves out v4 (hdmi-cec: Linux only) has no release every Hub
-runs. Its top level is the release of its first platform, with that "platform", and its other
-platforms go into "next". A box on another of its platforms takes its own block (plugin_mgr.c
-apply_next_release: the top level is not for it). Every release of such a plugin, the top level
+runs. Its top level is the release of its first platform with an archive, in EXTRA_PLATFORMS
+order (not the manifest's), with that "platform", and its other platforms go into "next". A box
+on another of its platforms takes its own block (plugin_mgr.c apply_next_release: the top level
+is not for it). Every release of such a plugin, the top level
 and each block, needs at least 4.0.1, the first Harmony-NG that checks "platform": 3.0.0 and older
 read only the top level, and 3.1.x and 4.0.0 read "next" without checking "platform", so without
 that minimum they would take a Linux block and install a Linux binary
@@ -179,8 +180,8 @@ def main():
             with open(archive, 'rb') as f:
                 entry['sha256'] = hashlib.sha256(f.read()).hexdigest()
         else:
-            # no release every Hub runs: the first platform's release at the top level, for a
-            # Harmony-NG that reads "platform" only
+            # no release every Hub runs: the first platform with an archive, in EXTRA_PLATFORMS
+            # order, at the top level, for a Harmony-NG that reads "platform" only
             if not blocks:
                 # a build of the v4 archives only (ci.yml): nothing to list it with
                 print(f'[-] {pid}: no archive for any of its platforms ({", ".join(platforms)}), not listed')

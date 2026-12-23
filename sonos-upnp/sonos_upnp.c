@@ -131,7 +131,7 @@ static uint64_t s_topo_at; /* when s_m was read; 0: read it again before the nex
 static struct {
     char host[64], uuid[40], at[16], dns_ip[16];
     int at_port, vol, vol_group, away; /* vol_group: vol is the group's (group_volume) */
-    int norel;                         /* refuses SetRelativeVolume (error 803, e.g. Arc): volume is read and set */
+    int norel;                         /* refuses SetRelativeVolume (error 803, e.g. the Arc's surrounds): volume is read and set */
     uint64_t vol_at, direct_until, dns_until;
 } s_alias[MAX_ALIASES];
 
@@ -1088,7 +1088,7 @@ static void step(int code, const char *resp, const char *err) {
             return;
         }
         if (j->cmd == C_VOLREL && !j->group && st == 1 && ec == 803) {
-            /* A speaker that refuses SetRelativeVolume (the Sonos Arc): read its volume and set it,
+            /* Refuses SetRelativeVolume (e.g. the Arc's surrounds): read its volume and set it,
              * and send it that way from now on */
             printf("[*] " ID ": this speaker refuses SetRelativeVolume, reading and setting its volume\n");
             s_alias[alias_get(j->host)].norel = 1;
@@ -1652,6 +1652,11 @@ static const char *run_command(const char *buf, const plg_msg_t *m) {
         j.cmd = plg_prefix(m->command, "Favorite:") ? C_FAV_NAME : C_JOIN;
         snprintf(j.text, sizeof(j.text), "%s", strchr(m->command, ':') + 1);
         return j.text[0] ? push(&j) : "it needs a name after the colon";
+    }
+    if (plg_streq(m->command, "DefaultVolume")) { /* SetVolume to the device's default_volume setting */
+        j.cmd = C_SETVOL; /* 20, the manifest's default: a device added before 0.1.3 has no value */
+        j.arg = plg_json_num(buf, "default_volume", 20, 0, 100);
+        return push(&j);
     }
     for (int i = 0; s_names[i].name; i++) {
         if (!plg_streq(m->command, s_names[i].name)) continue;
