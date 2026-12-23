@@ -84,6 +84,12 @@ but left out of the reports, as the Hub would refuse their entries), the plugin 
 - `volume`: 0–1 from `MVL` (the receiver's scale: hex `00`–`64` divided by 100, or `00`–`C8`
   divided by 200 on 0.5 dB-step receivers);
 - `muted`: from `AMT`;
+- `volumeText`: the number on the receiver's display (`35`, `45.5` on 0.5 dB-step receivers);
+- `signal`: the incoming audio format from `IFA`, such as `Dolby D+ 5.1` or `PCM 2.0`; the input's
+  name (`Analog`) without a digital format;
+- `soundMode`: the listening mode from `IFA`, such as `Stereo` or `TV Logic`. These three are left
+  out when the receiver does not tell them, and a Hub without the capability `device_state_audio`
+  ignores them;
 - `input`: the input under the name it has on the receiver (renamed there to `Apple TV`, it is
   reported so), or its eISCP name (`STRM BOX`) when the receiver does not tell. When the device has
   an input list on the Hub, the name is the one of the list instead: the entry whose command
@@ -93,7 +99,8 @@ but left out of the reports, as the Hub would refuse their entries), the plugin 
 The receiver's names come from its description of itself (`NRIQSTN`), asked on connect and every
 10 minutes. The names of the commands (`InputStrmBox`) do not change.
 
-It queries `PWR`, `AMT`, `MVL` and `SLI` on connect and every 15 s, follows the receiver's own
+It queries `PWR`, `AMT`, `MVL`, `SLI` and `IFA` on connect and every 15 s (`IFA` also 1.5 s after the
+input, the power or the listening mode changes), follows the receiver's own
 notifications, sends a report at least every 25 s, and coalesces changes (at most one report a
 second). All state is kept in RAM only; nothing is written to flash. Up to 8 receivers are
 supported by one plugin process.

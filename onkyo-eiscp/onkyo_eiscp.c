@@ -33,6 +33,8 @@
 #define NRI_WAIT_MS 5000          /* one that is not complete by then is given up */
 #define NAMES_MS 600000           /* asked again, for an input renamed on the receiver */
 #define TOGGLE_WAIT_MS 3000
+#define STATES_SIZE 3900          /* MAX_DEVS receivers with the longest texts; plg_state_send() adds its own part and takes 4096 */
+#define SIGNAL_SETTLE_MS 1500     /* the receiver takes a moment to detect the new format */
 #define POWER_SETTLE_MS 1000
 /* MVL: 00-64 on 1 dB-step models, 00-C8 on 0.5 dB-step ones */
 #define VOLUME_SCALE 100
@@ -69,6 +71,9 @@ typedef struct {
     int volume_scale_cfg;     /* config "volume_scale": 200 for 0.5 dB steps, 0 or 100 otherwise */
     int volume_max_seen;      /* highest MVL read since start (kept across reconnects) */
     int selector;             /* -1 unknown, 0..127 (SLI code) */
+    char signal[24];          /* the incoming audio format from IFA, "" unknown */
+    char mode[24];            /* the listening mode from IFA, "" unknown */
+    uint64_t ask_signal_ms;   /* the input, the power or the mode changed: ask IFA then, 0 not */
     uint64_t toggle_until_ms; /* PowerToggle waiting for the PWRQSTN answer until then, 0 none */
     int toggles;              /* PowerToggles waiting for that answer */
     uint64_t power_hold_until_ms; /* power set from a PWR sent: answers until then only settle it */
@@ -100,11 +105,20 @@ PLG_FN void mark_dirty(void) {
     s_report_dirty = 1;
 }
 
+/* A receiver that is off has no signal and no listening mode. Those of before are not kept: the
+ * report at the next power-on would tell them until the receiver answers IFA. */
+PLG_FN void dev_audio_off(onkyo_dev_t *d) {
+    d->signal[0] = d->mode[0] = '\0';
+    d->ask_signal_ms = 0;
+}
+
 PLG_FN void dev_reset_state(onkyo_dev_t *d) {
     d->power = -1;
     d->muted = -1;
     d->volume = -1;
     d->selector = -1;
+    d->signal[0] = d->mode[0] = '\0';
+    d->ask_signal_ms = 0;
     d->toggle_until_ms = 0;
     d->toggles = 0;
     d->power_hold_until_ms = 0;
@@ -216,6 +230,7 @@ PLG_FN int dev_send(onkyo_dev_t *d, const char *msg) {
         int p = msg[4] == '1';
         if (d->power != p) mark_dirty();
         d->power = d->power_seen = p;
+        if (!p) dev_audio_off(d);
         d->power_hold_until_ms = plg_mono_ms() + POWER_SETTLE_MS;
         d->toggle_until_ms = 0;
         d->toggles = 0;
@@ -224,7 +239,7 @@ PLG_FN int dev_send(onkyo_dev_t *d, const char *msg) {
 }
 
 PLG_FN void dev_queries(onkyo_dev_t *d) {
-    static const char *const q[] = {"PWRQSTN", "AMTQSTN", "MVLQSTN", "SLIQSTN"};
+    static const char *const q[] = {"PWRQSTN", "AMTQSTN", "MVLQSTN", "SLIQSTN", "IFAQSTN"};
     for (size_t i = 0; i < sizeof(q) / sizeof(q[0]); i++) {
         if (dev_send(d, q[i]) != 0) return;
     }
@@ -555,12 +570,38 @@ PLG_FN void dev_settle_power(onkyo_dev_t *d, uint64_t now) {
         d->power = d->power_seen;
         mark_dirty();
     }
+    if (d->power == 0) dev_audio_off(d);
+    else if (d->power == 1) d->ask_signal_ms = now + SIGNAL_SETTLE_MS;
+}
+
+/* IFA<input>,<format>,<rate>,<channels>,<listening mode>,<channels out>,... The signal is a short
+ * text, "Dolby D+ 5.1" or "PCM 2.0"; without a digital format the input's name ("Analog"). "" for
+ * "N/A". Both have at most 23 characters, as the Hub takes them. */
+PLG_FN void parse_audio_info(const char *arg, char signal[24], char mode[24]) {
+    char f[5][32];
+    memset(f, 0, sizeof(f));
+    for (int i = 0; i < 5 && *arg; i++) {
+        size_t n = strcspn(arg, ","), s = 0, e = n;
+        while (s < e && arg[s] == ' ') s++;
+        while (e > s && arg[e - 1] == ' ') e--;
+        for (size_t k = s; k < e; k++) if ((unsigned char)arg[k] < 0x20 || (unsigned char)arg[k] >= 0x7f) e = s; /* printable ASCII only */
+        if (e - s < sizeof(f[i]) && !(e - s == 3 && strncasecmp(arg + s, "N/A", 3) == 0)) memcpy(f[i], arg + s, e - s);
+        arg += n;
+        if (*arg == ',') arg++;
+    }
+    size_t cl = strlen(f[3]);
+    if (cl > 3 && strcmp(f[3] + cl - 3, " ch") == 0) f[3][cl - 3] = '\0';
+    if (!f[1][0]) snprintf(signal, 24, "%.23s", f[0]);
+    else if (!f[3][0]) snprintf(signal, 24, "%.23s", f[1]);
+    else snprintf(signal, 24, "%.15s %.7s", f[1], f[3]);
+    snprintf(mode, 24, "%.23s", f[4]);
 }
 
 PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
     if (strlen(msg) < 3) return;
     const char *arg = msg + 3;
     int old_power = d->power, old_muted = d->muted, old_vol = d->volume, old_sel = d->selector;
+    int audio_changed = 0;
     if (strncasecmp(msg, "PWR", 3) == 0) {
         int p = strncmp(arg, "01", 2) == 0 ? 1 : strncmp(arg, "00", 2) == 0 ? 0 : -1;
         uint64_t now = plg_mono_ms();
@@ -608,8 +649,19 @@ PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
             long v = strtol(arg, &end, 16);
             if (end && end != arg && *end == '\0' && v >= 0 && v <= 127) d->selector = (int)v;
         }
+    } else if (strncasecmp(msg, "IFA", 3) == 0 && d->power != 0) { /* off: nothing to tell, a late answer is not kept */
+        char sig[sizeof(d->signal)], mode[sizeof(d->mode)];
+        parse_audio_info(arg, sig, mode);
+        audio_changed = strcmp(sig, d->signal) != 0 || strcmp(mode, d->mode) != 0;
+        memcpy(d->signal, sig, sizeof(sig));
+        memcpy(d->mode, mode, sizeof(mode));
     }
-    if (d->power != old_power || d->muted != old_muted || d->volume != old_vol || d->selector != old_sel) {
+    /* not every model tells a new format by itself: asked when the input or the power changes,
+     * not while the receiver is off */
+    if (d->power == 0) dev_audio_off(d);
+    else if (d->selector != old_sel || d->power != old_power || strncasecmp(msg, "LMD", 3) == 0)
+        d->ask_signal_ms = plg_mono_ms() + SIGNAL_SETTLE_MS;
+    if (d->power != old_power || d->muted != old_muted || d->volume != old_vol || d->selector != old_sel || audio_changed) {
         mark_dirty();
     }
 }
@@ -1255,9 +1307,22 @@ PLG_FN int build_states(char *states, size_t states_sz) {
         if (d->volume >= 0) {
             int milli = volume_milli(d);
             sb_add(states, states_sz, &pos, ",\"volume\":%d.%03d", milli / 1000, milli % 1000);
+            /* the number on the receiver's display: MVL counts halves on a 0.5 dB-step one */
+            if (dev_volume_scale(d) == VOLUME_SCALE) sb_add(states, states_sz, &pos, ",\"volumeText\":\"%d\"", d->volume);
+            else sb_add(states, states_sz, &pos, ",\"volumeText\":\"%d%s\"", d->volume / 2, d->volume % 2 ? ".5" : "");
         }
         if (d->muted >= 0) {
             sb_add(states, states_sz, &pos, ",\"muted\":%s", d->muted ? "true" : "false");
+        }
+        if (d->signal[0]) {
+            char esc[80];
+            plg_json_escape(d->signal, esc, sizeof(esc));
+            sb_add(states, states_sz, &pos, ",\"signal\":\"%s\"", esc);
+        }
+        if (d->mode[0]) {
+            char esc[80];
+            plg_json_escape(d->mode, esc, sizeof(esc));
+            sb_add(states, states_sz, &pos, ",\"soundMode\":\"%s\"", esc);
         }
         if (d->selector >= 0) {
             char name[64];
@@ -1274,7 +1339,7 @@ PLG_FN int build_states(char *states, size_t states_sz) {
 }
 
 PLG_FN void send_state_report(int hub_fd, uint64_t now) {
-    char states[3072];
+    char states[STATES_SIZE];
     if (build_states(states, sizeof(states)) == 0) {
         /* no receiver reports its state through this plugin: nothing to send */
         s_last_report_ms = now;
@@ -1515,6 +1580,10 @@ PLG_FN void tick_devices(void) {
                 continue;
             }
             dev_settle_power(d, now);
+            if (d->ask_signal_ms && now >= d->ask_signal_ms) {
+                d->ask_signal_ms = 0;
+                if (dev_send(d, "IFAQSTN") != 0) continue;
+            }
             if (now - d->last_poll_ms >= POLL_MS) {
                 d->last_poll_ms = now;
                 dev_queries(d);
