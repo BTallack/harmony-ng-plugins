@@ -341,11 +341,14 @@ try:
     settle()
     check('no reply to a command without an id', None not in replies and not replies)
 
-    # DefaultVolume without a usable default_volume is refused and sends nothing
-    Sonos.volume = 30
+    # DefaultVolume without a usable default_volume (a device added before 0.1.3) sets 20
     for bad in (dict(cfg), dict(cfg, default_volume=150), dict(cfg, default_volume=-3)):
-        check('DefaultVolume with no valid default_volume -> refused', answer('DefaultVolume', ok=False, reason="set the device's Default volume (0-100)", config=bad))
-    check('and nothing sent (volume %d)' % Sonos.volume, settle() == [] and Sonos.volume == 30)
+        Sonos.volume = 30
+        Sonos.take()
+        check('DefaultVolume with no valid default_volume -> accepted', answer('DefaultVolume', config=bad))
+        settle()
+        check('and sets 20 (got %d)' % Sonos.volume, Sonos.volume == 20)
+    Sonos.take()
     for cmd in ('Next', 'VolumeUp', 'SeekForward', 'MuteOff', 'Rewind', 'Favorite:Jazz'):
         check('%s -> accepted' % cmd, answer(cmd))
     check('press, repeat and release -> accepted', all(answer('FastForward', a) for a in ('press', 'repeat', 'release')))
