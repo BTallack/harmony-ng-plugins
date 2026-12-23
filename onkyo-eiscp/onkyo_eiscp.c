@@ -33,6 +33,7 @@
 #define NRI_WAIT_MS 5000          /* one that is not complete by then is given up */
 #define NAMES_MS 600000           /* asked again, for an input renamed on the receiver */
 #define TOGGLE_WAIT_MS 3000
+#define STATES_SIZE 3900          /* MAX_DEVS receivers with the longest texts; plg_state_send() adds its own part and takes 4096 */
 #define SIGNAL_SETTLE_MS 1500     /* the receiver takes a moment to detect the new format */
 #define POWER_SETTLE_MS 1000
 /* MVL: 00-64 on 1 dB-step models, 00-C8 on 0.5 dB-step ones */
@@ -102,6 +103,13 @@ PLG_FN void mark_dirty(void) {
     if (!s_report_dirty) s_dirty_first_ms = now;
     s_dirty_last_ms = now;
     s_report_dirty = 1;
+}
+
+/* A receiver that is off has no signal and no listening mode. Those of before are not kept: the
+ * report at the next power-on would tell them until the receiver answers IFA. */
+PLG_FN void dev_audio_off(onkyo_dev_t *d) {
+    d->signal[0] = d->mode[0] = '\0';
+    d->ask_signal_ms = 0;
 }
 
 PLG_FN void dev_reset_state(onkyo_dev_t *d) {
@@ -222,6 +230,7 @@ PLG_FN int dev_send(onkyo_dev_t *d, const char *msg) {
         int p = msg[4] == '1';
         if (d->power != p) mark_dirty();
         d->power = d->power_seen = p;
+        if (!p) dev_audio_off(d);
         d->power_hold_until_ms = plg_mono_ms() + POWER_SETTLE_MS;
         d->toggle_until_ms = 0;
         d->toggles = 0;
@@ -561,7 +570,8 @@ PLG_FN void dev_settle_power(onkyo_dev_t *d, uint64_t now) {
         d->power = d->power_seen;
         mark_dirty();
     }
-    d->ask_signal_ms = d->power == 1 ? now + SIGNAL_SETTLE_MS : 0;
+    if (d->power == 0) dev_audio_off(d);
+    else if (d->power == 1) d->ask_signal_ms = now + SIGNAL_SETTLE_MS;
 }
 
 /* IFA<input>,<format>,<rate>,<channels>,<listening mode>,<channels out>,... The signal is a short
@@ -639,17 +649,16 @@ PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
             long v = strtol(arg, &end, 16);
             if (end && end != arg && *end == '\0' && v >= 0 && v <= 127) d->selector = (int)v;
         }
-    } else if (strncasecmp(msg, "IFA", 3) == 0) {
+    } else if (strncasecmp(msg, "IFA", 3) == 0 && d->power != 0) { /* off: nothing to tell, a late answer is not kept */
         char sig[sizeof(d->signal)], mode[sizeof(d->mode)];
         parse_audio_info(arg, sig, mode);
-        /* a receiver that is off reports neither, so a change is nothing to tell */
-        audio_changed = d->power != 0 && (strcmp(sig, d->signal) != 0 || strcmp(mode, d->mode) != 0);
+        audio_changed = strcmp(sig, d->signal) != 0 || strcmp(mode, d->mode) != 0;
         memcpy(d->signal, sig, sizeof(sig));
         memcpy(d->mode, mode, sizeof(mode));
     }
     /* not every model tells a new format by itself: asked when the input or the power changes,
      * not while the receiver is off */
-    if (d->power == 0) d->ask_signal_ms = 0;
+    if (d->power == 0) dev_audio_off(d);
     else if (d->selector != old_sel || d->power != old_power || strncasecmp(msg, "LMD", 3) == 0)
         d->ask_signal_ms = plg_mono_ms() + SIGNAL_SETTLE_MS;
     if (d->power != old_power || d->muted != old_muted || d->volume != old_vol || d->selector != old_sel || audio_changed) {
@@ -1305,12 +1314,12 @@ PLG_FN int build_states(char *states, size_t states_sz) {
         if (d->muted >= 0) {
             sb_add(states, states_sz, &pos, ",\"muted\":%s", d->muted ? "true" : "false");
         }
-        if (d->signal[0] && d->power != 0) {
+        if (d->signal[0]) {
             char esc[80];
             plg_json_escape(d->signal, esc, sizeof(esc));
             sb_add(states, states_sz, &pos, ",\"signal\":\"%s\"", esc);
         }
-        if (d->mode[0] && d->power != 0) {
+        if (d->mode[0]) {
             char esc[80];
             plg_json_escape(d->mode, esc, sizeof(esc));
             sb_add(states, states_sz, &pos, ",\"soundMode\":\"%s\"", esc);
@@ -1330,7 +1339,7 @@ PLG_FN int build_states(char *states, size_t states_sz) {
 }
 
 PLG_FN void send_state_report(int hub_fd, uint64_t now) {
-    char states[3072];
+    char states[STATES_SIZE];
     if (build_states(states, sizeof(states)) == 0) {
         /* no receiver reports its state through this plugin: nothing to send */
         s_last_report_ms = now;
