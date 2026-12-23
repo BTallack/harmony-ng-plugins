@@ -20,6 +20,7 @@ class TV:
     silent = False         # registration unanswered (a starting TV)
     switches = []
     buttons = queue.Queue()
+    power = ('Active', None)  # getPowerState (state, processing); None: an older TV without it
 
     @staticmethod
     def get(q, timeout=2.0):
@@ -56,6 +57,15 @@ def on_text(c, text):
                 'returnValue': True, 'socketPath': 'wss://192.168.99.99:3001/resources/abc/netinput.pointer.sock'}})
         else:
             uri = m['uri']
+            if uri.endswith('getPowerState'):
+                if TV.power is None:
+                    c.send({'type': 'error', 'id': m['id'], 'error': '404 no such service or method'})
+                    return
+                pl = {'returnValue': True, 'state': TV.power[0]}
+                if TV.power[1]:
+                    pl['processing'] = TV.power[1]
+                c.send({'type': 'response', 'id': m['id'], 'payload': pl})
+                return
             if uri.endswith('getForegroundAppInfo'):
                 c.send({'type': 'response', 'id': m['id'], 'payload': {'returnValue': True, 'appId': TV.app}})
                 return
@@ -173,6 +183,43 @@ try:
     time.sleep(0.3)
     p.send('Back', config=cfg)
     check('TV closed the connections -> next button reconnects', TV.get(TV.buttons, 4) == 'BACK')
+
+    def wols():
+        with open(p.log_path) as f:
+            return f.read().count('Wake-on-LAN sent to 00:11:22:33:44:55')
+
+    def power(cmd, state):
+        """cmd on a TV in that power state: (SSAP requests it got, Wake-on-LAN sent)"""
+        TV.power = state
+        n = wols()
+        p.send(cmd, config=cfg)
+        p.send('toast:sync', config=cfg)  # handled in order: once it arrives, cmd is done
+        got = []
+        while True:
+            r = TV.get(TV.reqs, 6)
+            if r is None or 'createToast' in r[0]:
+                break
+            got.append(r)
+        return got, wols() > n
+
+    check('PowerToggle on a TV in standby that still answers -> Wake-on-LAN, no turnOff',
+          power('PowerToggle', ('Active Standby', None)) == ([], True))
+    check('PowerOn on a TV in standby that still answers -> Wake-on-LAN',
+          power('PowerOn', ('Active Standby', None)) == ([], True))
+    check('PowerToggle on a TV on its way to standby -> Wake-on-LAN',
+          power('PowerToggle', ('Active', 'Request Active Standby')) == ([], True))
+    check('PowerToggle on a TV that is on -> system/turnOff',
+          power('PowerToggle', ('Active', None)) == ([('ssap://system/turnOff', None)], False))
+    check('PowerOn on a TV that is on -> nothing',
+          power('PowerOn', ('Active', None)) == ([], False))
+    screen_on = [('ssap://com.webos.service.tvpower/power/turnOnScreen', None)]
+    check('PowerOn on a TV with its screen off -> turnOnScreen',
+          power('PowerOn', ('Screen Off', None)) == (screen_on, False))
+    check('PowerToggle on a TV with its screen off -> turnOnScreen',
+          power('PowerToggle', ('Screen Off', None)) == (screen_on, False))
+    check('PowerToggle on a TV without getPowerState -> system/turnOff',
+          power('PowerToggle', None) == ([('ssap://system/turnOff', None)], False))
+    TV.power = ('Active', None)
 
     off = dict(cfg, host='127.0.0.2')
     p.send('PowerOn', config=off)
