@@ -37,7 +37,7 @@ The Hub stores pairing credentials separately from the device settings. A differ
 
 ## Supported Commands (`PLUGIN:apple-tv:<command>`)
 - **Navigation**: `Up` (`DirectionUp`), `Down` (`DirectionDown`), `Left` (`DirectionLeft`), `Right` (`DirectionRight`), `Select` (`OK`, `Enter`), `Menu` (`Back`, `Return`, `Exit`), `Home` (`TopMenu`, `TV`), `Guide`, `Siri` (`Voice`, `Search`), `Screensaver`.
-- **Media & Volume**: `PlayPause`, `Play`, `Pause` (`Stop`), `SkipForward`, `SkipBackward` (`SkipBack`), `NextTrack`, `PreviousTrack`, `AppSwitcher`, `VolumeUp`, `VolumeDown`, `ChannelUp`, `ChannelDown`, `FastForward` (`SkipForward`, `Fwd`), `Rewind` (`SkipBackward`, `Rev`), `Next` (`NextTrack`), `Previous` (`PreviousTrack`, `Prev`), `Mute`, `ControlCenter`.
+- **Media & Volume**: `PlayPause`, `Play`, `Pause` (`Stop`), `SkipForward` (`FastForward`, `Fwd`), `SkipBackward` (`SkipBack`, `Rewind`, `Rev`), `NextTrack` (`Next`), `PreviousTrack` (`Previous`, `Prev`), `AppSwitcher`, `VolumeUp`, `VolumeDown`, `Mute`, `ChannelUp`, `ChannelDown`, `ControlCenter`.
 - **Power & Session**: `PowerOn`, `PowerOff`, `PowerToggle`, `WakeOnLan`, `Connect`, `Disconnect`.
 - **Apps & URLs**: `app:<alias>`, `app:<bundle_id>`, `launch:<bundle_id>`, `https://...`, `http://...`.
 

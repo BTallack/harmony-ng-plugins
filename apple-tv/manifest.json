@@ -196,6 +196,10 @@
         "keyCode": "PLUGIN:apple-tv:AppSwitcher"
       },
       {
+        "name": "ControlCenter",
+        "keyCode": "PLUGIN:apple-tv:ControlCenter"
+      },
+      {
         "name": "SkipForward",
         "keyCode": "PLUGIN:apple-tv:SkipForward"
       },
@@ -218,6 +222,10 @@
       {
         "name": "VolumeDown",
         "keyCode": "PLUGIN:apple-tv:VolumeDown"
+      },
+      {
+        "name": "Mute",
+        "keyCode": "PLUGIN:apple-tv:Mute"
       },
       {
         "name": "ChannelUp",
