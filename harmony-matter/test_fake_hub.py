@@ -22,6 +22,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -134,7 +135,17 @@ def endpoints(plugin):
 
 
 def main():
-    binary, work = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+    binary, logs = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+    # a socket's path has at most 107 characters, which the work dir can exceed on its own
+    with tempfile.TemporaryDirectory() as work:
+        try:
+            run_checks(binary, work)
+        finally:
+            if os.path.exists(os.path.join(work, 'plugin.log')):
+                shutil.copy(os.path.join(work, 'plugin.log'), logs)
+
+
+def run_checks(binary, work):
     threading.Thread(target=ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever, daemon=True).start()
     os.makedirs(os.path.join(work, 'bin'), exist_ok=True)
     run = os.path.join(work, 'bin', 'run')

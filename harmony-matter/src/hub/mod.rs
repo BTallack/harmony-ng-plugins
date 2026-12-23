@@ -71,13 +71,6 @@ pub struct HubStatus {
     pub hub_name: String,
     /// Factory unit id: unique per hub and stable across reflashes.
     pub hub_id: String,
-    pub version: String,
-    pub api_version: u32,
-    #[serde(default)]
-    pub auth_enabled: bool,
-    /// The caller's own role, `admin` or `user`.
-    #[serde(default)]
-    pub role: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -515,10 +508,6 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(status.hub_name, "Living Room Hub");
-        assert_eq!(status.version, "4.0.0");
-        assert_eq!(status.api_version, 2);
-        assert!(status.auth_enabled);
-        assert_eq!(status.role.as_deref(), Some("admin"));
         let sent = String::from_utf8(stream.written).unwrap();
         assert!(sent.starts_with("GET /api/status HTTP/1.1\r\n"));
         assert!(sent.contains("\r\nAuthorization: Bearer pat_test\r\n"));

@@ -117,15 +117,16 @@ fn bridge_command(options: &Options) -> Result<(), String> {
     }
 }
 
-/// Starts this program again with the same arguments and waits for it. Used when the set of
-/// endpoints has to change: rs-matter's stack is built once per process.
+/// Starts this program again in the same process, with the same arguments, so that the hub keeps
+/// the process it started. Used when the set of endpoints has to change: rs-matter's stack is
+/// built once per process.
 fn restart() -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
     let exe = std::env::current_exe().map_err(|e| format!("cannot restart: {e}"))?;
-    let status = std::process::Command::new(exe)
+    let error = std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
-        .status()
-        .map_err(|e| format!("cannot restart: {e}"))?;
-    std::process::exit(status.code().unwrap_or(1));
+        .exec();
+    Err(format!("cannot restart: {error}"))
 }
 
 fn pairing_code(options: &Options) -> Result<(), String> {
