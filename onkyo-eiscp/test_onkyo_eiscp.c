@@ -698,6 +698,42 @@ static void test_connect_backoff(void) {
     printf("  PASS connection retry backoff and waiting commands\n");
 }
 
+static void test_signal(void) {
+    static const struct { const char *arg, *want, *mode; } t[] = {
+        {"HDMI 4,Dolby D+,48 kHz,5.1 ch,Dolby D+,5.1 ch,", "Dolby D+ 5.1", "Dolby D+"},
+        {"OPTICAL 1, PCM ,48 kHz,2.0 ch,Stereo,2.1 ch,", "PCM 2.0", "Stereo"},
+        {"Analog,,,,TV Logic,5.1 ch,", "Analog", "TV Logic"},
+        {"HDMI 1,DTS-HD MSTR,96 kHz,,Straight", "DTS-HD MSTR", "Straight"},
+        {"N/A", "", ""}, {"", "", ""}, {",,,", "", ""}, {"HDMI 1,N/A,,N/A,N/A", "HDMI 1", ""},
+        {"HDMI 1,\xc3\xa8,48 kHz,2.0 ch", "HDMI 1", ""},
+        {"HDMI 1,a name that is far too long to be a format,,", "HDMI 1", ""},
+        {"HDMI 1,DTS-HD Master Audio,96 kHz,7.1 ch,Theater-Dimensional Wide", "DTS-HD Master A 7.1", "Theater-Dimensional Wid"},
+    };
+    char out[24], mode[24];
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        parse_audio_info(t[i].arg, out, mode);
+        if (strcmp(out, t[i].want) != 0) printf("  '%s' gives '%s'\n", t[i].arg, out);
+        assert(strcmp(out, t[i].want) == 0 && strcmp(mode, t[i].mode) == 0);
+    }
+    onkyo_dev_t d;
+    memset(&d, 0, sizeof(d));
+    dev_reset_state(&d);
+    s_report_dirty = 0;
+    apply_message(&d, "IFAHDMI 4,Dolby D+,48 kHz,5.1 ch,Dolby D+,5.1 ch,");
+    assert(strcmp(d.signal, "Dolby D+ 5.1") == 0 && s_report_dirty && !d.ask_signal_ms);
+    s_report_dirty = 0;
+    apply_message(&d, "IFAHDMI 4,Dolby D+,48 kHz,5.1 ch,Dolby D+,2.1 ch,");
+    assert(!s_report_dirty);
+    apply_message(&d, "IFAHDMI 4,Dolby D+,48 kHz,5.1 ch,Stereo,2.1 ch,");
+    assert(s_report_dirty && strcmp(d.mode, "Stereo") == 0);
+    apply_message(&d, "SLI23");
+    assert(d.ask_signal_ms != 0);
+    d.ask_signal_ms = 0;
+    apply_message(&d, "LMD0B");
+    assert(d.ask_signal_ms != 0);
+    printf("  PASS incoming signal\n");
+}
+
 int main(void) {
     printf("[*] onkyo_eiscp unit tests\n");
     test_upsert();
@@ -714,6 +750,7 @@ int main(void) {
     test_power_toggle_known();
     test_inputs();
     test_receiver_names();
+    test_signal();
     test_devices_json();
     test_state_source();
     printf("[+] onkyo_eiscp unit tests passed\n");
