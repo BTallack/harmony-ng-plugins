@@ -68,8 +68,8 @@ A device whose state source is the plugin is read every 4 seconds (`getPlayerSta
   then Bluetooth, within a few seconds) left a WiiM Sound unable to start anything, from its own
   remote and screen too, until it was restarted. A switch within 3 seconds of the last one waits
   until then, and a newer one replaces it: `Preset1`, `Preset2`, `Preset3` pressed quickly play
-  preset 1, then preset 3. The same switch again is dropped, and `Pause`, `Stop` or `PowerOff`
-  drop a waiting one. A waiting switch is answered `ok` at once: the reply means the plugin
+  preset 1, then preset 3. The same switch again is dropped (unless the device refused it: then it
+  waits like any other, as a retry), and `Pause`, `Stop` or `PowerOff` drop a waiting one. A waiting switch is answered `ok` at once: the reply means the plugin
   accepted it, not that the device switched. When it is dropped or the device refuses it later,
   only the plugin's log says so.
 - A device that could not be reached in the last 3 seconds is answered `offline` at once, instead

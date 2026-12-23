@@ -22,6 +22,7 @@ class Wiim:
         self.slow = {}             # command -> seconds to wait before answering it, once
         self.fail_status = 0       # status reads answered 500 (a busy device)
         self.drop_after = False    # close the connection after the next answer, without saying so
+        self.refuse = set()        # commands answered "failed", once each
         self.inputs = ['wifi', 'line-in', 'optical', 'fancy-new'] if tls else None  # None: an older device
         wiim = self
 
@@ -72,6 +73,9 @@ class Wiim:
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def answer(self, cmd):
+        if cmd in self.refuse:
+            self.refuse.discard(cmd)
+            return 'failed'
         if cmd == 'getAudioInputCapbility':
             return json.dumps({'ver': '1.0', 'audioInput': [{'mode': m} for m in self.inputs]}) if self.inputs \
                 else 'unknown command'
@@ -265,6 +269,14 @@ k = len(wiim.calls)
 send('Preset5'); send('Preset6'); reply(send('Pause'))
 time.sleep(1.8)
 check('Pause drops a waiting switch', 'MCUKeyShortClick:5' in wiim.calls[k:] and 'MCUKeyShortClick:6' not in wiim.calls[k:])
+time.sleep(1.3)
+k = len(wiim.calls)
+wiim.refuse.add('MCUKeyShortClick:7')
+r1 = reply(send('Preset7'))
+r2 = reply(send('Preset7'))  # pressed again within SOURCE_GAP_MS, after the refusal
+check('a refused switch fails', r1['ok'] is False)
+check('the same switch again after a refusal waits its turn, then goes out (not dropped)',
+      r2['ok'] and wait_for(lambda: wiim.calls[k:].count('MCUKeyShortClick:7') == 2, 3))
 check('Raw command URL-encoded', reply(send('Raw:EQLoad:Bass Booster'))['ok'] and 'EQLoad:Bass%20Booster' in wiim.calls)
 check('device refusal is a failure', reply(send('Raw:bogus'))['ok'] is False)
 check('unknown command refused', reply(send('Frobnicate'))['ok'] is False)

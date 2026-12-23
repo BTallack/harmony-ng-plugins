@@ -605,7 +605,8 @@ static void check(const plg_msg_t *m, const char *buf) {
 /* A preset or input switch. One within SOURCE_GAP_MS of the last waits until then, and a newer one
  * replaces a waiting one: Preset1, Preset2, Preset3 pressed quickly send Preset1, then Preset3.
  * Several switches in a row (presets, then Bluetooth) left the WiiM's player unable to start
- * anything until it was restarted. The same switch again within the time is dropped. */
+ * anything until it was restarted. The same switch again within the time is dropped, unless the
+ * first one failed: then it is a retry, and waits like any other. */
 static int source(wdev_t *d, const char *cmd, int *held) {
     uint64_t now = plg_mono_ms();
     *held = 0;
@@ -621,7 +622,9 @@ static int source(wdev_t *d, const char *cmd, int *held) {
     d->src_held[0] = '\0';
     snprintf(d->src_last, sizeof(d->src_last), "%s", cmd);
     d->src_at = now;
-    return wiim_cmd(d, cmd);
+    int rc = wiim_cmd(d, cmd);
+    if (rc != 0) d->src_last[0] = '\0'; /* the same switch again is a retry: it waits, it is not dropped */
+    return rc;
 }
 
 /* Sends a waiting switch once its time came */
