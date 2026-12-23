@@ -258,35 +258,35 @@
     {
       "id": "lg-webos",
       "name": "LG webOS TV",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "author": "Harmony-NG Community",
       "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lg-webos",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin.tar.gz",
-      "sha256": "56c1c283b38ddf6f3d781f25754d49b0f4f80e4e116e0c606a39385407659f6f",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin.tar.gz",
+      "sha256": "4a9c4bba87395612366c989c692e35c3ff3184388b487f9531612581fc8e99a8",
       "next": [
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-v4-time64.tar.gz",
-          "sha256": "daa6764b5197ec8c1509ea25613afeadd18d853596f197a6f401da3a06a63d5e",
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-v4-time64.tar.gz",
+          "sha256": "a5a0753b09c839f42cd9da0d403136fbfce867ba9dbc07d3f2aa6ef628f11949",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-arm64.tar.gz",
-          "sha256": "6ce973bf5ac78e8a52825dd85c1fedd0c9280ef624599fb9a60a91b2c8a4c64a",
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-linux-arm64.tar.gz",
+          "sha256": "92737d0972831e8638eef190708bf1260558310548e215399db2abc061c122d6",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-armhf.tar.gz",
-          "sha256": "fb57e91f3bb264e7e15a9398d4efb268f9f5375bae77f5bb891522a0bd5ccfd8",
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-linux-armhf.tar.gz",
+          "sha256": "639acf573468264a0f2739e7ad7f0b888dd54444ce8fd53b7fe46f63160180e9",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-x86_64.tar.gz",
-          "sha256": "246a34dca8b02f745c71f0aa027fcb60a00067c93855b6296792bd4e4fca7f0e",
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-linux-x86_64.tar.gz",
+          "sha256": "d003b6554962d0c6b94af98e8be61a127817c991395f1d1878af61b3955a6856",
           "platform": "linux-x86_64"
         }
       ],
