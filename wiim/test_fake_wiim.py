@@ -106,12 +106,13 @@ wiim = Wiim()
 old = Wiim(tls=False)  # an older LinkPlay device: plain HTTP only
 DEV = {'id': '7', 'name': 'Kitchen', 'plugin': 'wiim', 'stateSource': 'plugin',
        'config': {'host': '127.0.0.1', 'port': wiim.port, 'https': True}}
+FIRST = []  # devices listed before DEV
 EXTRA = []  # more devices in the Hub's list
 
 
 class HubApi(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({'devices': [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
+        body = json.dumps({'devices': FIRST + [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Connection', 'close')
@@ -373,6 +374,21 @@ t = time.time()
 check('back soon after', wait_for(lambda: (last_state() or {}).get('available') is True, 6))
 print('    available again after %.1f s' % (time.time() - t))
 
+print('[*] a new device in a full list')
+def off(i):  # a listed device that is never reached (nothing listens on port 9)
+    return {'id': str(i), 'plugin': 'wiim', 'stateSource': 'plugin', 'config': {'host': '127.0.0.1', 'port': 9}}
+EXTRA[:] = [off(30 + i) for i in range(5)]
+check('six devices reported', wait_for(lambda: p.logged('reporting the state of 6 device(s)'), 5))
+time.sleep(1)
+k, kr = wiim.conns, len(reports)
+FIRST[:] = [off(40)]  # a new one listed first, and the last one gone: still six
+EXTRA[:] = [off(30 + i) for i in range(4)]
+check('the new device is reported',
+      wait_for(lambda: any(s['device'] == '40' for r in reports[kr:] for s in r['states']), 5))
+time.sleep(1)
+check('the devices still listed keep their connection (no eviction cascade)', wiim.conns == k)
+FIRST[:] = []
+EXTRA[:] = []
 print('[*] offline')
 wiim.down = True
 wiim.srv.shutdown()

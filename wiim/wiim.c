@@ -465,12 +465,17 @@ static void inv_done(void) {
         before += s_devs[i].report;
         s_devs[i].report = 0;
     }
-    for (int i = 0; i < s_nfound; i++) {
-        wdev_t *d = add_dev(s_found[i].id);
-        if (!d) continue;
-        set_addr(d, s_found[i].host, s_found[i].port, s_found[i].https);
-        d->report = 1;
-        after++;
+    /* the devices held already first: with all places taken, a new device listed before them would
+     * take the place of one of them, that one the next, and so on, each losing its connection */
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < s_nfound; i++) {
+            wdev_t *d = find_dev(s_found[i].id);
+            if (pass == 0 ? !d : d != NULL) continue;
+            if (!d && !(d = add_dev(s_found[i].id))) continue;
+            set_addr(d, s_found[i].host, s_found[i].port, s_found[i].https);
+            d->report = 1;
+            after++;
+        }
     }
     if (!s_inv_ok || before != after) {
         printf("[*] " ID ": reporting the state of %d device(s)\n", after);
