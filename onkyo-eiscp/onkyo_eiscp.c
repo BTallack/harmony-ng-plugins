@@ -561,6 +561,7 @@ PLG_FN void dev_settle_power(onkyo_dev_t *d, uint64_t now) {
         d->power = d->power_seen;
         mark_dirty();
     }
+    d->ask_signal_ms = d->power == 1 ? now + SIGNAL_SETTLE_MS : 0;
 }
 
 /* IFA<input>,<format>,<rate>,<channels>,<listening mode>,<channels out>,... The signal is a short
@@ -573,7 +574,7 @@ PLG_FN void parse_audio_info(const char *arg, char signal[24], char mode[24]) {
         size_t n = strcspn(arg, ","), s = 0, e = n;
         while (s < e && arg[s] == ' ') s++;
         while (e > s && arg[e - 1] == ' ') e--;
-        for (size_t k = s; k < e; k++) if ((unsigned char)arg[k] >= 0x7f) e = s; /* ASCII only */
+        for (size_t k = s; k < e; k++) if ((unsigned char)arg[k] < 0x20 || (unsigned char)arg[k] >= 0x7f) e = s; /* printable ASCII only */
         if (e - s < sizeof(f[i]) && !(e - s == 3 && strncasecmp(arg + s, "N/A", 3) == 0)) memcpy(f[i], arg + s, e - s);
         arg += n;
         if (*arg == ',') arg++;
@@ -581,7 +582,8 @@ PLG_FN void parse_audio_info(const char *arg, char signal[24], char mode[24]) {
     size_t cl = strlen(f[3]);
     if (cl > 3 && strcmp(f[3] + cl - 3, " ch") == 0) f[3][cl - 3] = '\0';
     if (!f[1][0]) snprintf(signal, 24, "%.23s", f[0]);
-    else snprintf(signal, 24, "%.15s%s%.7s", f[1], f[3][0] ? " " : "", f[3]);
+    else if (!f[3][0]) snprintf(signal, 24, "%.23s", f[1]);
+    else snprintf(signal, 24, "%.15s %.7s", f[1], f[3]);
     snprintf(mode, 24, "%.23s", f[4]);
 }
 
@@ -640,12 +642,15 @@ PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
     } else if (strncasecmp(msg, "IFA", 3) == 0) {
         char sig[sizeof(d->signal)], mode[sizeof(d->mode)];
         parse_audio_info(arg, sig, mode);
-        audio_changed = strcmp(sig, d->signal) != 0 || strcmp(mode, d->mode) != 0;
+        /* a receiver that is off reports neither, so a change is nothing to tell */
+        audio_changed = d->power != 0 && (strcmp(sig, d->signal) != 0 || strcmp(mode, d->mode) != 0);
         memcpy(d->signal, sig, sizeof(sig));
         memcpy(d->mode, mode, sizeof(mode));
     }
-    /* not every model tells a new format by itself: asked when the input or the power changes */
-    if (d->selector != old_sel || d->power != old_power || strncasecmp(msg, "LMD", 3) == 0)
+    /* not every model tells a new format by itself: asked when the input or the power changes,
+     * not while the receiver is off */
+    if (d->power == 0) d->ask_signal_ms = 0;
+    else if (d->selector != old_sel || d->power != old_power || strncasecmp(msg, "LMD", 3) == 0)
         d->ask_signal_ms = plg_mono_ms() + SIGNAL_SETTLE_MS;
     if (d->power != old_power || d->muted != old_muted || d->volume != old_vol || d->selector != old_sel || audio_changed) {
         mark_dirty();

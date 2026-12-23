@@ -485,6 +485,30 @@ static void test_devices_json(void) {
     printf("  PASS devices.json reader\n");
 }
 
+/* volumeText is the number on the display: MVL counts halves on a 0.5 dB-step receiver */
+static void test_volume_text(void) {
+    static const struct { int scale, volume; const char *want; } t[] = {
+        {200, 91, "\"volumeText\":\"45.5\""}, {200, 90, "\"volumeText\":\"45\""},
+        {200, 0, "\"volumeText\":\"0\""}, {100, 45, "\"volumeText\":\"45\""},
+    };
+    s_ndevs = 0;
+    onkyo_dev_t *d = dev_add();
+    snprintf(d->device_id, sizeof(d->device_id), "5");
+    d->state_plugin = 1;
+    d->sock = 0; /* taken as connected: build_states only reads it */
+    d->power = 1;
+    char states[512];
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        d->volume_scale_cfg = parse_volume_scale(t[i].scale);
+        d->volume = t[i].volume;
+        assert(build_states(states, sizeof(states)) == 1);
+        assert(strstr(states, t[i].want));
+    }
+    d->sock = -1;
+    s_ndevs = 0;
+    printf("  PASS number on the display\n");
+}
+
 /* a report holds only the receivers whose state source is the plugin */
 static void test_state_source(void) {
     s_ndevs = 0;
@@ -708,6 +732,8 @@ static void test_signal(void) {
         {"HDMI 1,\xc3\xa8,48 kHz,2.0 ch", "HDMI 1", ""},
         {"HDMI 1,a name that is far too long to be a format,,", "HDMI 1", ""},
         {"HDMI 1,DTS-HD Master Audio,96 kHz,7.1 ch,Theater-Dimensional Wide", "DTS-HD Master A 7.1", "Theater-Dimensional Wid"},
+        {"HDMI 1,DTS-HD Master Audio,96 kHz,,Straight", "DTS-HD Master Audio", "Straight"},
+        {"HDMI 1,PC\tM,48 kHz,2.0 ch,St\x01reo", "HDMI 1", ""},
     };
     char out[24], mode[24];
     for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
@@ -731,6 +757,29 @@ static void test_signal(void) {
     d.ask_signal_ms = 0;
     apply_message(&d, "LMD0B");
     assert(d.ask_signal_ms != 0);
+    /* turned off: nothing is asked, and a new format is no reason for a report */
+    apply_message(&d, "PWR00");
+    assert(d.power == 0 && d.ask_signal_ms == 0);
+    s_report_dirty = 0;
+    apply_message(&d, "SLI10");
+    assert(d.ask_signal_ms == 0);
+    s_report_dirty = 0;
+    apply_message(&d, "IFAOPTICAL 1,PCM,48 kHz,2.0 ch,Stereo,2.1 ch,");
+    assert(!s_report_dirty && strcmp(d.signal, "PCM 2.0") == 0);
+    apply_message(&d, "PWR01");
+    assert(d.ask_signal_ms != 0);
+    /* turned on by a command: asked when the hold ends, also when the answer agreed with it */
+    d.ask_signal_ms = 0;
+    d.power = d.power_seen = 1;
+    d.power_hold_until_ms = 5000;
+    dev_settle_power(&d, 4999);
+    assert(d.ask_signal_ms == 0);
+    dev_settle_power(&d, 5000);
+    assert(d.ask_signal_ms == 5000 + SIGNAL_SETTLE_MS);
+    d.power_seen = 0;
+    d.power_hold_until_ms = 6000;
+    dev_settle_power(&d, 6000);
+    assert(d.power == 0 && d.ask_signal_ms == 0);
     printf("  PASS incoming signal\n");
 }
 
@@ -751,6 +800,7 @@ int main(void) {
     test_inputs();
     test_receiver_names();
     test_signal();
+    test_volume_text();
     test_devices_json();
     test_state_source();
     printf("[+] onkyo_eiscp unit tests passed\n");
