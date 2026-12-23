@@ -579,9 +579,9 @@ static int volume(wdev_t *d, const plg_msg_t *m, const char *buf, int dir) {
  * name them, comma-separated into out; "" when the device doesn't know the query. */
 static void input_list(wdev_t *d, char *out, size_t out_sz) {
     static const map_t names[] = {
-        {"wifi", "Network"}, {"line-in", "Line In"}, {"line-in2", "Line In 2"}, {"bluetooth", "Bluetooth"},
-        {"optical", "Optical"}, {"co-axial", "Coaxial"}, {"HDMI", "HDMI"}, {"phono", "Phono"},
-        {"udisk", "USB"}, {"PCUSB", "USB DAC"},
+        {"wifi", "Network"}, {"line-in", "Line In"}, {"line-in2", "Line In 2"}, {"auxIn", "Aux In"},
+        {"bluetooth", "Bluetooth"}, {"optical", "Optical"}, {"co-axial", "Coaxial"}, {"HDMI", "HDMI"},
+        {"phono", "Phono"}, {"udisk", "USB"}, {"PCUSB", "USB DAC"},
     };
     char resp[1024];
     size_t o = 0;

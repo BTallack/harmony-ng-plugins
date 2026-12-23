@@ -24,7 +24,7 @@ class Wiim:
         self.drop_after = False    # close the connection after the next answer, without saying so
         self.refuse = set()        # commands answered "failed", once each
         self.chunked = False       # answers in chunked transfer encoding (two chunks, with an extension)
-        self.inputs = ['wifi', 'line-in', 'optical', 'fancy-new'] if tls else None  # None: an older device
+        self.inputs = ['wifi', 'line-in', 'auxIn', 'optical', 'fancy-new'] if tls else None  # None: an older device
         wiim = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -193,7 +193,7 @@ st = p.status()
 check('check finds the device', st and st['ok'] and st['stage'] == 'done' and 'WiiM Sound Test' in st['message'])
 check('over HTTPS, and sets the fields (a port was named)', st and 'HTTPS' in st['message']
       and st.get('config') == {'https': True, 'port': wiim.port})
-check('names the inputs as the Input commands do', st and st['message'].endswith('Inputs: Network, Line In, Optical, fancy-new'))
+check('names the inputs as the Input commands do', st and st['message'].endswith('Inputs: Network, Line In, Aux In, Optical, fancy-new'))
 p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=old.port)
 st = p.status()
