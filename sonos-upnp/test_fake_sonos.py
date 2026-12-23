@@ -16,7 +16,7 @@ class Sonos:
     delay = 0.0            # seconds before each answer
     silent = False         # accept and never answer
     arc_master_read = False  # the refusing speaker answers GetVolume(Master) too
-    arc = False            # refuses SetRelativeVolume (803), as a surround does; GetVolume(Master) answers 402 unless arc_master_read
+    arc = False            # refuses SetRelativeVolume (803), as the Arc's surrounds do; GetVolume(Master) answers 402 unless arc_master_read
 
     @classmethod
     def take(cls):
