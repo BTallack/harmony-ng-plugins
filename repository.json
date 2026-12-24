@@ -1001,6 +1001,51 @@
       }
     },
     {
+      "id": "xbox",
+      "name": "Xbox",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Xbox consoles over the local network, without a Microsoft account: whether the console is on, the running app, and media keys. Power and the controller buttons stay on infrared: a sleeping console takes no command over the network.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/xbox",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin.tar.gz",
+      "sha256": "2bc3db62807cd7a8127ef2c9d84aca9047599bcdff527617fcdd7a9145e32563",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-v4-time64.tar.gz",
+          "sha256": "204395c45b3c0746162b94f4c4948c095daca925eab3d50db8d99a52282c8853",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-linux-arm64.tar.gz",
+          "sha256": "76be5485514eb0d760ef54d32258c04e7a2b5c0d6be6d85073f0e83e49fedf2f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-linux-armhf.tar.gz",
+          "sha256": "56eb1ebc35f239ecf0c4b3f17c10d6946abc55a9d610d59724463a130fa464c6",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-linux-x86_64.tar.gz",
+          "sha256": "4fca5f149f6ba18d863aca5bdc02f1aae267984b05e65d0817fe4d1cc57fd55e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "xbox",
+        "display_name": "Xbox"
+      }
+    },
+    {
       "id": "yamaha-musiccast",
       "name": "Yamaha MusicCast Receiver",
       "version": "1.0.0",
