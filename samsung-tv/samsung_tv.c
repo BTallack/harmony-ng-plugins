@@ -1,9 +1,12 @@
 /* Samsung Smart TV (Tizen, 2016 and later) over the TV's remote control WebSocket:
  * wss://<tv>:8002 with a token the TV gives once the user allows the Hub on the TV screen
  * (2018 and later), or ws://<tv>:8001 without one (2016, 2017). Keys (tap and hold), app
- * launch, text, power state over http://<tv>:8001/api/v2/, Wake-on-LAN when the TV is off the
- * network. One poll() loop, no threads. Protocol as in samsungtvws (MIT). */
-#include "plugin.h"
+ * launch, text, power state over http://<tv>:8001/api/v2/ (also reported to the Hub),
+ * Wake-on-LAN when the TV is off the network. One poll() loop, no threads. Protocol as in
+ * samsungtvws (MIT). */
+#include <net/if.h>
+#include <sys/ioctl.h>
+#include "hub_devices.h"
 #include "tls.h"
 #include "ws.h"
 #include "wol.h"
@@ -259,8 +262,12 @@ static void do_power(const char *host, int port, const char *cmd, const char *ma
             send_key(host, port, "Click", "KEY_POWER");
             return;
         }
-        if (tv_connect(host, port) == 0) return; /* on, an older model that does not report */
-        if (wol_wake(s_data, host, mac, "", 0) != 0) {
+        /* No answer: asleep, or an older model that does not report. An open connection says
+         * nothing here: a TV that goes to sleep does not close it, and ws_alive() trusts it for
+         * IDLE_PING_MS after the TV's last ping. So it is closed, and the wake packet goes out at
+         * once: a TV that is on ignores it. */
+        tv_close();
+        if (wol_wake(s_data, host, mac, "", 0) != 0 && tv_connect(host, port) != 0) {
             printf("[-] " ID ": %s is off and its MAC is not known: set the MAC Address, or turn the TV on once "
                    "while the plugin runs\n", host);
         }
@@ -289,6 +296,324 @@ static void send_text(const char *host, int port, const char *text) {
              "{\"method\":\"ms.remote.control\",\"params\":{\"Cmd\":\"%s\",\"DataOfCmd\":\"base64\","
              "\"TypeOfRemote\":\"SendInputString\"}}", b64);
     if (send_json(host, port, json) != 0) printf("[-] " ID ": text not sent\n");
+}
+
+/* ---- The power state for the Hub (docs/API.md 13.4) ---- */
+
+/* The TVs of the Hub's devices with "stateSource": "plugin" are asked for their PowerState, with
+ * the same GET as power_state(). Nothing here waits: every step is one turn of main()'s poll(). */
+#define MAX_DEVS 8
+#ifndef POLL_MS
+#define POLL_MS 2000        /* a TV that answers is asked this often, */
+#define POLL_SILENT_MS 5000 /* one that gave no PowerState POLL_MISSES times this often, */
+#define POLL_FAST_MS 500    /* and any TV this often, */
+#define FAST_FOR_MS 15000   /* for this long after a power command or until its power changes */
+#endif
+#ifndef POLL_WAIT_MS
+#define POLL_WAIT_MS 1500   /* for the connection, and again for the answer */
+#endif
+#define POLL_MISSES 3       /* polls in a row without "on" or "standby" before that counts */
+#ifndef LOOKUP_AGAIN_MS
+#define LOOKUP_AGAIN_MS 60000 /* the name of a TV that is not on is looked up again this often */
+#endif
+#ifndef HEARTBEAT_MS
+#define HEARTBEAT_MS 5000   /* a step that checks the power waits for a report made after its command */
+#endif
+#define REPORT_GAP_MS 1100  /* the Hub refuses a second report within 1 s */
+#ifndef HOLD_REPORT_MS
+#define HOLD_REPORT_MS 5000 /* POLL_MISSES polls without an answer take a little less */
+#endif
+
+enum { PW_UNKNOWN, PW_ON, PW_OFF };
+/* How a poll ended. A_NO_STATE: the TV is there and does not say (no PowerState before 2018, an
+ * error, a connection without an answer). A_NOT_ASKED: no network, or no address for the name. */
+enum { A_ON = 1, A_STANDBY, A_NO_STATE, A_SILENT, A_NOT_ASKED };
+enum { ST_IDLE, ST_LOOKUP, ST_CONNECT, ST_ANSWER };
+
+typedef struct {
+    char host[64]; /* as configured; empty: a free slot */
+    struct in_addr ip;
+    uint64_t lookup_at;
+    int stage, fd;
+    pid_t pid; /* the lookup's child process */
+    uint64_t asked_at, deadline, due;
+    int power, available;
+    int seen;        /* a TV answered here once: only then silence means off */
+    int last, count; /* how the last polls ended, and how many in a row did */
+    uint64_t fast_until;
+    uint64_t hold_until; /* no report before this: what is known is older than a power command */
+    int want;            /* PW_ON, PW_OFF: where that command leads; PW_UNKNOWN: a toggle */
+    size_t len;
+    char buf[4096];
+} watch_t;
+
+typedef struct { char id[64], host[64]; } hdev_t;
+
+static watch_t s_watch[MAX_DEVS]; /* one per host: two devices may be the same TV */
+static hdev_t s_dev[MAX_DEVS], s_new[MAX_DEVS]; /* s_new: the list being read */
+static int s_ndev, s_nnew;
+static inv_t s_inv = {.fd = -1};
+static int s_dirty; /* there is something new to report */
+static uint64_t s_reported;
+
+/* The interface this socket goes out of has a link. Without this check a Hub that lost its Wi-Fi
+ * would call every TV off. */
+PLG_FN int net_up(int fd) {
+    struct sockaddr_in me, a;
+    socklen_t len = sizeof(me);
+    struct ifreq ifr[16];
+    struct ifconf ic = {.ifc_len = sizeof(ifr), .ifc_req = ifr};
+    if (getsockname(fd, (struct sockaddr *)&me, &len) != 0 || ioctl(fd, SIOCGIFCONF, &ic) != 0)
+        return 1; /* cannot tell */
+    for (int i = 0; i < ic.ifc_len / (int)sizeof(ifr[0]); i++) {
+        memcpy(&a, &ifr[i].ifr_addr, sizeof(a));
+        if (a.sin_family != AF_INET || a.sin_addr.s_addr != me.sin_addr.s_addr) continue;
+        if (ioctl(fd, SIOCGIFFLAGS, &ifr[i]) != 0) return 1;
+        return (ifr[i].ifr_flags & IFF_UP) && (ifr[i].ifr_flags & IFF_RUNNING);
+    }
+    return 0;
+}
+#ifndef NET_UP
+#define NET_UP net_up /* a test puts its own here */
+#endif
+
+static void watch_close(watch_t *t) {
+    if (t->stage == ST_IDLE) return;
+    close(t->fd);
+    if (t->stage == ST_LOOKUP) {
+        kill(t->pid, SIGKILL);
+        while (waitpid(t->pid, NULL, 0) < 0 && errno == EINTR) {}
+    }
+    t->stage = ST_IDLE;
+}
+
+/* A poll now, then often. No report until it ended: the Hub takes each report that comes after a
+ * command as read after it, also one that says what was true before. */
+static void look_now(watch_t *t, int want) {
+    uint64_t now = plg_mono_ms();
+    t->want = want;
+    watch_close(t);
+    t->due = now;
+    t->fast_until = now + FAST_FOR_MS;
+    t->hold_until = now + HOLD_REPORT_MS;
+}
+
+static void power_sent(const char *host, int want) {
+    for (int i = 0; i < MAX_DEVS; i++) if (s_watch[i].host[0] && plg_streq(s_watch[i].host, host)) look_now(&s_watch[i], want);
+}
+
+/* A poll ended. "on" and "standby" count at once, anything else after POLL_MISSES in a row. */
+static void poll_end(watch_t *t, int how) {
+    watch_close(t);
+    t->count = how == t->last ? t->count + 1 : 1;
+    t->last = how;
+    if (how <= A_NO_STATE) t->seen = 1;
+    if (how <= A_STANDBY || t->count >= POLL_MISSES) {
+        int power = how == A_ON ? PW_ON : how == A_STANDBY || (how == A_SILENT && t->seen) ? PW_OFF : PW_UNKNOWN;
+        int available = power != PW_UNKNOWN || how == A_NO_STATE;
+        if (power != t->power || available != t->available) {
+            printf("[*] " ID ": %s is %s\n", t->host, power == PW_ON ? "on" : power == PW_OFF ? "off" :
+                   available ? "there, but does not say whether it is on" : "not known to be on or off");
+            t->power = power;
+            t->available = available;
+            t->fast_until = 0;
+            s_dirty = 1;
+        }
+        /* the TV was there already: a step that waits for it needs a report after its command */
+        if (t->hold_until && power == t->want) s_dirty = 1;
+        t->hold_until = 0;
+    }
+    t->due = t->asked_at + (plg_mono_ms() < t->fast_until ? POLL_FAST_MS :
+                            how <= A_STANDBY || t->count < POLL_MISSES ? POLL_MS : POLL_SILENT_MS);
+}
+
+/* What the answer in t->buf says */
+static int answer_of(const watch_t *t) {
+    char st[16];
+    const char *sp = strchr(t->buf, ' ');
+    if (strncmp(t->buf, "HTTP/", 5) != 0 || !sp || atoi(sp + 1) != 200) return A_NO_STATE;
+    plg_json_str(t->buf, "PowerState", st, sizeof(st));
+    return strcmp(st, "on") == 0 ? A_ON : strcmp(st, "standby") == 0 ? A_STANDBY : A_NO_STATE;
+}
+
+static void dial(watch_t *t) {
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons(8001);
+    sin.sin_addr = t->ip;
+    t->fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (t->fd < 0) {
+        poll_end(t, A_NOT_ASKED);
+        return;
+    }
+    t->stage = ST_CONNECT;
+    t->deadline = plg_mono_ms() + POLL_WAIT_MS;
+    fcntl(t->fd, F_SETFL, fcntl(t->fd, F_GETFL, 0) | O_NONBLOCK);
+    if (connect(t->fd, (struct sockaddr *)&sin, sizeof(sin)) != 0 && errno != EINPROGRESS) {
+        poll_end(t, errno == ECONNREFUSED ? A_SILENT : A_NOT_ASKED); /* no route, no network */
+    } else if (!NET_UP(t->fd)) {
+        poll_end(t, A_NOT_ASKED);
+    }
+}
+
+/* A host name is looked up in a child process, as plg_lookup() does, but without waiting for it */
+static int lookup_start(watch_t *t) {
+    int p[2];
+    if (!plg_host_name_ok(t->host) || pipe(p) != 0) return -1;
+    t->pid = fork();
+    if (t->pid == 0) {
+        char ip[16] = "";
+        _exit(PLG_RESOLVE(t->host, ip) == 0 && write(p[1], ip, sizeof(ip)) == (ssize_t)sizeof(ip) ? 0 : 1);
+    }
+    close(p[1]); /* a child that fails closes the pipe: read() then gives 0 */
+    if (t->pid < 0) {
+        close(p[0]);
+        return -1;
+    }
+    t->fd = p[0];
+    t->stage = ST_LOOKUP;
+    t->deadline = plg_mono_ms() + POLL_WAIT_MS;
+    return 0;
+}
+
+/* ip: "" when the lookup failed. The last address stays then: a name can go with its TV. */
+static void lookup_end(watch_t *t, const char *ip) {
+    int ok = plg_parse_ipv4(ip, &t->ip) == 0;
+    watch_close(t);
+    t->lookup_at = plg_mono_ms() + (ok ? LOOKUP_AGAIN_MS : LOOKUP_AGAIN_MS / 6);
+    if (t->ip.s_addr) dial(t);
+    else poll_end(t, A_NOT_ASKED);
+}
+
+static void poll_start(watch_t *t, uint64_t now) {
+    t->asked_at = now;
+    t->len = 0;
+    t->buf[0] = '\0';
+    if (plg_parse_ipv4(t->host, &t->ip) != 0 && now >= t->lookup_at && (!t->ip.s_addr || t->power != PW_ON)) {
+        if (lookup_start(t) != 0) lookup_end(t, "");
+    } else if (t->ip.s_addr) {
+        dial(t);
+    } else {
+        poll_end(t, A_NOT_ASKED);
+    }
+}
+
+/* poll() found something on t->fd */
+static void watch_event(watch_t *t) {
+    if (t->stage == ST_LOOKUP) {
+        char ip[16];
+        if (read(t->fd, ip, sizeof(ip)) != (ssize_t)sizeof(ip)) ip[0] = '\0';
+        lookup_end(t, ip);
+    } else if (t->stage == ST_CONNECT) {
+        int err = 0;
+        socklen_t len = sizeof(err);
+        char req[200];
+        int n = snprintf(req, sizeof(req), "GET /api/v2/ HTTP/1.1\r\nHost: %s:8001\r\nUser-Agent: Harmony-NG\r\n"
+                         "Connection: close\r\n\r\n", t->host);
+        if (getsockopt(t->fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err ||
+            send(t->fd, req, (size_t)n, MSG_NOSIGNAL) != n) {
+            poll_end(t, A_SILENT);
+            return;
+        }
+        t->stage = ST_ANSWER;
+        t->deadline = plg_mono_ms() + POLL_WAIT_MS;
+    } else if (t->stage == ST_ANSWER) {
+        ssize_t n = recv(t->fd, t->buf + t->len, sizeof(t->buf) - 1 - t->len, 0);
+        if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
+        if (n > 0) t->buf[t->len += (size_t)n] = '\0';
+        int how = answer_of(t);
+        if (how != A_NO_STATE || n <= 0 || t->len == sizeof(t->buf) - 1) poll_end(t, how);
+    }
+}
+
+/* Call after watch_event(): an answer that is there already is not a missed one, also when a
+ * command kept the loop past the deadline */
+static void watch_step(watch_t *t, uint64_t now) {
+    if (t->stage != ST_IDLE && now >= t->deadline) {
+        if (t->stage == ST_LOOKUP) lookup_end(t, "");
+        else poll_end(t, t->stage == ST_CONNECT ? A_SILENT : answer_of(t));
+    }
+    if (t->stage == ST_IDLE && now >= t->due) poll_start(t, now);
+}
+
+static void inv_device(const char *dev, const char *cfg) {
+    char v[64];
+    if (s_nnew == MAX_DEVS) return;
+    hdev_t *d = &s_new[s_nnew];
+    memset(d, 0, sizeof(*d));
+    plg_json_str(dev, "stateSource", v, sizeof(v));
+    if (strcmp(v, "plugin") != 0) return;
+    plg_json_str(dev, "plugin", v, sizeof(v));
+    if (strcmp(v, ID) != 0) return;
+    plg_json_str(dev, "id", d->id, sizeof(d->id));
+    plg_json_str(cfg[0] ? cfg : dev, "host", d->host, sizeof(d->host));
+    if (!d->host[0]) plg_json_str(cfg[0] ? cfg : dev, "ip_address", d->host, sizeof(d->host));
+    for (int i = 0; i < s_nnew; i++) if (strcmp(s_new[i].id, d->id) == 0) return; /* refused with the whole report */
+    if (d->id[0] && d->host[0]) s_nnew++;
+}
+
+static watch_t *watch_of(const char *host) {
+    for (int i = 0; i < MAX_DEVS; i++) if (plg_streq(s_watch[i].host, host)) return &s_watch[i];
+    return NULL;
+}
+
+/* The whole list was read: it replaces the devices known until now. A TV that stays keeps its state. */
+static void inv_done(void) {
+    int same = s_nnew == s_ndev;
+    for (int i = 0; same && i < s_ndev; i++) same = !strcmp(s_new[i].id, s_dev[i].id) && !strcmp(s_new[i].host, s_dev[i].host);
+    if (same) return;
+    memcpy(s_dev, s_new, sizeof(s_dev));
+    s_ndev = s_nnew;
+    s_dirty = 1;
+    printf("[*] " ID ": reporting the power of %d device(s) to the Hub\n", s_ndev);
+    for (int i = 0; i < MAX_DEVS; i++) {
+        int used = 0;
+        for (int k = 0; k < s_ndev; k++) used |= plg_streq(s_dev[k].host, s_watch[i].host);
+        if (used) continue;
+        watch_close(&s_watch[i]);
+        s_watch[i].host[0] = '\0';
+    }
+    for (int i = 0; i < s_ndev; i++) {
+        watch_t *t = watch_of(s_dev[i].host);
+        if (t || !(t = watch_of(""))) continue;
+        memset(t, 0, sizeof(*t));
+        snprintf(t->host, sizeof(t->host), "%s", s_dev[i].host);
+        /* a token or a learned MAC: it was a TV before the plugin started, silence means off */
+        char token[200], mac[200];
+        path_for("token", t->host, token, sizeof(token));
+        wol_mac_path(s_data, t->host, mac, sizeof(mac));
+        t->seen = access(token, F_OK) == 0 || access(mac, F_OK) == 0;
+        look_now(t, PW_UNKNOWN);
+    }
+}
+
+/* When the next report is due */
+static uint64_t report_at(void) {
+    if (!s_dirty && !s_ndev) return UINT64_MAX;
+    uint64_t at = s_dirty ? 0 : s_reported + HEARTBEAT_MS;
+    for (int i = 0; i < MAX_DEVS; i++) {
+        const watch_t *t = &s_watch[i];
+        if (!t->host[0]) continue;
+        /* a TV that was on misses polls: it may be off, so "on" is not said again */
+        if (!s_dirty && t->power == PW_ON && t->last > A_STANDBY) at = s_reported + 3 * HEARTBEAT_MS;
+    }
+    for (int i = 0; i < MAX_DEVS; i++) if (s_watch[i].host[0] && at < s_watch[i].hold_until) at = s_watch[i].hold_until;
+    return s_reported && at < s_reported + REPORT_GAP_MS ? s_reported + REPORT_GAP_MS : at;
+}
+
+/* Every device each time; none left: an empty report, once */
+static void report(int fd) {
+    for (int i = 0; i < s_ndev; i++) {
+        const watch_t *t = watch_of(s_dev[i].host);
+        if (!t) continue;
+        hub_state_add(&(hub_state_t){.id = s_dev[i].id, .available = t->available, .volume = -1, .muted = -1,
+                                     .power = t->power == PW_ON ? "on" : t->power == PW_OFF ? "off" : "unknown"});
+    }
+    errno = 0; /* hub_state_send() does not say whether the Hub took it */
+    hub_state_send(fd, ID);
+    s_dirty = errno != 0; /* again after REPORT_GAP_MS */
+    s_reported = plg_mono_ms();
 }
 
 static void handle(const char *buf) {
@@ -332,6 +657,7 @@ static void handle(const char *buf) {
         release_held();
         if (plg_streq(cmd, "WakeOnLan")) wol_wake(s_data, m.host, mac, "", 0);
         else do_power(m.host, port, cmd, mac);
+        power_sent(m.host, plg_streq(cmd, "PowerOff") ? PW_OFF : PW_ON);
         return;
     }
     if (plg_prefix(cmd, "app:") || plg_prefix(cmd, "launch:") || plg_prefix(cmd, "text:")) {
@@ -365,6 +691,7 @@ static void handle(const char *buf) {
     } else if (send_key(m.host, port, "Click", key) != 0) {
         printf("[-] " ID ": %s not sent to %s\n", key, m.host);
     }
+    if (plg_prefix(key, "KEY_POWER") && !m.is_repeat) power_sent(m.host, PW_UNKNOWN);
 }
 
 int main(int argc, char **argv) {
@@ -372,11 +699,24 @@ int main(int argc, char **argv) {
     int fd = plg_open(argc, argv, ID, path, sizeof(path));
     if (fd < 0) return 1;
     s_data = plg_data_dir(ID);
+    const char *hub = getenv("HARMONY_HUB_SOCKET"); /* older firmware takes no reports: nothing to poll */
+    int reports = hub && hub[0];
     char buf[4096];
     while (plg_running) {
-        struct pollfd pfd[2] = { { .fd = fd, .events = POLLIN }, { .fd = s_ws.fd, .events = POLLIN } };
+        struct pollfd pfd[3 + MAX_DEVS] = { { .fd = fd, .events = POLLIN }, { .fd = s_ws.fd, .events = POLLIN },
+                                            { .fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT } };
         int busy = s_held.key[0] || s_pair.host[0];
-        int pr = ws_pending(&s_ws) ? 1 : poll(pfd, s_ws.fd >= 0 ? 2 : 1, busy ? 100 : 1000);
+        uint64_t now = plg_mono_ms(), wake = ws_pending(&s_ws) ? now : now + (busy ? 100 : 1000);
+        if (reports && report_at() < wake) wake = report_at();
+        if (reports && s_inv.fd < 0 && s_inv.next < wake) wake = s_inv.next;
+        for (int i = 0; i < MAX_DEVS; i++) {
+            const watch_t *t = &s_watch[i];
+            int asking = t->host[0] && t->stage != ST_IDLE;
+            pfd[3 + i] = (struct pollfd){ .fd = asking ? t->fd : -1, .events = t->stage == ST_CONNECT ? POLLOUT : POLLIN };
+            uint64_t at = asking ? t->deadline : t->due;
+            if (t->host[0] && at < wake) wake = at;
+        }
+        int pr = poll(pfd, 3 + MAX_DEVS, wake > now ? (int)(wake - now) : 0);
         if (pr < 0 && errno != EINTR) break;
         if (s_ws.fd >= 0 && (ws_pending(&s_ws) || (pfd[1].revents & (POLLIN | POLLHUP | POLLERR)))) pump(0);
         if (s_held.key[0] && plg_mono_ms() - s_held.last_ms > PLG_HOLD_DEADLINE_MS) {
@@ -384,8 +724,24 @@ int main(int argc, char **argv) {
             release_held();
         }
         if (s_pair.host[0] && plg_mono_ms() > s_pair.until_ms) pair_end(0, "No answer on the TV: press Allow when it asks, then pair again");
-        if (pr > 0 && (pfd[0].revents & POLLIN) && plg_recv(fd, buf, sizeof(buf), 0) > 0) handle(buf);
+        for (int i = 0; i < MAX_DEVS; i++) {
+            if (pfd[3 + i].revents) watch_event(&s_watch[i]);
+            if (s_watch[i].host[0]) watch_step(&s_watch[i], plg_mono_ms());
+        }
+        if (s_inv.fd >= 0 && inv_step(&s_inv, pfd[2].revents, inv_device)) inv_done();
+        if (reports && s_inv.fd < 0 && plg_mono_ms() >= s_inv.next) {
+            s_nnew = 0;
+            inv_start(&s_inv);
+        }
+        /* a report only when no command waits: it could be a power command, and the report older */
+        if (pr > 0 && (pfd[0].revents & POLLIN)) {
+            if (plg_recv(fd, buf, sizeof(buf), 0) > 0) handle(buf);
+        } else if (reports && plg_mono_ms() >= report_at()) {
+            report(fd);
+        }
     }
+    for (int i = 0; i < MAX_DEVS; i++) watch_close(&s_watch[i]);
+    if (s_inv.fd >= 0) close(s_inv.fd);
     release_held();
     tv_close();
     close(fd);

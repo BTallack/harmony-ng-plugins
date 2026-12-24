@@ -4,7 +4,7 @@
 #  - gen_repository.py: the release every Hub runs at the top level, newer ones in "next"
 #  - android-tv key names, app links and generated client certificate (test_android_tv.c)
 #  - android-tv against a fake TV over TLS (test_fake_tv.py: holds, releases owed to the TV,
-#    stale repeats, errors, a TV that does not ping, lost sessions)
+#    stale repeats, errors, a TV that does not ping, lost sessions, the device state reports)
 # Needs gcc, python3, openssl, and BearSSL sources in BEARSSL_DIR. Host BearSSL is built once
 # into $WORK/bearssl_host.
 set -euo pipefail
@@ -43,6 +43,15 @@ rm -rf "$E2E" && mkdir -p "$E2E"
 gcc -Wall -Werror -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-tv/android_tv.c" "$LIB" -o "$E2E/android_tv"
 timeout 180 python3 "$ROOT/android-tv/test_fake_tv.py" "$E2E/android_tv" "$E2E" || {
+    echo "--- plugin log ---"; cat "$E2E/plugin.log"; exit 1; }
+echo "[*] android-tv device state, against a fake TV and a fake Hub"
+E2E="$WORK/atv_state"
+rm -rf "$E2E" && mkdir -p "$E2E"
+gcc -Wall -Werror -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" -DHUB_API_PORT=18089 \
+    -DINVENTORY_MS=400 -DATV_HEARTBEAT_MS=2000 -DATV_ACTIVE_MS=4000 -DATV_STATE_RETRY_MS=6000 -DATV_STATE_SOON_MS=400 \
+    -DATV_STATE_SOON_FOR_MS=3000 -DATV_STATE_REFUSED_MS=1000 -DATV_STATE_STABLE_MS=2000 \
+    "$ROOT/android-tv/android_tv.c" "$LIB" -o "$E2E/android_tv"
+timeout 240 python3 "$ROOT/android-tv/test_fake_tv.py" "$E2E/android_tv" "$E2E" state || {
     echo "--- plugin log ---"; cat "$E2E/plugin.log"; exit 1; }
 
 echo "[*] roku-ecp fake Roku"
@@ -95,7 +104,7 @@ build_tv() {
     echo "[*] $d against a fake device"
     gcc -Wall -Werror -I"$ROOT/common" -I"$BEARSSL_DIR/inc" "$@" "$ROOT/$d/$src" "$LIB" -o "$WORK/$d"
     rm -rf "$WORK/${d}_e2e"
-    timeout 120 python3 "$ROOT/$d/$t" "$WORK/$d" "$WORK/${d}_e2e" || {
+    timeout 180 python3 "$ROOT/$d/$t" "$WORK/$d" "$WORK/${d}_e2e" || {
         echo "--- plugin log ---"; cat "$WORK/${d}_e2e/plugin.log"; exit 1; }
 }
 echo "[*] apple-tv self-check"
@@ -111,7 +120,9 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-adb/test_android_adb.c" "$LIB" -o "$WORK/adb_selfcheck"
 "$WORK/adb_selfcheck" "$WORK/adb_selfcheck_data"
 build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000 -DHID_RETRY_MS=2000
-build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500
+build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500 -DHUB_API_PORT=18089 -DINVENTORY_MS=500 -DPOLL_MS=400 \
+    -DPOLL_SILENT_MS=800 -DPOLL_FAST_MS=150 -DFAST_FOR_MS=2500 -DPOLL_WAIT_MS=500 -DLOOKUP_AGAIN_MS=1500 -DHEARTBEAT_MS=2500 \
+    -DHOLD_REPORT_MS=1800 -include "$ROOT/samsung-tv/test_net.h"
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
 echo "[*] sonos-upnp self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/sonos-upnp/test_sonos_upnp.c" -o "$WORK/sonos_upnp_selfcheck"
@@ -156,6 +167,19 @@ build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 
     -DSOURCE_GAP_MS=1000 -DFAIL_FAST_MS=1500 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve
 build_tv yamaha-musiccast yamaha_musiccast.c test_fake_yamaha.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DPOLL_ACTIVE_MS=30000 -DPOLL_IDLE_MS=30000 -DOFFLINE_RETRY_MS=1500
 build_tv denon-avr denon_avr.c test_fake_denon.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DREPORT_SETTLE_MS=50 -DHTTP_POLL_ACTIVE_MS=300 -DHTTP_POLL_IDLE_MS=1000 -DCMD_ONLY_IDLE_MS=400
+echo "[*] xbox self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/xbox/test_xbox.c" "$LIB" -o "$WORK/xbox_selfcheck"
+"$WORK/xbox_selfcheck"
+gcc -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" \
+    -I"$ROOT/common" "$ROOT/xbox/test_xbox.c" "$LIB" -o "$WORK/xbox_selfcheck_asan"
+"$WORK/xbox_selfcheck_asan"
+echo "[*] xbox against fake consoles"
+E2E_XBOX="$WORK/xbox_e2e"
+rm -rf "$E2E_XBOX" && mkdir -p "$E2E_XBOX"
+# With the sanitizers: the consoles also send malformed packets
+gcc -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Werror -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    -include "$ROOT/xbox/test_net.h" "$ROOT/xbox/xbox.c" "$LIB" -o "$E2E_XBOX/xbox"
+timeout 120 python3 "$ROOT/xbox/test_fake_xbox.py" "$E2E_XBOX/xbox" "$E2E_XBOX"
 echo "[*] hdmi-cec against a fake HDMI-CEC bus"
 rm -rf "$WORK/hdmi_cec_e2e" && mkdir -p "$WORK/hdmi_cec_e2e"
 gcc -Wall -Werror -DHUB_API_PORT=18091 -I"$ROOT/common" "$ROOT/hdmi-cec/hdmi_cec.c" -o "$WORK/hdmi_cec"
