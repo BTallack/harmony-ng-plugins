@@ -53,6 +53,36 @@ that relied on it should be created again from the template.
 Turn on **Settings > General > Network > Expert Settings > Power On with Mobile** (name varies
 by year). The plugin learns the TV's MAC while it is on; or set **MAC Address** on the device.
 
+## Power state
+
+With firmware that has the `plugin_state` capability the plugin tells the Hub whether the TV is on,
+also when it was switched with its own remote. Set the device's **State source** to the plugin
+(`"stateSource": "plugin"`; on a combined device `samsung-tv` has to be its primary plugin). Without
+it the TV is not asked. The plugin reads the Hub's device list once a minute, so a change takes up to
+a minute to count. Up to 8 devices.
+
+The state comes from `PowerState` in `http://<tv>:8001/api/v2/`, a plain request that does not need
+the pairing, does not open the remote control connection and does not wake the TV:
+
+| The TV | Reported |
+|---|---|
+| answers `on` | `on` |
+| answers `standby` | `off` |
+| no answer to 3 requests in a row, and it was seen before (since the plugin started, or it took a connection from the Hub once) | `off` |
+| the same, but no TV was ever seen at that address | not available, `unknown` |
+| answers without a `PowerState` (models before 2018), or with an error, or takes the connection and says nothing, 3 times in a row | available, `unknown`; never `off` |
+| cannot be asked: the Hub has no network, or finds no address for the host name | not available, `unknown` |
+
+- The TV is asked every 2 s, every 5 s once it is silent or gives no `PowerState`, and every 0.5 s
+  for up to 15 s after a power command. So `on` and `standby` reach the Hub within 2 to 3 s. A TV
+  that goes silent without a `standby` first is `off` after 5 to 8 s.
+- A QE65Q90R (2019) says `standby` 1.5 s after `PowerOff`, goes silent 33 s later, and says `on`
+  2 to 8 s after it was woken.
+- A TV before 2018 is known to be off (it is silent), but not to be on.
+- A TV that lost its network looks like one that is off.
+- Input, volume and app are not reported: the TV does not give them reliably here.
+- Keys never wait for these requests.
+
 ## Notes
 
 - TLS: the TV's self-signed certificate is accepted on the first connection and its key is
