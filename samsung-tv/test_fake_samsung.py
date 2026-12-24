@@ -62,6 +62,8 @@ def on_text(c, text):
 
 class Rest(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if TV.power is None:    # asleep: no answer
+            return
         body = json.dumps({'device': {'PowerState': TV.power, 'name': 'Fake', 'model': TV.model,
                                       'modelName': 'QE65Q90RATXZT'}}).encode()
         self.send_response(200)
@@ -200,6 +202,21 @@ try:
           m == ('Click', 'KEY_HOME') and len(srv.conns) == n + 1 and name_q('Harmony Living') in srv.conns[-1].path)
     p.send('Back', config=cfg, hub_name='Harmony Living')
     check('the same name again keeps that connection', key(TV.next()) == ('Click', 'KEY_RETURN') and len(srv.conns) == n + 1)
+
+    # a TV that fell asleep leaves its connection open, and its last ping is only seconds old:
+    # PowerOn must not take that connection for a TV that is on (seen on a QE65Q90R, which stops
+    # answering 33 s after PowerOff)
+    for c in srv.open_conns():
+        c.ping()
+    time.sleep(0.3)
+    TV.power = None
+    n = len(srv.conns)
+    p.send('PowerOn', config=dict(cfg, mac='AA:BB:CC:00:11:33'))
+    check('PowerOn on a TV asleep behind an open connection -> Wake-on-LAN',
+          wait_for(lambda: p.logged('Wake-on-LAN sent to AA:BB:CC:00:11:33'), 4) and TV.next(0.3) is None)
+    TV.power = 'on'
+    p.send('Up', config=cfg)
+    check('the next key goes on a new connection', key(TV.next(4)) == ('Click', 'KEY_UP') and len(srv.conns) == n + 1)
 
     # the TV off the network: PowerOn goes out as Wake-on-LAN
     off = dict(cfg, host='127.0.0.2')

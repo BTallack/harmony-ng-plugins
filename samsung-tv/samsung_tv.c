@@ -259,8 +259,12 @@ static void do_power(const char *host, int port, const char *cmd, const char *ma
             send_key(host, port, "Click", "KEY_POWER");
             return;
         }
-        if (tv_connect(host, port) == 0) return; /* on, an older model that does not report */
-        if (wol_wake(s_data, host, mac, "", 0) != 0) {
+        /* No answer: asleep, or an older model that does not report. An open connection says
+         * nothing here: a TV that goes to sleep does not close it, and ws_alive() trusts it for
+         * IDLE_PING_MS after the TV's last ping. So it is closed, and the wake packet goes out at
+         * once: a TV that is on ignores it. */
+        tv_close();
+        if (wol_wake(s_data, host, mac, "", 0) != 0 && tv_connect(host, port) != 0) {
             printf("[-] " ID ": %s is off and its MAC is not known: set the MAC Address, or turn the TV on once "
                    "while the plugin runs\n", host);
         }
