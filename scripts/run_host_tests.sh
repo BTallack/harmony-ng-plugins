@@ -156,6 +156,19 @@ build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 
     -DSOURCE_GAP_MS=1000 -DFAIL_FAST_MS=1500 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve
 build_tv yamaha-musiccast yamaha_musiccast.c test_fake_yamaha.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DPOLL_ACTIVE_MS=30000 -DPOLL_IDLE_MS=30000 -DOFFLINE_RETRY_MS=1500
 build_tv denon-avr denon_avr.c test_fake_denon.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DREPORT_SETTLE_MS=50 -DHTTP_POLL_ACTIVE_MS=300 -DHTTP_POLL_IDLE_MS=1000 -DCMD_ONLY_IDLE_MS=400
+echo "[*] xbox self-check"
+gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" "$ROOT/xbox/test_xbox.c" "$LIB" -o "$WORK/xbox_selfcheck"
+"$WORK/xbox_selfcheck"
+gcc -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" \
+    -I"$ROOT/common" "$ROOT/xbox/test_xbox.c" "$LIB" -o "$WORK/xbox_selfcheck_asan"
+"$WORK/xbox_selfcheck_asan"
+echo "[*] xbox against fake consoles"
+E2E_XBOX="$WORK/xbox_e2e"
+rm -rf "$E2E_XBOX" && mkdir -p "$E2E_XBOX"
+# With the sanitizers: the consoles also send malformed packets
+gcc -g -fsanitize=address,undefined -fno-sanitize-recover=all -Wall -Werror -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
+    -include "$ROOT/xbox/test_net.h" "$ROOT/xbox/xbox.c" "$LIB" -o "$E2E_XBOX/xbox"
+timeout 120 python3 "$ROOT/xbox/test_fake_xbox.py" "$E2E_XBOX/xbox" "$E2E_XBOX"
 echo "[*] hdmi-cec against a fake HDMI-CEC bus"
 rm -rf "$WORK/hdmi_cec_e2e" && mkdir -p "$WORK/hdmi_cec_e2e"
 gcc -Wall -Werror -DHUB_API_PORT=18091 -I"$ROOT/common" "$ROOT/hdmi-cec/hdmi_cec.c" -o "$WORK/hdmi_cec"
