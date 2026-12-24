@@ -27,7 +27,7 @@ pub struct Entry {
     pub name: String,
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct Registry {
     /// `(host, hub_id)`: which hub was found at a configured host.
     hubs: Vec<(String, String)>,
@@ -41,6 +41,22 @@ fn clean(text: &str) -> String {
         .collect::<String>()
         .trim()
         .to_string()
+}
+
+/// The hub's activity list as the registry keeps it: ids and names without control characters
+/// and outer spaces, each id once (its last name counts). Anything compared with the registry's
+/// list has to go through this first.
+pub fn cleaned(activities: &[Activity]) -> Vec<Activity> {
+    let mut out: Vec<Activity> = Vec::new();
+    for activity in activities {
+        let id = clean(&activity.id);
+        let name = clean(&activity.name);
+        match out.iter_mut().find(|a| a.id == id) {
+            Some(a) => a.name = name,
+            None => out.push(Activity { id, name }),
+        }
+    }
+    out
 }
 
 impl Registry {
@@ -113,14 +129,18 @@ impl Registry {
     /// next free endpoint number; missing ones are kept but marked absent.
     pub fn update(&mut self, host: &str, hub_id: &str, activities: &[Activity]) {
         let hub_id = clean(hub_id);
-        self.hubs.retain(|(h, _)| h != host);
-        self.hubs.push((host.to_string(), hub_id.clone()));
+        match self.hubs.iter_mut().find(|(h, _)| h == host) {
+            Some((_, id)) => id.clone_from(&hub_id),
+            None => self.hubs.push((host.to_string(), hub_id.clone())),
+        }
         for e in self.entries.iter_mut().filter(|e| e.hub_id == hub_id) {
             e.present = false;
         }
-        for activity in activities {
-            let activity_id = clean(&activity.id);
-            let name = clean(&activity.name);
+        for Activity {
+            id: activity_id,
+            name,
+        } in cleaned(activities)
+        {
             let existing = self
                 .entries
                 .iter_mut()
@@ -238,6 +258,27 @@ mod tests {
         assert_eq!(Registry::parse(&text), r);
         assert_eq!(endpoints(&r, "hubA")[0].1, "Tab here line");
         assert_eq!(Registry::parse("garbage\nE\tx\ty\n"), Registry::default());
+    }
+
+    #[test]
+    fn a_cleaned_list_is_what_the_registry_serves() {
+        let list = [
+            activity("2", "  Watch TV "),
+            activity("3", "Tab\there"),
+            activity("2", "Watch Telly\n"),
+        ];
+        let mut r = Registry::default();
+        r.update("10.0.0.1", "hubA", &list);
+        let served: Vec<Activity> = r
+            .present("hubA")
+            .map(|e| activity(&e.activity_id, &e.name))
+            .collect();
+        assert_eq!(cleaned(&list), served);
+        assert_eq!(served[0].name, "Watch Telly");
+        // Reading the same list again changes nothing: no write.
+        let before = r.clone();
+        r.update("10.0.0.1", "hubA", &list);
+        assert_eq!(r, before);
     }
 
     #[test]

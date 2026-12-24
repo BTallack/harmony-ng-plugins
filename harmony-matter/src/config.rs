@@ -7,6 +7,9 @@ use serde::Deserialize;
 use crate::hub::DEFAULT_PORT;
 use crate::secrets::TokenSource;
 
+/// The bridge's mDNS responder has this one.
+const MDNS_PORT: u16 = 5353;
+
 /// How Home apps present an activity.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +32,12 @@ pub struct Config {
     /// On the hub: set up the remote's smart-home keys as buttons by itself.
     #[serde(default = "yes")]
     pub remote_keys: bool,
+    /// The UDP port Matter listens on.
+    #[serde(default = "matter_port")]
+    pub port: u16,
+    /// The network adapter to use; left out, the bridge chooses one.
+    #[serde(default)]
+    pub interface: Option<String>,
     #[serde(rename = "hub", default)]
     pub hubs: Vec<HubConfig>,
     /// A dimmer switch that builds before 0.4.0 could follow. Read and ignored, so that their
@@ -66,6 +75,10 @@ fn yes() -> bool {
     true
 }
 
+fn matter_port() -> u16 {
+    rs_matter::MATTER_PORT
+}
+
 impl HubConfig {
     pub fn port(&self) -> u16 {
         self.port.unwrap_or(DEFAULT_PORT)
@@ -85,6 +98,9 @@ impl Config {
         let config: Config = basic_toml::from_str(text).map_err(|e| e.to_string())?;
         if config.hubs.is_empty() {
             return Err("no [[hub]] in the configuration".to_string());
+        }
+        if config.port == 0 || config.port == MDNS_PORT {
+            return Err(format!("port {} cannot be used for Matter", config.port));
         }
         if config.buttons.len() > crate::buttons::MAX_BUTTONS {
             return Err(format!("at most {} buttons", crate::buttons::MAX_BUTTONS));
@@ -143,6 +159,18 @@ mod tests {
             c.hubs[2].token_source(),
             Some(TokenSource::File("/data/t".into()))
         );
+    }
+
+    #[test]
+    fn port_and_interface() {
+        let hub = "[[hub]]\nlabel = \"A\"\nhost = \"h\"\n";
+        let c = Config::parse(hub).unwrap();
+        assert_eq!((c.port, c.interface), (5540, None));
+        let c = Config::parse(&format!("port = 5541\ninterface = \"eth0\"\n{hub}")).unwrap();
+        assert_eq!((c.port, c.interface.as_deref()), (5541, Some("eth0")));
+        for bad in ["port = 0\n", "port = 5353\n", "port = 70000\n"] {
+            assert!(Config::parse(&format!("{bad}{hub}")).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

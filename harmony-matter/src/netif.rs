@@ -8,7 +8,8 @@ use rs_matter::dm::networks::NetChangeNotif;
 use rs_matter::error::Error;
 
 /// What to do when the adapter has no IPv6 address.
-pub const IPV6_HINT: &str = "On a hub, IPv6 loads when the plugin starts";
+pub const IPV6_HINT: &str = "On a hub it loads when the plugin starts; on another \
+     Linux machine turn it on for this adapter";
 
 /// `IfType` values of the IANA interface type registry.
 const IF_TYPE_ETHERNET: u32 = 6;
@@ -127,7 +128,7 @@ impl NetifDiag for LanNetif {
             ));
         } else if !adapter.has_ipv6() {
             self.report(format!(
-                "network adapter \"{}\" has no IPv6 address: Matter needs IPv6. {}; until \
+                "network adapter \"{}\" has no IPv6 address: Matter needs IPv6. {}. Until \
                  then the bridge cannot be found",
                 adapter.name, IPV6_HINT
             ));

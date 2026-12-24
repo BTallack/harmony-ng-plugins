@@ -12,7 +12,7 @@ use core::pin::{Pin, pin};
 use core::task::{Context, Poll};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rand::Rng;
 
@@ -54,7 +54,8 @@ use crate::buttons::{self, EventQueue, FIRST_BUTTON_ENDPOINT, PairingCode, Switc
 use crate::commissioning::Commissioning;
 use crate::config::{Config, DeviceKind};
 use crate::hub::{Activity, HubClient, HubError, HubEvent};
-use crate::registry::{FIRST_ENDPOINT, Registry};
+use crate::registry::{self, FIRST_ENDPOINT, Registry};
+use crate::remote_keys;
 use crate::secrets;
 use crate::state::{BridgeState, HubCommand, Slot};
 
@@ -89,6 +90,16 @@ static MATTER_STACK: StaticCell<MatterStack<BUMP_SIZE, EthNetwork>> = StaticCell
 /// Longest wait between two attempts to reach a hub.
 const MAX_BACKOFF: Duration = Duration::from_secs(30);
 
+/// Waits between two attempts to set up the remote's keys: the first, and the longest.
+const KEYS_RETRY: (Duration, Duration) = (Duration::from_secs(5), Duration::from_secs(300));
+
+/// A bridge that has to restart sooner than this after its start waits first, each time twice
+/// as long, up to `MAX_RESTART_PAUSE`: no reason to restart may become an endless loop.
+const SHORT_RUN: Duration = Duration::from_secs(60);
+const MAX_RESTART_PAUSE: Duration = Duration::from_secs(300);
+/// Environment variable with the wait before the restart that started this process, in seconds.
+pub const RESTART_PAUSE: &str = "HARMONY_MATTER_RESTART_PAUSE";
+
 /// NodeLabel holds at most 32 characters.
 const MAX_LABEL: usize = 32;
 
@@ -107,19 +118,27 @@ pub struct Plan {
     pub device_kind: DeviceKind,
     /// The buttons' names, endpoints 2 onwards.
     pub buttons: Vec<String>,
+    /// The hub (its index) whose remote's keys could not be set up yet.
+    pub keys_pending: Option<usize>,
+    /// The UDP port of Matter.
+    pub port: u16,
+    /// The network adapter named in the configuration.
+    pub interface: Option<String>,
 }
 
 /// Why `run` returned without an error.
 pub enum Outcome {
-    /// A hub's activity list changed. The endpoints are fixed while the bridge runs, so the
-    /// caller starts the bridge again.
-    Restart,
+    /// A hub's activity list changed, or the remote's keys were found. The endpoints are fixed
+    /// while the bridge runs, so the caller starts the bridge again. `pause` is how long this
+    /// one waited before that.
+    Restart { pause: Duration },
 }
 
 /// Reads each hub's activity list (or, for a hub that cannot be reached, the list remembered
 /// from last time) and gives every activity its endpoint.
 pub fn plan(config: &Config, state_dir: &Path) -> Result<Plan, String> {
     let mut registry = Registry::load(state_dir).map_err(|e| format!("endpoint registry: {e}"))?;
+    let stored = registry.clone();
     let mut hubs = Vec::new();
     let mut hub_ids = Vec::new();
     for hub in &config.hubs {
@@ -158,27 +177,43 @@ pub fn plan(config: &Config, state_dir: &Path) -> Result<Plan, String> {
             served: Vec::new(),
         });
     }
-    registry
-        .save(state_dir)
-        .map_err(|e| format!("endpoint registry: {e}"))?;
+    // Flash wears out: only a changed registry is written.
+    if registry != stored {
+        registry
+            .save(state_dir)
+            .map_err(|e| format!("endpoint registry: {e}"))?;
+    }
 
     // Buttons: the configured ones; on a hub whose remote has smart-home keys, one per key
-    // when none are configured, with the keys bound to them.
+    // when none are configured, with the keys bound to them. The bridge keeps the buttons it had
+    // when the hub cannot tell yet, and sets up the keys later (`set_up_keys`).
     let mut buttons: Vec<String> = config.buttons.clone();
     let on_hub = std::env::var_os("HARMONY_SOCKET").is_some();
-    if let Some(local) = hubs.iter().find(|h| h.client.host() == "127.0.0.1")
+    let mut keys_pending = None;
+    if let Some(index) = hubs.iter().position(|h| h.client.host() == "127.0.0.1")
         && on_hub
         && config.remote_keys
     {
-        let count = if buttons.is_empty() {
-            crate::remote_keys::KEYS.len()
-        } else {
-            buttons.len()
-        };
-        match futures_lite::future::block_on(crate::remote_keys::setup(&local.client, count)) {
-            Ok(true) if buttons.is_empty() => buttons = crate::remote_keys::default_names(),
-            Ok(_) => {}
-            Err(e) => log::warn!("remote keys: {e}"),
+        if buttons.is_empty() {
+            buttons = remote_keys::remembered(state_dir);
+        }
+        let found = futures_lite::future::block_on(async {
+            let hub = &hubs[index].client;
+            let slots = remote_keys::find_slots(hub).await?;
+            if slots.is_empty() {
+                return Ok(false);
+            }
+            if buttons.is_empty() {
+                buttons = remember_default_buttons(state_dir);
+            }
+            remote_keys::setup(hub, &slots, buttons.len()).await?;
+            Ok::<_, HubError>(true)
+        });
+        if let Err(e) = &found {
+            log::warn!("remote keys: {e}; trying again later");
+        }
+        if !matches!(found, Ok(true)) {
+            keys_pending = Some(index);
         }
     }
 
@@ -209,7 +244,31 @@ pub fn plan(config: &Config, state_dir: &Path) -> Result<Plan, String> {
             .iter()
             .map(|b| b.trim().chars().take(MAX_LABEL).collect())
             .collect(),
+        keys_pending,
+        port: config.port,
+        interface: config.interface.clone(),
     })
+}
+
+/// One button per smart-home key, remembered for a start at which the hub cannot tell.
+fn remember_default_buttons(state_dir: &Path) -> Vec<String> {
+    let names = remote_keys::default_names();
+    if let Err(e) = remote_keys::remember(state_dir, &names) {
+        log::warn!("remote keys: cannot remember the buttons: {e}");
+    }
+    names
+}
+
+/// How long a bridge that ran for `ran` waits before it restarts, `previous` being the wait
+/// before the restart that started it.
+fn restart_pause(previous: Duration, ran: Duration) -> Duration {
+    if ran >= SHORT_RUN {
+        Duration::ZERO
+    } else {
+        previous
+            .saturating_mul(2)
+            .clamp(Duration::from_secs(1), MAX_RESTART_PAUSE)
+    }
 }
 
 /// An activity name that exists on more than one hub gets its hub's label in front.
@@ -283,10 +342,12 @@ impl Shared {
 /// Runs the bridge until the process is stopped or a hub's activity list changes. Fabrics,
 /// ACLs and counters persist in `<state_dir>/kv`.
 pub fn run(state_dir: &Path, commissioning: &Commissioning, plan: Plan) -> Result<Outcome, Error> {
-    let stack = MATTER_STACK.uninit().init_with(MatterStack::init(
+    let started = Instant::now();
+    let stack = MATTER_STACK.uninit().init_with(MatterStack::init_with_port(
         &DEVICE,
         DevCommData::Passcode(commissioning.comm_data()),
         &TEST_DEV_ATT,
+        plan.port,
     ));
 
     let mut store = DirKvBlobStore::new(state_dir.join("kv"));
@@ -316,7 +377,7 @@ pub fn run(state_dir: &Path, commissioning: &Commissioning, plan: Plan) -> Resul
     let node = node(&plan.slots, plan.device_kind, plan.buttons.len());
     let shared = Shared::new(plan.slots, plan.hubs.len(), plan.buttons);
 
-    let netif = crate::netif::LanNetif::new(crate::netif::wanted_from_env());
+    let netif = crate::netif::LanNetif::new(crate::netif::wanted_from_env().or(plan.interface));
     let on_off_handler = OnOffHandler {
         dataver: Dataver::new_rand(&mut rand),
         shared: &shared,
@@ -361,6 +422,9 @@ pub fn run(state_dir: &Path, commissioning: &Commissioning, plan: Plan) -> Resul
         tasks.push(Box::pin(follow_hub(index, hub, &shared)));
         tasks.push(Box::pin(send_commands(index, hub, &shared)));
     }
+    if let Some(index) = plan.keys_pending {
+        tasks.push(Box::pin(set_up_keys(&plan.hubs[index], &shared, state_dir)));
+    }
     // hub_daemon gives a plugin its socket's path (docs/PLUGINS.md): the remote's keys and the
     // pairing dialog arrive there.
     match std::env::var_os("HARMONY_SOCKET") {
@@ -384,7 +448,17 @@ pub fn run(state_dir: &Path, commissioning: &Commissioning, plan: Plan) -> Resul
         futures_lite::future::or(
             async {
                 shared.restart.wait().await;
-                Ok(Outcome::Restart)
+                let previous = std::env::var(RESTART_PAUSE)
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .map_or(Duration::ZERO, Duration::from_secs);
+                // The bridge goes on serving while it waits.
+                let pause = restart_pause(previous, started.elapsed());
+                if !pause.is_zero() {
+                    log::info!("restarting the bridge in {} s", pause.as_secs());
+                    async_io::Timer::after(pause).await;
+                }
+                Ok(Outcome::Restart { pause })
             },
             async {
                 AllOf(tasks).await;
@@ -468,16 +542,51 @@ async fn follow_hub_once(
     Ok(())
 }
 
+/// Sets up the remote's keys when that was not possible at the start: the hub's radio service
+/// starts after the plugin, a request failed, or no remote with such keys is paired yet. Never
+/// returns, as `AllOf` needs.
+async fn set_up_keys(hub: &Hub, shared: &Shared, state_dir: &Path) {
+    let mut wait = KEYS_RETRY.0;
+    loop {
+        async_io::Timer::after(wait).await;
+        wait = (wait * 2).min(KEYS_RETRY.1);
+        let slots = match remote_keys::find_slots(&hub.client).await {
+            Ok(slots) if slots.is_empty() => continue,
+            Ok(slots) => slots,
+            Err(e) => {
+                log::warn!("remote keys: {e}; next try in {} s", wait.as_secs());
+                continue;
+            }
+        };
+        if shared.buttons.is_empty() {
+            // The buttons are endpoints, which are fixed while the bridge runs. The keys are
+            // bound at the next start.
+            log::info!("remote keys: found a remote with smart-home keys; restarting the bridge");
+            remember_default_buttons(state_dir);
+            shared.restart.notify();
+            break;
+        }
+        match remote_keys::setup(&hub.client, &slots, shared.buttons.len()).await {
+            Ok(()) => {
+                log::info!("remote keys: set up");
+                break;
+            }
+            Err(e) => log::warn!("remote keys: {e}; next try in {} s", wait.as_secs()),
+        }
+    }
+    futures_lite::future::pending().await
+}
+
 /// Asks for a restart when the hub's activities are no longer the ones the endpoints were
 /// built from (added, removed or renamed).
 async fn check_activities(hub: &Hub, shared: &Shared) -> Result<(), HubError> {
-    let mut now = hub.client.activities().await?;
+    let mut now = registry::cleaned(&hub.client.activities().await?);
     let mut served = hub.served.clone();
     now.sort_by(|a, b| a.id.cmp(&b.id));
     served.sort_by(|a, b| a.id.cmp(&b.id));
     if now != served {
         log::info!(
-            "{}: the activity list changed; restarting the bridge",
+            "{}: the activity list changed; the bridge has to restart",
             hub.label
         );
         shared.restart.notify();
@@ -912,6 +1021,17 @@ impl switch::ClusterHandler for SwitchHandler<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restarts_soon_after_each_other_wait_longer() {
+        let s = Duration::from_secs;
+        assert_eq!(restart_pause(s(0), s(3600)), s(0));
+        assert_eq!(restart_pause(s(64), s(60)), s(0));
+        assert_eq!(restart_pause(s(0), s(2)), s(1));
+        assert_eq!(restart_pause(s(1), s(2)), s(2));
+        assert_eq!(restart_pause(s(200), s(2)), s(300));
+        assert_eq!(restart_pause(s(u64::MAX / 4), s(2)), s(300));
+    }
 
     fn slot(hub: usize, name: &str) -> Slot {
         Slot {

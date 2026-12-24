@@ -9,7 +9,12 @@ Usage: test_fake_hub.py <harmony-matter binary> <work dir>
   3. The pairing dialog ("pair" command) answers with the setup code, the same one every time.
   4. A key press becomes Matter switch events.
   5. A changed activity list restarts the bridge; known activities keep their endpoints.
-  6. A second start sets nothing up again and gives the same code.
+  6. A second start sets nothing up again, writes no endpoint file and gives the same code.
+  7. The Hub's radio service starts after the plugin: the buttons are there from the start, and the
+     keys are bound once it runs. On a first start the bridge restarts to add them.
+  8. An activity name with outer spaces does not restart the bridge, and a list that differs at every
+     read cannot make it restart without end.
+  9. A Matter port that another program has gives a clear message; another port can be set.
 
 The Matter side needs IPv6: without it only 1 and 2 run. No Home app takes part.
 """
@@ -39,7 +44,11 @@ class Hub:
     def __init__(self):
         self.activities = [{'id': '1', 'name': 'Watch TV'}, {'id': '2', 'name': 'Play Xbox'}]
         self.devices = [{'id': '9', 'name': 'Lamp', 'commands': [{'name': 'Lamp'}]}]
-        self.maps = {'1': {'activities': {'-1': {'Ha2': OTHER}}}, '2': {'activities': {'-1': {}}}}
+        self.maps = {'1': {'activities': {'-1': {'Ha2': OTHER}}}, '2': {'activities': {'-1': {}}},
+                     '3': {'activities': {'1': {'Menu': OTHER}, 'default': {'Mute': OTHER}}}}
+        self.radio = True
+        self.flapping = False
+        self.reads = 0
         self.saves = []
         self.streams = []
 
@@ -69,14 +78,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/ws':
             return self.stream(idle)
         if self.path == '/api/activities':
+            if hub.flapping:
+                hub.reads += 1
+                return self.answer({'activities': [{'id': '1', 'name': 'Watch TV %d' % hub.reads}]})
             return self.answer({'activities': hub.activities})
         if self.path == '/api/current_activity':
             return self.answer(idle)
         if self.path == '/api/devices':
             return self.answer({'devices': hub.devices})
         if self.path == '/api/rf/status':
-            return self.answer({'slots': [{'slot': 1, 'model': 'companion', 'active': True},
-                                          {'slot': 2, 'model': 'ultimate_one', 'active': True}]})
+            if not hub.radio:  # hub_daemon's answer while hub_rf does not run
+                return self.answer({'ok': 1, 'running': 0, 'slots': [{'slot': n, 'active': 0} for n in range(1, 7)]})
+            return self.answer({'running': True, 'slots': [{'slot': 1, 'model': 'companion', 'active': True},
+                                                           {'slot': 2, 'model': 'ultimate_one', 'active': True},
+                                                           {'slot': 3, 'model': 'elite', 'active': True}]})
         if self.path.startswith('/api/rf-mapping?'):
             return self.answer(hub.maps[self.slot()])
         if self.path == '/api/status':
@@ -169,13 +184,17 @@ def run_checks(binary, work):
 
     # 2. the remote's keys
     plugin = start(run, work)
-    check('the key map is saved', wait_for(lambda: any('rf-mapping-save' in p for p, _ in hub.saves), 10))
+    check('the key maps are saved', wait_for(lambda: sum('rf-mapping-save' in p for p, _ in hub.saves) == 2, 10))
     device = next((b for p, b in hub.saves if p == '/api/device-save'), {})
     check('the device has six buttons', [c['name'] for c in device.get('commands', [])] == ['Button%d' % n for n in range(1, 7)])
     keys = hub.maps['1']['activities']['-1']
     check('the free keys are bound to it', keys.get('Ha1', {}).get('command') == 'Button1' and
           keys.get('RockerDown', {}).get('deviceId') == '20')
     check('a key bound to something else stays', keys.get('Ha2') == OTHER)
+    third = hub.maps['3']['activities']
+    check('a map that uses "default" gets them there, and no "-1" entry',
+          third['default'].get('Ha1', {}).get('command') == 'Button1' and third['default'].get('Mute') == OTHER and
+          '-1' not in third)
     check('a remote without the keys is left alone', hub.maps['2'] == {'activities': {'-1': {}}})
 
     try:
@@ -213,11 +232,68 @@ def run_checks(binary, work):
 
     # 6. the next start
     saves, streams = len(hub.saves), len(hub.streams)
+    registry = os.stat(os.path.join(data, 'endpoints'))
     plugin = start(run, work)
     check('starts again', wait_for(lambda: len(hub.streams) > streams, 15))
     check('sets nothing up twice', len(hub.saves) == saves)
+    check('writes no endpoint file', os.stat(os.path.join(data, 'endpoints')).st_mtime_ns == registry.st_mtime_ns)
     check('keeps its pairing code', code and code.group() in pair(plugin).get('message', ''))
     plugin.stop()
+
+    # 7. the radio service starts later
+    button = 'button "Light 1"'
+    hub.radio = False
+    del hub.maps['1']['activities']['-1']['Ha1']
+    streams = len(hub.streams)
+    plugin = start(run, work)
+    check('starts without the radio service', wait_for(lambda: len(hub.streams) > streams, 15))
+    check('the buttons are there all the same', plugin.logged(button))
+    hub.radio = True
+    check('the key is bound once it runs', wait_for(lambda: 'Ha1' in hub.maps['1']['activities']['-1'], 15))
+    time.sleep(1)
+    check('without a restart', len(hub.streams) == streams + 1)
+    plugin.stop()
+    os.unlink(os.path.join(data, 'buttons'))
+    hub.radio = False
+    streams = len(hub.streams)
+    plugin = start(run, work)
+    check('a first start without it has no buttons yet',
+          wait_for(lambda: len(hub.streams) > streams, 15) and not plugin.logged(button))
+    hub.radio = True
+    check('and gets them once it runs', wait_for(lambda: plugin.logged(button), 20))
+    plugin.stop()
+
+    # 8. no restart without end
+    hub.activities[0]['name'] = '  Listen to Music '
+    streams = len(hub.streams)
+    plugin = start(run, work)
+    check('starts with outer spaces in a name', wait_for(lambda: len(hub.streams) > streams, 15))
+    time.sleep(3)
+    check('and does not restart', len(hub.streams) == streams + 1 and plugin.proc.poll() is None)
+    plugin.stop()
+    hub.flapping = True
+    streams = len(hub.streams)
+    plugin = start(run, work)
+    time.sleep(8)
+    check('restarts in a row wait longer each time', 2 <= len(hub.streams) - streams <= 4)
+    plugin.stop()
+    hub.flapping = False
+
+    # 9. the port
+    with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as other:
+        other.bind(('::', 5540))
+        plugin = start(run, work)
+        check('a port in use ends the plugin', wait_for(lambda: plugin.proc.poll() is not None, 15))
+        check('with a clear message', plugin.logged('UDP port 5540 is already used'))
+        plugin.stop()
+        with open(config) as f:
+            text = f.read()
+        with open(config, 'w') as f:
+            f.write('port = 5541\n' + text)
+        streams = len(hub.streams)
+        plugin = start(run, work)
+        check('another port works', wait_for(lambda: len(hub.streams) > streams, 15) and plugin.proc.poll() is None)
+        plugin.stop()
 
 
 main()

@@ -36,6 +36,9 @@ When a paired remote has these keys, the plugin adds a "Matter buttons" device t
 each free key to it, for every activity and for Off. A key you bound to something else is never
 changed. Any other key can be bound to that device's `Button1` ... `Button7` commands.
 
+The buttons stay in the Home app when no such remote is paired any more, so that their automations
+are kept. `remote_keys = false` removes them.
+
 ## Configuration
 
 `/data/harmony/plugin-data/harmony-matter/config.toml`, written on the first start. The pairings are
@@ -45,6 +48,8 @@ in the same folder: updates keep it, uninstalling the plugin deletes it.
 device_type = "plug"                    # or "light"
 buttons = ["Lights", "Curtain"]         # the buttons' names; default: the keys' labels
 remote_keys = true                      # false: do not set up the remote's keys
+port = 5540                             # the UDP port of Matter
+interface = "eth0"                      # the network adapter; default: wired, else Wi-Fi
 
 [[hub]]
 label = "This hub"
@@ -55,9 +60,27 @@ One bridge can also serve a second Hub: another `[[hub]]` with its address, and
 `token = { file = "/path/to/token" }` when it has a login. An activity name that both Hubs have gets
 the label in front.
 
+## On another Linux machine
+
+The `linux-*` builds run the same way under Harmony-NG on a Raspberry Pi or another Linux machine.
+Three things can differ from a Hub:
+
+- **The port.** Another Matter program on the machine may already use UDP 5540. The plugin then
+  stops, with `UDP port 5540 is already used` in its log. Set a free one, `port = 5541`, above
+  `[[hub]]` in `config.toml`, and restart the plugin. The Home app finds the new port by itself.
+- **IPv6.** Matter needs it, and only a Hub turns it on for the plugin. `ip -6 addr` must show an
+  address (`fe80::...` is enough) on the adapter that is on the home network.
+- **The adapter.** The bridge takes the wired one that has a router, else Wi-Fi, and leaves out
+  virtual ones (Docker, a VPN). If that is the wrong one, name it with `interface` in `config.toml`.
+  For a run by hand, the environment variable `HARMONY_MATTER_INTERFACE` does the same and goes first
+  (Harmony-NG passes no `HARMONY_*` variable on to a plugin). `harmony-matter net-check` lists the
+  adapters and marks the chosen one.
+
+These builds have not been tried with a Home app yet.
+
 ## What it opens on the network
 
-The bridge listens on UDP 5540 (Matter) and 5353 (mDNS). With IPv6 on, the Hub can have a global
+The bridge listens on UDP 5540 (Matter, `port` above) and 5353 (mDNS). With IPv6 on, the Hub can have a global
 address, and its kernel has no firewall: where the router lets incoming IPv6 through, port 5540 can
 be reached from the internet. Nothing can be controlled there without the keys of a home the bridge
 is in, and adding it to one takes the pairing code. If your router does not filter incoming IPv6,
@@ -91,7 +114,8 @@ plugin out with a note when they are not.
 ## Tests
 
 `cargo test` runs the unit tests. `test_fake_hub.py` runs the plugin against a fake Hub (HTTP API and
-event stream): key setup, pairing dialog, key presses, a changed activity list, restarts. The Matter
+event stream): key setup, pairing dialog, key presses, a changed activity list, restarts, a late radio
+service, a port in use. The Matter
 side of it needs a machine with IPv6. `scripts/run_host_tests.sh` runs both.
 
 ## License

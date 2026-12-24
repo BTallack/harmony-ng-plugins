@@ -30,7 +30,8 @@ usage:
 State (Matter pairings and the setup passcode) is kept in --state-dir, else in the
 directory named by HARMONY_MATTER_STATE, else in ~/.local/state/harmony-matter.
 The configuration is --config, else HARMONY_MATTER_CONFIG, else config.toml in the state directory.
-The bridge uses the wired LAN adapter, else Wi-Fi; HARMONY_MATTER_INTERFACE names another.";
+The bridge uses the wired LAN adapter, else Wi-Fi; HARMONY_MATTER_INTERFACE, or `interface` in
+the configuration, names another.";
 
 fn main() -> ExitCode {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
@@ -112,19 +113,35 @@ fn bridge_command(options: &Options) -> Result<(), String> {
     if plan.slots.is_empty() {
         log::warn!("no activities known yet; the bridge has no devices until a hub answers");
     }
+    check_port(config.port, &config_path)?;
     match bridge::run(dir, &commissioning, plan).map_err(|e| format!("bridge stopped: {e:?}"))? {
-        bridge::Outcome::Restart => restart(),
+        bridge::Outcome::Restart { pause } => restart(pause),
+    }
+}
+
+/// Another Matter program on the same machine may have the port; rs-matter's own error does not
+/// say so. Any other problem with the socket is left for rs-matter to report.
+fn check_port(port: u16, config_path: &std::path::Path) -> Result<(), String> {
+    match std::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, port)) {
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => Err(format!(
+            "UDP port {port} is already used by another program on this machine (another Matter \
+             device or bridge?). Set another one in {}, above [[hub]]: port = {}",
+            config_path.display(),
+            if port == u16::MAX { port - 1 } else { port + 1 }
+        )),
+        _ => Ok(()),
     }
 }
 
 /// Starts this program again in the same process, with the same arguments, so that the hub keeps
 /// the process it started. Used when the set of endpoints has to change: rs-matter's stack is
 /// built once per process.
-fn restart() -> Result<(), String> {
+fn restart(pause: std::time::Duration) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let exe = std::env::current_exe().map_err(|e| format!("cannot restart: {e}"))?;
     let error = std::process::Command::new(exe)
         .args(std::env::args_os().skip(1))
+        .env(bridge::RESTART_PAUSE, pause.as_secs().to_string())
         .exec();
     Err(format!("cannot restart: {error}"))
 }
