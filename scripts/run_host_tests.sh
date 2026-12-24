@@ -185,5 +185,18 @@ rm -rf "$WORK/hdmi_cec_e2e" && mkdir -p "$WORK/hdmi_cec_e2e"
 gcc -Wall -Werror -DHUB_API_PORT=18091 -I"$ROOT/common" "$ROOT/hdmi-cec/hdmi_cec.c" -o "$WORK/hdmi_cec"
 timeout 120 python3 "$ROOT/hdmi-cec/test_fake_cec.py" "$WORK/hdmi_cec" "$WORK/hdmi_cec_e2e" || {
     echo "--- plugin log ---"; cat "$WORK/hdmi_cec_e2e/plugin.log"; exit 1; }
+if command -v cargo >/dev/null 2>&1; then
+    echo "[*] harmony-matter unit tests"
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/build/harmony-matter}"
+    (cd "$ROOT/harmony-matter" && cargo test --locked --quiet && cargo build --locked --quiet)
+    echo "[*] harmony-matter against a fake Hub"
+    rm -rf "$WORK/harmony_matter_e2e" && mkdir -p "$WORK/harmony_matter_e2e"
+    timeout 90 python3 "$ROOT/harmony-matter/test_fake_hub.py" "$CARGO_TARGET_DIR/debug/harmony-matter" "$WORK/harmony_matter_e2e" || {
+        echo "--- plugin log ---"; cat "$WORK/harmony_matter_e2e/plugin.log"; exit 1; }
+elif [ -n "${CI:-}" ]; then
+    echo "[!] harmony-matter: cargo is missing" >&2; exit 1
+else
+    echo "[-] harmony-matter tests left out: cargo is not installed"
+fi
 
 echo "[+] Host tests passed"

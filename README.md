@@ -35,6 +35,7 @@ This repository contains official reference plugins, curated device templates, p
 | **[MantelMount MM860 (UDP)](mantelmount-udp/)** | `mantelmount-udp` | MantelMount MM860 TV mounts over the local network (UDP port 81): recall Home and saved positions M1-M9, jog, save positions. | `mantelmount` |
 | **[Xbox](xbox/)** | `xbox` | Xbox consoles over the local network, without an account: on or off for the Hub, the running app and media keys. Power and the controller buttons stay on infrared. | `xbox` |
 | **[HDMI-CEC](hdmi-cec/)** | `hdmi-cec` | TVs, receivers and players over the HDMI port of a Raspberry Pi or other Linux system running harmony-ng (not a Hub): power with real power state, inputs by HDMI address, one-step volume with the receiver's real volume, navigation keys. | `hdmicec` |
+| **[Matter bridge](harmony-matter/)** | `harmony-matter` | The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the smart-home keys of a Companion, Elite or Ultimate Home as Matter buttons, with no cloud (uncertified). | `matter-buttons` |
 
 ---
 
@@ -84,6 +85,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── xbox/                        # Xbox state, app and media keys (SmartGlass), self-check and fake console test
 ├── hdmi-cec/                    # HDMI-CEC plugin (Linux only), test against a fake CEC bus
 ├── wol/                         # Wake-on-LAN plugin
+├── harmony-matter/              # Matter bridge (Rust), test against a fake Hub
 ├── common/                      # Shared headers: plugin.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
 ├── build_plugins.sh             # Builds every plugin for the Hub and packages dist/*.tar.gz
@@ -108,6 +110,9 @@ PLATFORM=v4-time64 ./build_plugins.sh                # dist/<id>-plugin-v4-time6
 ./build_plugins.sh                                   # dist/<id>-plugin.tar.gz + repository.json
 BEARSSL_DIR=../harmony-hub-control/build/tmp/bearssl scripts/run_host_tests.sh
 ```
+
+`harmony-matter` is written in Rust and needs more (see [its README](harmony-matter/README.md#build)); a
+local build without that leaves it out. Its Hub binary is not committed.
 
 Each plugin is built for both Hub platforms. `v4` (Bootlin 2017.05, uClibc-ng 1.0.24) puts its
 binaries in `<id>/bin/`. `v4-time64` (Bootlin 2026.08-1, uClibc-ng 1.0.59 with 64-bit `time_t`)

@@ -25,6 +25,11 @@ env:
   # The v4-time64 Hub firmware's toolchain (harmony-hub-control #367)
   TOOLCHAIN64_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz
   TOOLCHAIN64_SHA256: bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290
+  # harmony-matter (Rust): the linker and C library of its static Hub binary, and the nightly that
+  # builds the standard library for the Hub's CPU (harmony-matter/build.sh)
+  MATTER_TC_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--musl--stable-2025.08-1.tar.xz
+  MATTER_TC_SHA256: 35b434d3ae1a46065d9e37de56b71bcf0e72bcda652f96d185e51dbea7ef045c
+  MATTER_NIGHTLY: nightly-2026-12-01
   BEARSSL_GIT: https://bearssl.org/git/BearSSL
   BEARSSL_COMMIT: 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f
 
@@ -67,11 +72,38 @@ jobs:
           git clone "$BEARSSL_GIT" ~/bearssl
           git -C ~/bearssl checkout --detach "$BEARSSL_COMMIT"
 
+      - name: Cache the harmony-matter toolchain
+        id: cache-matter
+        uses: actions/cache@v4
+        with:
+          path: ~/toolchains-matter
+          key: bootlin-mips32-musl-2025.08-1-35b434d3ae1a
+
+      - name: Install the harmony-matter toolchain
+        if: steps.cache-matter.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/toolchains-matter
+          curl -fsSL -o "$RUNNER_TEMP/matter.tar.xz" "$MATTER_TC_URL"
+          echo "$MATTER_TC_SHA256  $RUNNER_TEMP/matter.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/matter.tar.xz" -C ~/toolchains-matter/
+
+      - name: Install Rust for harmony-matter
+        run: rustup toolchain install "$MATTER_NIGHTLY" --profile minimal --component rust-src
+
+      - name: Cache the harmony-matter build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            build/harmony-matter
+          key: harmony-matter-${{ env.MATTER_NIGHTLY }}-${{ hashFiles('harmony-matter/Cargo.lock') }}
+
       - name: Set build paths
         run: |
           echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable/bin | head -n1)" >> "$GITHUB_ENV"
           echo "TOOLCHAIN64_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable-2026.08-1*/bin | head -n1)" >> "$GITHUB_ENV"
           echo "BEARSSL_DIR=$HOME/bearssl" >> "$GITHUB_ENV"
+          echo "MATTER_TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains-matter/mips32--musl--stable-2025.08-1/bin)" >> "$GITHUB_ENV"
 
       - name: Check the BearSSL export list matches the firmware
         run: |
@@ -130,14 +162,17 @@ jobs:
         include:
           - platform: linux-arm64
             tc_arch: aarch64
+            rust_target: aarch64-unknown-linux-musl
             tc_sha256: b388c480a48e8e9f9b99e3d14e69219c4d61e5a2424a82faecb88a015b781a60
             expect_file: ARM aarch64
           - platform: linux-armhf
             tc_arch: armv7-eabihf
+            rust_target: armv7-unknown-linux-musleabihf
             tc_sha256: 9147bafae4aa272321a3c6440d04d83b7e23411b2d344f875541d84c4444ba9b
             expect_file: ARM, EABI5
           - platform: linux-x86_64
             tc_arch: x86-64
+            rust_target: x86_64-unknown-linux-musl
             tc_sha256: 78d3a4683d6ac47b5ee73bd5bce210b55eb93dff1b137c61298af97eb0d2b5a6
             expect_file: x86-64
     # Not in a release: release.yml publishes only the Hub platforms, and its publish job waits on
@@ -176,6 +211,9 @@ jobs:
         run: |
           git clone "$BEARSSL_GIT" ~/bearssl
           git -C ~/bearssl checkout --detach "$BEARSSL_COMMIT"
+
+      - name: Install the Rust target for harmony-matter
+        run: rustup target add ${{ matrix.rust_target }}
 
       - name: Build plugins (${{ matrix.platform }})
         run: |
