@@ -51,35 +51,35 @@
     {
       "id": "android-tv",
       "name": "Android TV / Google TV Remote (v2)",
-      "version": "1.4.3",
+      "version": "1.5.0",
       "author": "Harmony-NG Community",
       "description": "Control Android TV and Google TV devices over local network via Google TV Remote protocol v2 (TLS/PIN Pairing). PowerOn wakes a TV off the network with Wake-on-LAN.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-tv",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
-      "sha256": "ec3d2a8abe74c5db37600e0406ad5542958a588feaf33f7a3eea35bce80dd633",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin.tar.gz",
+      "sha256": "d677c2759289ea1a735850fe5502d7c7f7d5de411a69687c01fba09091d854c6",
       "next": [
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
-          "sha256": "e38c848f267171d9acbc63632356cb8996d224e84cd6a0ac98b98c614c41dc0a",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-v4-time64.tar.gz",
+          "sha256": "4b3b7adf239d1782288bbbe0c00f55064c74317250389e491e1cf44d4176c1ac",
           "platform": "v4-time64"
         },
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-arm64.tar.gz",
-          "sha256": "c9509e3fa714f8b8a9df21c52ab2640c020669a57bd991fac7a7c72c8d66435b",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "33f5a1a76c96e2f8898b75412a60eb6f97643f5f0726a276caace7f40be31ac5",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-armhf.tar.gz",
-          "sha256": "9e3fc3f08256111c678b1e00ff6a9b4da2832e38eb6f87ead0a1403dcb466e1c",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "d0fd968a548b212f25488b45795d530986e5efb41c87f4458619f0fb2abb3d82",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-x86_64.tar.gz",
-          "sha256": "7104fb73197534a22baa370dae4b78e06827ad92d950eaea6b3e8f0cf2350f4d",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "6de84d00c8439612cdb84d4fe988ccb2bfa5d92470955b79a6b5e6cd5a9a7169",
           "platform": "linux-x86_64"
         }
       ],
