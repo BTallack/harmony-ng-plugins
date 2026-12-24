@@ -388,39 +388,39 @@
     {
       "id": "onkyo-eiscp",
       "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP port 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/onkyo-eiscp",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.1.0/onkyo-eiscp-plugin.tar.gz",
-      "sha256": "6f5c5c96b3344571acaa4259eba5e403203e8ff5506c316311734ba967c8d0d8",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin.tar.gz",
+      "sha256": "9048ff703f8e0380faca62afb58a7f92ac5905f44862128c57c22a086b1a94b3",
       "next": [
         {
-          "version": "1.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.1.0/onkyo-eiscp-plugin-v4-time64.tar.gz",
-          "sha256": "3e1a212aee866b565389d8324b14761f0d2e1a2817829b0e505f67e1f1ff8c1c",
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-v4-time64.tar.gz",
+          "sha256": "6db56fb96dee55d97436c7c73e99a7306ec2ae6de3d771c02dc2dcb71d085166",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.1.0/onkyo-eiscp-plugin-linux-arm64.tar.gz",
-          "sha256": "a1979b41cccd79cc7f8733b02bbf53226d46805862cdefab2a4031969818b33f",
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-linux-arm64.tar.gz",
+          "sha256": "d3d094ca22175f5495958bce90a4ba1ec671af0a770fd4c220cbe59c0bbe0266",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.1.0/onkyo-eiscp-plugin-linux-armhf.tar.gz",
-          "sha256": "2bb059d9122853e9b2532c823bec4f2b707793a9d7a4378e65f22b952c83a4e5",
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-linux-armhf.tar.gz",
+          "sha256": "5c03ccd19afa6914eb0a5253981c9bcc3a5367f69ec85ed1d2d0cc96ad0d592b",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.1.0/onkyo-eiscp-plugin-linux-x86_64.tar.gz",
-          "sha256": "18652850920673e31f78a1db8282e4f85898ee15e13834384a2aa84edc6e1516",
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-linux-x86_64.tar.gz",
+          "sha256": "6d5999fa8e7ec623a7e843080496760cb9304d846ab851f1a5428d09be391373",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
