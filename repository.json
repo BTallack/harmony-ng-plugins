@@ -653,35 +653,35 @@
     {
       "id": "samsung-tv",
       "name": "Samsung Smart TV (Tizen)",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "author": "Harmony-NG Community",
       "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, power state, and Wake-on-LAN for PowerOn.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
-      "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.1/samsung-tv-plugin.tar.gz",
+      "sha256": "673e873591049cb6ec321649f61e985014dadd17cd4118e75d0b58da7eeea8f5",
       "next": [
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
-          "sha256": "9aa79a4d0ac2ed94725d80f72c0dafb311ce12e6d1ddb23745aa1d44f8af969e",
+          "version": "1.2.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.1/samsung-tv-plugin-v4-time64.tar.gz",
+          "sha256": "01b7ad3e51b83d6e4b0e64bf23ed7ef88c23fc90f27683c1a1fb3714f6852b2b",
           "platform": "v4-time64"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-arm64.tar.gz",
-          "sha256": "f53aa4272fface11f14f6d8816b5c44da85ea4ae4c0821ed39171dd9a14d2951",
+          "version": "1.2.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.1/samsung-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "9ba56c46a3803c4d9a743b2f34c76ce73836173b4b1615b1b4936f2ec265674a",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-armhf.tar.gz",
-          "sha256": "abc368cf6e7ef310225075cc6359eaafe2b79e89a1e59f0bed03b5aadf77f253",
+          "version": "1.2.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.1/samsung-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "bc0fc679328b8f651c2aa2f705a8f5d55fcc528e35ef6cece7a1d07316394f64",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-x86_64.tar.gz",
-          "sha256": "ea8a1ab339aef6ade9452baf4dd9bd0e38421b155e6282d04b2644e7cfdaaf8f",
+          "version": "1.2.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.1/samsung-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "cdb6ba4296b5268feca14843686d87b81bf651d609fdb275331fcda660a151dd",
           "platform": "linux-x86_64"
         }
       ],
