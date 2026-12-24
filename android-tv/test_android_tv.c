@@ -60,6 +60,45 @@ int main(int argc, char **argv) {
     extract_json_str(dg, "pin", v, sizeof(v));
     assert(v[0] == '\0');
 
+    /* The power in the TV's messages (RemoteStart, field 40: tag c2 02) */
+    {
+        static const struct { const char *msg; int len, want; } m[] = {
+            { "\xc2\x02\x02\x08\x01", 5, 1 },
+            { "\xc2\x02\x02\x08\x00", 5, 0 },
+            { "\xc2\x02\x00", 3, 0 },                                /* false is left out: standby */
+            { "\xc2\x02\x03\x08\x80\x01", 6, 1 },                    /* a longer number */
+            { "\x42\x02\x08\x07\xc2\x02\x02\x08\x01", 9, 1 },        /* after another field */
+            { "\xc2\x02\x02\x08\x01\xc2\x02\x00", 8, 0 },            /* the last one counts */
+            { "\xc2\x02\x07\x12\x01x\x1d\x00\x00\x00", 10, -1 },     /* cut inside a field of it */
+            { "\xc2\x02\x0a\x12\x01x\x1d\x00\x00\x00\x00\x08\x01", 13, 1 }, /* fields not known to us */
+            { "\x42\x02\x08\x07", 4, -1 },                           /* a ping */
+            { "\xc0\x02\x01", 3, -1 },                               /* field 40 as a number */
+            { "\xa2\x01\x05\xc2\x02\x02\x08\x01", 8, -1 },           /* those bytes inside another field */
+            { "", 0, -1 },
+            { "\xc2", 1, -1 },                                       /* cut short, anywhere */
+            { "\xc2\x02", 2, -1 },
+            { "\xc2\x02\x02", 3, -1 },
+            { "\xc2\x02\x02\x08", 4, -1 },
+            { "\xc2\x02\x01\x08", 4, -1 },
+            { "\xc2\x02\x02\x08\x81", 5, -1 },
+            { "\xc2\x02\x02\x08\x01\x42", 6, -1 },                   /* what follows is cut */
+            { "\xc2\x02\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01\x08\x01", 14, -1 }, /* length past the end */
+            { "\xc2\x02\x02\x08\x01\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01", 17, -1 }, /* endless number */
+            { "\xc3\x02\x02\x08\x01", 5, -1 },                       /* wire type 3 */
+        };
+        for (size_t i = 0; i < sizeof(m) / sizeof(m[0]); i++) {
+            /* a copy of the exact size: a read past the end shows under a memory checker */
+            unsigned char *c = malloc((size_t)m[i].len + 1);
+            memcpy(c + 1, m[i].msg, (size_t)m[i].len);
+            int got = parse_remote_start(c + 1, (size_t)m[i].len);
+            if (got != m[i].want) {
+                fprintf(stderr, "power message %u: %d, want %d\n", (unsigned)i, got, m[i].want);
+                assert(0);
+            }
+            free(c);
+        }
+    }
+
     /* Client identity: the certificate parses, holds the generated key and is self-signed */
     assert(generate_identity() == 0);
     br_x509_decoder_context dec;
