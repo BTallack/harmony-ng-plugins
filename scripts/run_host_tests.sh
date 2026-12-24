@@ -4,7 +4,7 @@
 #  - gen_repository.py: the release every Hub runs at the top level, newer ones in "next"
 #  - android-tv key names, app links and generated client certificate (test_android_tv.c)
 #  - android-tv against a fake TV over TLS (test_fake_tv.py: holds, releases owed to the TV,
-#    stale repeats, errors, a TV that does not ping, lost sessions)
+#    stale repeats, errors, a TV that does not ping, lost sessions, the device state reports)
 # Needs gcc, python3, openssl, and BearSSL sources in BEARSSL_DIR. Host BearSSL is built once
 # into $WORK/bearssl_host.
 set -euo pipefail
@@ -43,6 +43,15 @@ rm -rf "$E2E" && mkdir -p "$E2E"
 gcc -Wall -Werror -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-tv/android_tv.c" "$LIB" -o "$E2E/android_tv"
 timeout 180 python3 "$ROOT/android-tv/test_fake_tv.py" "$E2E/android_tv" "$E2E" || {
+    echo "--- plugin log ---"; cat "$E2E/plugin.log"; exit 1; }
+echo "[*] android-tv device state, against a fake TV and a fake Hub"
+E2E="$WORK/atv_state"
+rm -rf "$E2E" && mkdir -p "$E2E"
+gcc -Wall -Werror -DATV_DATA_DIR="\"$E2E/data\"" -I"$BEARSSL_DIR/inc" -I"$ROOT/common" -DHUB_API_PORT=18089 \
+    -DINVENTORY_MS=400 -DATV_HEARTBEAT_MS=2000 -DATV_ACTIVE_MS=4000 -DATV_STATE_RETRY_MS=6000 -DATV_STATE_SOON_MS=400 \
+    -DATV_STATE_SOON_FOR_MS=3000 -DATV_STATE_REFUSED_MS=1000 -DATV_STATE_STABLE_MS=2000 \
+    "$ROOT/android-tv/android_tv.c" "$LIB" -o "$E2E/android_tv"
+timeout 240 python3 "$ROOT/android-tv/test_fake_tv.py" "$E2E/android_tv" "$E2E" state || {
     echo "--- plugin log ---"; cat "$E2E/plugin.log"; exit 1; }
 
 echo "[*] roku-ecp fake Roku"
