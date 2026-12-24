@@ -421,7 +421,7 @@ def within(name, took, limit):
 
 rest.shutdown()
 rest.server_close()
-WORK2 = os.path.join(WORK, 'state')
+WORK2 = os.path.join(WORK, 's')   # short: a socket's path has 107 characters at most
 os.makedirs(os.path.join(WORK2, 'data'), exist_ok=True)
 hub = Reports(os.path.join(WORK2, 'hub.sock'))
 net_down = os.path.join(WORK2, 'net_down')
