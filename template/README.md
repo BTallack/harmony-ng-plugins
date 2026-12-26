@@ -55,4 +55,4 @@ CI builds and tests it with the other plugins, so it stays correct.
   poll. Answer it by reading the device for a short time, never with a command. A Hub without
   `plugin_events` sends none and `plg_event_on()` is 0.
 
-The full guide: [docs/PLUGINS.md](https://github.com/iranl/harmony-ng/blob/main/docs/PLUGINS.md).
+The full guide: [docs/PLUGINS.md](https://github.com/Harmony-NG/harmony-ng/blob/main/docs/PLUGINS.md).
