@@ -167,6 +167,116 @@ PLG_FN void hub_state_add(const hub_state_t *d) {
     s_states_len += (size_t)n;
 }
 
+/* ---- Media fields (capability device_state_media, docs/API.md 13.4) ---- */
+
+#define HUB_MEDIA_TEXT 127 /* the most bytes of title, artist and album */
+
+typedef struct {
+    const char *title, *artist, *album; /* as hub_media_text() leaves them; NULL or empty: not known */
+    long elapsed, duration;             /* seconds; -1: not known */
+} hub_media_t;
+
+/* Whether the Hub's firmware has a capability (GET /api/status, "capabilities"): 1 yes, 0 no, -1
+ * no answer (the Hub is starting: ask again later). From loopback, so no token. Blocks up to about
+ * a second per read. */
+PLG_FN int hub_capability(const char *cap) {
+    static const char get[] = "GET /api/status HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    char want[72], buf[1024 + 72];
+    int n = snprintf(want, sizeof(want), "\"%s\"", cap);
+    if (n <= 2 || (size_t)n >= sizeof(want)) return 0;
+    int fd = plg_tcp_connect("127.0.0.1", HUB_API_PORT, 1000);
+    if (fd < 0) return -1;
+    if (plg_send_all(fd, get, sizeof(get) - 1) != 0) {
+        close(fd);
+        return -1;
+    }
+    size_t have = 0;
+    int status = -1, found = 0;
+    for (;;) {
+        ssize_t r = recv(fd, buf + have, sizeof(buf) - 1 - have, 0);
+        if (r < 0 && errno == EINTR) continue;
+        if (r <= 0) break;
+        have += (size_t)r;
+        buf[have] = '\0';
+        if (status < 0) {
+            if (have < 12) continue;
+            status = strncmp(buf, "HTTP/1.", 7) == 0 && strncmp(buf + 8, " 200", 4) == 0;
+        }
+        if (strstr(buf, want)) {
+            found = 1;
+            break;
+        }
+        /* the end only: the name may be cut between two reads */
+        size_t keep = (size_t)n - 1;
+        if (have > keep) {
+            memmove(buf, buf + have - keep, keep);
+            have = keep;
+        }
+    }
+    close(fd);
+    return status == 1 ? found : -1;
+}
+
+/* The length of the UTF-8 character at s (1 to 4), 0 when it is not one: a broken or overlong
+ * sequence, a surrogate, past U+10FFFF, or cut by the end of the string */
+PLG_FN int hub_utf8_len(const unsigned char *s) {
+    unsigned c = s[0];
+    if (c < 0x80) return 1;
+    int len = c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+    for (int i = 1; i < len; i++)
+        if ((s[i] & 0xC0) != 0x80) return 0;
+    if ((c == 0xE0 && s[1] < 0xA0) || (c == 0xED && s[1] >= 0xA0) || (c == 0xF0 && s[1] < 0x90) || (c == 0xF4 && s[1] >= 0x90))
+        return 0;
+    return len;
+}
+
+/* s as the Hub takes media text: UTF-8 without control characters (U+0000 to U+001F, U+007F to
+ * U+009F), at most HUB_MEDIA_TEXT bytes, cut before a whole character. A broken sequence and a
+ * control character become a space, spaces in a row one, and none are left at the ends. */
+PLG_FN void hub_media_text(const char *s, char *out, size_t out_sz) {
+    size_t o = 0, max = out_sz - 1 < HUB_MEDIA_TEXT ? out_sz - 1 : HUB_MEDIA_TEXT;
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        int len = hub_utf8_len(p);
+        int ctl = len == 0 || p[0] < 0x20 || p[0] == 0x7F || (p[0] == 0xC2 && p[1] < 0xA0);
+        if (ctl || p[0] == ' ') {
+            if (o && out[o - 1] != ' ' && o < max) out[o++] = ' ';
+            p += len ? len : 1;
+            continue;
+        }
+        if (o + (size_t)len > max) break;
+        memcpy(out + o, p, (size_t)len);
+        o += (size_t)len;
+        p += len;
+    }
+    while (o && out[o - 1] == ' ') o--;
+    out[o] = '\0';
+}
+
+/* hub_state_add() with the media fields, always all five (null when not known, and for a device
+ * that is not available). The fields are left out when they would leave less than keep_free bytes
+ * for the devices still to come: their entries then still fit. */
+PLG_FN void hub_state_add_media(const hub_state_t *d, const hub_media_t *m, size_t keep_free) {
+    size_t at = s_states_len;
+    hub_state_add(d);
+    if (s_states_len == at) return; /* did not fit */
+    const char *txt[3] = {m->title, m->artist, m->album};
+    char str[3][2 * HUB_MEDIA_TEXT + 10], el[24] = "null", du[24] = "null", extra[900];
+    for (int i = 0; i < 3; i++) {
+        char esc[2 * HUB_MEDIA_TEXT + 8];
+        plg_json_escape(d->available && txt[i] ? txt[i] : "", esc, sizeof(esc));
+        snprintf(str[i], sizeof(str[i]), esc[0] ? "\"%s\"" : "null", esc);
+    }
+    if (d->available && m->elapsed >= 0) snprintf(el, sizeof(el), "%ld", m->elapsed);
+    if (d->available && m->duration >= 0) snprintf(du, sizeof(du), "%ld", m->duration);
+    int n = snprintf(extra, sizeof(extra), ",\"title\":%s,\"artist\":%s,\"album\":%s,\"elapsed\":%s,\"duration\":%s}",
+                     str[0], str[1], str[2], el, du);
+    /* in place of the entry's closing brace */
+    if (n < 0 || (size_t)n >= sizeof(extra) || s_states_len - 1 + (size_t)n + 1 + keep_free > sizeof(s_states)) return;
+    memcpy(s_states + s_states_len - 1, extra, (size_t)n + 1);
+    s_states_len += (size_t)n - 1;
+}
+
 /* Sends what was added, and starts the next report empty */
 PLG_FN void hub_state_send(int fd, const char *plugin_id) {
     static uint64_t session, seq;
