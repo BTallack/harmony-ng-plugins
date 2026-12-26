@@ -20,6 +20,9 @@
 #define SB_RTO_MS 600          /* the bar answers in 150-400 ms */
 #define SB_OPEN_MIN_MS 300     /* no handshake is started with less time left */
 #define SB_OPEN_TRIES 4        /* see sb_open */
+#ifndef SB_RES_PORT
+#define SB_RES_PORT 5683       /* plain CoAP, only to ask for the secure port */
+#endif
 #define SB_VOL_CACHE_MS 2000   /* a held volume key steps from the volume it last wrote */
 
 /* shortcut: the HW-Q900T's advertised lists; read supportedModes and
@@ -147,6 +150,43 @@ PLG_FN int sb_open(sb_t *s) {
         if (!s->c.refused) break;
     }
     return -1;
+}
+
+/* The secure port the bar lists in /oic/res now (it changes when the bar restarts), or 0. The HW-Q900T
+ * answers in 50-200 ms and from another port than the one asked, so only the address is checked. It
+ * sends the list in blocks; the first one has the port. */
+PLG_FN int sb_find_port(const char *ip, int wait_ms) {
+    static const char key[] = "\x63sec\xF5\x64port";   /* CBOR: "sec": true, "port": */
+    const size_t kl = sizeof key - 1;
+    unsigned char q[] = {0x42, 1, 0, 0, 0, 0, 0xB3, 'o', 'i', 'c', 3, 'r', 'e', 's'}, d[OCF_DGRAM];
+    uint64_t now = ocf_ms(), end = now + (uint64_t)wait_ms;
+    struct sockaddr_in to, from;
+    int fd;
+    long port = 0;
+    uint16_t id = (uint16_t)now;
+    memcpy(q + 2, &id, 2);   /* message ID and token: a late answer to an earlier question is not taken */
+    memcpy(q + 4, &id, 2);
+    memset(&to, 0, sizeof to);
+    to.sin_family = AF_INET;
+    to.sin_port = htons(SB_RES_PORT);
+    if (inet_pton(AF_INET, ip, &to.sin_addr) != 1 || (fd = socket(AF_INET, SOCK_DGRAM, 0)) < 0) return 0;
+    if (sendto(fd, q, sizeof q, 0, (struct sockaddr *)&to, sizeof to) == (ssize_t)sizeof q) {
+        while (port < 1 && (now = ocf_ms()) < end) {
+            struct pollfd pf = {fd, POLLIN, 0};
+            socklen_t fl = sizeof from;
+            ssize_t n;
+            size_t i;
+            if (poll(&pf, 1, (int)(end - now)) <= 0) continue;
+            n = recvfrom(fd, d, sizeof d, 0, (struct sockaddr *)&from, &fl);
+            if (n < 6 || from.sin_addr.s_addr != to.sin_addr.s_addr || (d[0] & 0xCF) != 0x42 || d[1] != 0x45
+                || memcmp(d + 4, q + 4, 2)) continue;
+            for (i = 6; i + kl < (size_t)n && port < 1; i++)
+                if (!memcmp(d + i, key, kl)) port = ocf_cbor_uint(d + i + kl, d + n);
+            break;
+        }
+    }
+    close(fd);
+    return port >= 1 && port <= 65535 ? (int)port : 0;
 }
 
 /* One request on the kept session. When it gets no answer the session is reopened and the

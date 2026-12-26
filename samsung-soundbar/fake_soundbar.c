@@ -4,7 +4,8 @@
  * resources the plugin uses with indefinite-length CBOR maps as the real bar does.
  * One client at a time; a new ClientHello replaces the session, as on the device.
  *
- *   fake_soundbar <udp port> <psk hex>
+ *   fake_soundbar <udp port> <psk hex> [plain port]
+ * On the plain port it answers /oic/res with its secure port, from another port as the real bar does.
  * Logs one line per event on stdout. SIGUSR1 forgets the session without a word (a reboot),
  * SIGHUP answers the next input write without switching (just powered on), SIGALRM loses the
  * answer to the next write, SIGVTALRM refuses the next write, SIGPROF refuses the next two handshakes,
@@ -265,11 +266,28 @@ static void on_coap(const unsigned char *d, size_t n) {
     say(rec, ocf_record(&s, rec, 23, r, k));
 }
 
+/* The first block of /oic/res: a link without a secure port, then one with it */
+static void on_res(int fd, int from, int port) {
+    unsigned char d[OCF_DGRAM], r[128];
+    struct sockaddr_in p;
+    socklen_t al = sizeof p;
+    size_t k = 6;
+    ssize_t n = recvfrom(fd, d, sizeof d, 0, (struct sockaddr *)&p, &al);
+    if (n != 14 || memcmp(d + 6, "\xB3oic\x03res", 8)) return;
+    r[0] = 0x62; r[1] = 0x45;
+    memcpy(r + 2, d + 2, 4);
+    r[k++] = 0xFF;
+    memcpy(r + k, "\xBF\x63sec\xF4\x64port\x01\xFF\xBF\x63sec\xF5\x64port", 24); k += 24;
+    k += ocf_cbor_put(r + k, 0, (unsigned)port);
+    sendto(from, r, k, 0, (struct sockaddr *)&p, al);
+}
+
 int main(int argc, char **argv) {
     struct sockaddr_in a;
+    int res = -1, from = -1;
     unsigned char dg[OCF_DGRAM];
-    if (argc != 3 || !(s_psklen = sb_hex(argv[2], s_psk, sizeof s_psk))) {
-        fprintf(stderr, "usage: fake_soundbar <port> <psk hex>\n");
+    if (argc < 3 || argc > 4 || !(s_psklen = sb_hex(argv[2], s_psk, sizeof s_psk))) {
+        fprintf(stderr, "usage: fake_soundbar <port> <psk hex> [plain port]\n");
         return 2;
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -288,15 +306,25 @@ int main(int argc, char **argv) {
     a.sin_port = htons((uint16_t)atoi(argv[1]));
     a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     if (bind(s_fd, (struct sockaddr *)&a, sizeof a) < 0) { perror("bind"); return 2; }
+    if (argc == 4) {
+        res = socket(AF_INET, SOCK_DGRAM, 0);
+        from = socket(AF_INET, SOCK_DGRAM, 0);
+        a.sin_port = htons((uint16_t)atoi(argv[3]));
+        if (bind(res, (struct sockaddr *)&a, sizeof a) < 0) { perror("bind"); return 2; }
+        a.sin_port = 0;
+        if (bind(from, (struct sockaddr *)&a, sizeof a) < 0) { perror("bind"); return 2; }
+    }
     reset();
     printf("listening\n");
     for (;;) {
-        struct pollfd pf = {s_fd, POLLIN, 0};
+        struct pollfd pf[2] = {{s_fd, POLLIN, 0}, {res, POLLIN, 0}};
         socklen_t al = sizeof s_peer;
         ssize_t n;
         size_t off = 0;
         if (s_forget) { s_forget = 0; reset(); printf("forgot the session\n"); }
-        if (poll(&pf, 1, 100) <= 0) continue;
+        if (poll(pf, 2, 100) <= 0) continue;
+        if (pf[1].revents) on_res(res, from, atoi(argv[1]));
+        if (!pf[0].revents) continue;
         n = recvfrom(s_fd, dg, sizeof dg, 0, (struct sockaddr *)&s_peer, &al);
         while (n > 0 && off + 13 <= (size_t)n) {
             unsigned char *r = dg + off, *p = r + 13;

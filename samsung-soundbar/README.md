@@ -14,7 +14,7 @@ SHA-256). `ocf_dtls.h` is a client for that one cipher suite, ported from
 | Field | Value |
 |---|---|
 | Hostname / IP Address | the bar's address (give it a fixed lease), or its name: looked up again when the bar stops answering |
-| Secure CoAP Port | the `port` of the `"sec": true` links in the bar's `/oic/res` (51879 on the HW-Q900T). It can change when the bar restarts. |
+| Secure CoAP Port | the `port` of the `"sec": true` links in the bar's `/oic/res` (51879 on the HW-Q900T). It changes when the bar restarts: when the bar does not answer here, the plugin asks it for the new one (plain CoAP, UDP 5683) and uses that; this field can keep the old one. |
 | OCF Identity | the bar's credential identity, a UUID |
 | Pre-Shared Key | its key, 32 or 64 hex digits |
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """samsung-soundbar against fake_soundbar (DTLS-PSK CoAP on 127.0.0.1:25879). The plugin is built
-with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DHUB_API_PORT=18089 -DINVENTORY_MS=700; fake_soundbar.c
-is built next to it. The Hub's device list is served on 127.0.0.1:18089; host names come from files
+with -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DSB_RES_PORT=25683 -DHUB_API_PORT=18089
+-DINVENTORY_MS=700; fake_soundbar.c is built next to it. The Hub's device list is served on 127.0.0.1:18089; host names come from files
 (test_resolve.h).
 Usage: test_fake_soundbar.py <plugin bin> <work>"""
 import http.server, json, os, queue, shutil, signal, socket, subprocess, sys, tempfile, threading, time
@@ -10,7 +10,7 @@ from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
 BIN, WORK = sys.argv[1], sys.argv[2]
 FAKE = os.path.join(os.path.dirname(os.path.abspath(BIN)), 'fake_soundbar')
-PORT = 25879
+PORT, RES_PORT = 25879, 25683
 IDENTITY = '01234567-89ab-cdef-0123-456789abcdef'
 PSK = '00112233445566778899aabbccddeeff'
 AUDIO, SWITCH = '/sec/networkaudio/audio', '/sec/networkaudio/switch/binary'
@@ -18,10 +18,17 @@ MODE = '/sec/networkaudio/mode'
 STATE = ['GET %s' % x for x in (SWITCH, MODE, AUDIO)]   # one read of the bar's state
 STEP = '/sec/networkaudio/volumeUpDown'
 
-fake = subprocess.Popen([FAKE, str(PORT), PSK], stdout=subprocess.PIPE, text=True)
 lines = queue.Queue()
-threading.Thread(target=lambda: [lines.put(l.strip()) for l in fake.stdout], daemon=True).start()
-assert lines.get(timeout=5) == 'listening'
+
+
+def start_fake(port):
+    f = subprocess.Popen([FAKE, str(port), PSK, str(RES_PORT)], stdout=subprocess.PIPE, text=True)
+    threading.Thread(target=lambda: [lines.put(l.strip()) for l in f.stdout], daemon=True).start()
+    assert lines.get(timeout=5) == 'listening'
+    return f
+
+
+fake = start_fake(PORT)
 
 
 def events(wait=0.6, most=None):
@@ -406,6 +413,20 @@ try:
         late += [] if reply('m%d' % i, 1.5) else [i]
         time.sleep(0.3)
     check('a name server that does not answer for one bar does not hold up another', not late)
+
+    HubApi.devices = [device('4')]
+    reported(lambda st: len(st) == 1 and st[0]['available'])
+    fake.kill()                        # the bar restarts, and has another secure port then
+    fake.wait()
+    events(0.2)
+    fake = start_fake(PORT + 1)
+    ev = events(0.1, most=12)
+    check('a bar that restarted on another port is found again without a key press',
+          'established' in ev and wait_for(lambda: p.logged('secure port is now %d (was %d)' % (PORT + 1, PORT))))
+    reports(0.1)
+    p.send('MuteOff', id='15', config=cfg)
+    check('a command with the old port in its settings uses the new one, on the same session',
+          reply('15') == {'id': '15', 'ok': True} and not any(e.startswith('handshake') for e in events(2)))
     HubApi.devices = [device('4', psk='ffeeddccbbaa99887766554433221100')]
     check('new settings in the list are used at once', reported([{'device': '4', 'available': False, 'power': 'unknown'}]))
 finally:

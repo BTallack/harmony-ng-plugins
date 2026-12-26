@@ -36,6 +36,7 @@
 #define SB_AGAIN_MS 2000    /* and before that, when no session could be opened */
 #define SB_TRIES 3          /* failures in a row that mean the bar is down */
 #define SB_LOOKUP_MS 500    /* for the address of a host name */
+#define SB_PORT_MS 400      /* for the bar's secure port */
 #define SB_RPC_MS 900           /* one request; leaves time to reopen a lost session and ask again */
 /* The Hub waits 2 s for the reply to a command (docs/PLUGINS.md, stopOnError), from its ts on. One
  * that waited behind a state read (SB_OPEN_MS at most) still gets SB_REPLY_MIN_MS. */
@@ -50,6 +51,7 @@ typedef struct {
     char dev[64];                /* the Hub's device id, "" for a free slot */
     sb_t sb;
     char host[64];               /* as configured; sb.ip is its address */
+    int port;                    /* as configured; sb.port is the one in use, see find_port */
     int have;                    /* a usable configuration has arrived */
     int seen, report;            /* in the Hub's list being read; its state is wanted */
     char names[N_INPUTS][64];    /* what the Hub calls each of sb_inputs, "" for no name */
@@ -142,7 +144,7 @@ static int configure(bar_t *b, const char *buf, const plg_msg_t *m, const char *
         *reason = "host name too long";
     } else if (port < 1 || port > 65535) {
         *reason = "bad port";
-    } else if (!plg_streq(m->host, b->host) || port != b->sb.port || il != b->sb.idlen || kl != b->sb.psklen
+    } else if (!plg_streq(m->host, b->host) || port != b->port || il != b->sb.idlen || kl != b->sb.psklen
                || memcmp(id, b->sb.id, il) || memcmp(key, b->sb.psk, kl)) {
         if (plg_lookup(m->host, ip, SB_LOOKUP_MS) != 0) {
             *reason = "cannot resolve the host";
@@ -154,7 +156,7 @@ static int configure(bar_t *b, const char *buf, const plg_msg_t *m, const char *
             b->fails = b->late = 0;
             snprintf(b->host, sizeof b->host, "%s", m->host);
             set_address(b, ip);
-            b->sb.port = port;
+            b->port = b->sb.port = port;
             memcpy(b->sb.id, id, il);
             memcpy(b->sb.psk, key, kl);
             b->sb.idlen = il;
@@ -348,6 +350,18 @@ static void check_input(bar_t *b) {
     }
 }
 
+/* A bar that stopped answering may have restarted, and has a new secure port then. Asked before the last
+ * try only: a bar that is just slow must be reconnected at once (see bar_failed). Not before a key press:
+ * that has no time for it. */
+static void find_port(bar_t *b) {
+    int port;
+    if (b->fails < SB_TRIES - 1 || b->sb.c.up) return;
+    port = sb_find_port(b->sb.ip, sb_wait(&b->sb, SB_PORT_MS));
+    if (!port || port == b->sb.port) return;
+    printf("[*] " ID ": %s: secure port is now %d (was %d)\n", b->host, port, b->sb.port);
+    b->sb.port = port;
+}
+
 /* Between keys: one request at most, so the next press does not wait long. 1 when one was made. */
 static int idle(bar_t *b) {
     uint64_t now = plg_mono_ms();
@@ -355,6 +369,7 @@ static int idle(bar_t *b) {
     if (!b->have || (b->want[0] ? now < b->want_at : now < b->retry_at || (!b->step && now < b->due))) return 0;
     b->sb.until = now + SB_OPEN_MS;
     bar_use(b);
+    find_port(b);
     if (b->want[0]) {
         check_input(b);
         return 1;

@@ -40,6 +40,8 @@ static char hubq[4096];                                     /* one waiting datag
 static long polls;
 static br_aes_ct_cbcenc_keys srv_enc;
 static void bar_answer(int fd, const unsigned char *p, size_t n);
+static void bar_res(const unsigned char *ask);
+static struct sockaddr_in res_from;
 
 static int f_socket(int d, int t, int p) { (void)d; (void)t; (void)p; qn = 0; return open("/dev/null", O_RDWR); }
 static int f_ok(void) { return 0; }
@@ -76,8 +78,14 @@ static ssize_t f_send(int fd, const void *b, size_t n, int fl) {
     return (ssize_t)n;
 }
 static ssize_t f_sendto(int fd, const void *b, size_t n, int fl, const struct sockaddr *a, socklen_t l) {
-    (void)fd; (void)b; (void)fl; (void)a; (void)l;
+    (void)fd; (void)fl;
+    if (n == 14 && l == sizeof res_from) { memcpy(&res_from, a, l); bar_res(b); }   /* the question for the port */
     return (ssize_t)n;
+}
+static ssize_t f_recvfrom(int fd, void *b, size_t n, int fl, struct sockaddr *a, socklen_t *l) {
+    memcpy(a, &res_from, *l = sizeof res_from);
+    if (one_in(20)) ((struct sockaddr_in *)a)->sin_addr.s_addr ^= 1;
+    return f_recv(fd, b, n, fl);
 }
 static ssize_t f_read(int fd, void *b, size_t n) {   /* /dev/urandom, repeatable */
     if (fd == NAMEFD) {
@@ -123,6 +131,7 @@ static void f_prf(void *dst, size_t len, const void *s, size_t sl, const char *l
 #define recv f_recv
 #define send f_send
 #define sendto f_sendto
+#define recvfrom f_recvfrom
 #define read f_read
 #define clock_gettime f_clock
 #define br_aes_ct_cbcdec_init f_decinit
@@ -312,6 +321,18 @@ static void bar_answer(int fd, const unsigned char *p, size_t n) {
     l = bar_record(d, 23, 1, m, l);
     if (one_in(30)) l = mutate(d, l, sizeof d, 2);
     push(d, l);
+}
+
+/* the plain answer to "which port", mutated */
+static void bar_res(const unsigned char *ask) {
+    static const char links[] = "\xFF\x81\xBF\x63sec\xF4\xFF\xBF\x63sec\xF5\x64port\x19\xBD\x78\xFF";
+    unsigned char m[300] = {0x62, 0x45};
+    size_t n = 6 + sizeof links - 1;
+    memcpy(m + 2, ask + 2, 4);
+    memcpy(m + 6, links, sizeof links - 1);
+    if (!one_in(3)) n = 6 + mutate(m + 6, n - 6, sizeof m - 6, 3);
+    if (one_in(10)) n = mutate(m, n, sizeof m, 3);
+    push(m, n);
 }
 
 /* --- a case --- */
