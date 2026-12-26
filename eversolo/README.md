@@ -28,7 +28,7 @@ The plugin reports the state of 6 devices at most; its log names any more.
 | `PowerOff` | Turns the device off |
 | `VolumeUp` `VolumeDown` | The device's own volume keys: on tap or press, then on every repeat while held |
 | `MuteToggle` `MuteOn` `MuteOff` | Mute. `MuteToggle` reads the device first, then sets the other state |
-| `PlayPause` `Play` `Pause` `Next` `Previous` | Transport. `Play` and `Pause` read the device first and send nothing when it already plays or is paused. Between two tracks they wait for the next one, 3 seconds at most |
+| `PlayPause` `Play` `Pause` `Next` `Previous` | Transport. `Play` and `Pause` read the device first and send nothing when it already plays or is paused. Between two tracks they wait for the next one, 3 seconds at most, and are dropped if an external input is chosen meanwhile |
 | `InputInternal` `InputBluetooth` `InputUsb` `InputOptical` `InputCoax` `InputArc` | Switches the input |
 | `InputOptical2` `InputCoax2` `InputRca` `InputRca2` `InputXlr` | Inputs of the larger models (optional commands) |
 | `Input:<name>` | Any input by its name on the device, also one you renamed, or by its tag: `Input:Turntable`, `Input:SPDIF1`. A tag goes before a name |

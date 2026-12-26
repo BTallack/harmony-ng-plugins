@@ -413,6 +413,19 @@ check('... and starts a device that stays stopped', gap('7', 'Play', then=0) == 
 check('... and one that is paused by then', gap('7', 'Play', then=4) == 1 and ev.state == 3)
 check('a device that is not polled: Play between two tracks', gap('11', 'Play') == 0 and ev.state == 3)
 check('... Pause between two tracks', gap('11', 'Pause') == 1 and ev.state == 4)
+check('... Play, then an external input: the player stays stopped', gap('11', 'Play', 'InputOptical', then=0) == 0 and ev.cur == 3)
+ev.cur = 0
+ev.ignore['setInputList'] = 9
+check('... also when the device does not switch at once', gap('11', 'Play', 'InputOptical', then=0) == 0 and ev.count('setInputList') == 2)
+ev.ignore.clear()
+check('... Play, then the internal player', gap('11', 'Play', 'InputInternal', then=0) == 1 and ev.state == 3)
+ev.state = 0
+ev.calls.clear()
+reply(send('Play', dev='11'))
+ev.cur = 3
+time.sleep(3)
+check('... Play, then an external input chosen on the device', ev.count('playOrPause') == 0)
+ev.cur = 0
 check('PlayPause takes the place of a Pause that waits', gap('7', 'Pause', 'PlayPause') == 1 and ev.state == 3)
 ev.state = 0
 is_state(playing='idle')

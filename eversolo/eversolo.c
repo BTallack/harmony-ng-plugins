@@ -319,6 +319,10 @@ static int input(edev_t *d, const char *wanted, int again) {
 
 /* ---- State ---- */
 
+static int external(const char *tag) {
+    return tag[0] && strcmp(tag, INTERNAL) != 0;
+}
+
 static void learn_mac(edev_t *d, const char *resp) {
     char v[32], path[200], text[18];
     unsigned char mac[6];
@@ -345,7 +349,7 @@ static int json_bool(const char *buf, const char *key) {
 
 /* A short idle after playing is a track change: the last state stays until it lasted IDLE_MS */
 static void set_playing(edev_t *d, uint64_t now) {
-    if (d->input_tag[0] && strcmp(d->input_tag, INTERNAL) != 0) {
+    if (external(d->input_tag)) {
         d->playing = NULL; /* the player's state says nothing about an external input */
         d->idle_since = 0;
         return;
@@ -398,7 +402,7 @@ static int read_status(edev_t *d) {
             if (read_list(d) == EV_OK) set_input(d);
         }
         plg_json_str(resp, "playTypeSubtitle", type, sizeof(type));
-        if (!d->input_tag[0] || strcmp(d->input_tag, INTERNAL) != 0)
+        if (!d->input_tag[0] || external(d->input_tag))
             snprintf(d->app, sizeof(d->app), "%s", d->input_name);
         else
             set_text(d->app, sizeof(d->app), strcmp(type, "LOCAL") == 0 ? "Local" : type);
@@ -459,6 +463,8 @@ static void finish_commands(edev_t *d) {
         return;
     }
     if (d->missed) return;
+    /* the toggle would start the internal player behind an external input */
+    if (external(d->input_tag) || external(d->want_input)) d->play_until = 0;
     if (d->play_until && (d->raw != RAW_IDLE || now >= d->play_until)) {
         d->play_until = 0;
         if (d->want_play ? d->raw == RAW_PAUSED || d->raw == RAW_IDLE : d->raw == RAW_PLAYING) ev_cmd(d, MUSIC "playOrPause");
@@ -672,7 +678,7 @@ static int play(edev_t *d, int on) {
         s_why = "the device's state is not known";
         return EV_REFUSED;
     }
-    if (d->raw == RAW_IDLE && !stopped && (!d->input_tag[0] || strcmp(d->input_tag, INTERNAL) == 0)) {
+    if (d->raw == RAW_IDLE && !stopped && !external(d->input_tag)) {
         d->want_play = on;
         d->play_until = plg_mono_ms() + IDLE_MS;
         return EV_OK;
