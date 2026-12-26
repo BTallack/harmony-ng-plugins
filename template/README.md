@@ -20,7 +20,7 @@ CI builds and tests it with the other plugins, so it stays correct.
    | Header | What it has |
    |---|---|
    | `plugin.h` | socket (`plg_open`, `plg_recv`), datagram fields (`plg_parse`, `plg_json_str`), one-shot check (`plg_once`), pairing answer (`plg_status`), state dir (`plg_data_dir`), files, TCP, plain HTTP, base64 |
-   | `events.h` | events of the Hub: tells them from commands (`plg_event`), whether this Hub sends one (`plg_event_on`) |
+   | `events.h` | events of the Hub: tells them from commands (`plg_event`), whether a list such as `linkedTo` or `files` has a value (`plg_json_has`), whether this Hub sends one (`plg_event_on`) |
    | `wol.h` | Wake-on-LAN (`wol_wake`), the device's MAC from the ARP table (`wol_learn` while it is on) |
    | `tls.h` | TLS client with the device's key pinned on first use (needs `"requires_libs": ["libbearssl.so.0"]`) |
    | `ws.h` | WebSocket client over TCP or TLS, ping check of an idle link (`ws_alive`) |

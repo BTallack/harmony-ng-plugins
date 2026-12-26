@@ -32,8 +32,8 @@ PLG_FN long plg_json_num(const char *buf, const char *key, long dflt, long lo, l
 /* GET /api/inventory from the Hub itself (no token needed on loopback), read as it comes: it can
  * be far larger than any buffer here. Of each device only its own fields (dev) and its config
  * (cfg) are kept, not its commands.
- * shortcut: read every minute, so a changed setting takes up to that long; the Hub's
- * config_changed event needs a WebSocket client to the Hub */
+ * shortcut: read every minute, so a changed setting takes up to that long; a plugin with the event
+ * config_changed (events.h) can read at once, when plg_json_has(buf, "files", "devices") */
 typedef struct {
     int fd; /* -1 when no read is in progress: start with {.fd = -1} */
     int sent, nl, depth, skip, in_str, esc, ok; /* nl: line ends in a row, 2 once the headers are over */

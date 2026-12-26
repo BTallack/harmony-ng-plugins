@@ -7,8 +7,11 @@
 
 /* An event (docs/PLUGINS.md of harmony-ng, "Events from the Hub"): 1 and its name, 0 for a command.
  * Ask this before plg_parse(): the data of an event can hold a "command" of another device, so only
- * the datagram's own "event" counts, not one further inside. The fields of the data are then read
- * with plg_json_str(buf, ...). An event has up to 4095 bytes: the buffer of plg_recv() needs 4096. */
+ * the datagram's own "event" counts, not one further inside. An event has up to 4095 bytes: the
+ * buffer of plg_recv() needs 4096.
+ * The fields of the data: a text or number with plg_json_str(buf, ...), a list ("files", "linkedTo")
+ * with plg_json_has(). plg_json_str() takes the first match, and the names in the "commands" of a
+ * device_state are the user's: do not read what comes after them ("since", "age") with it. */
 PLG_FN int plg_event(const char *buf, char *name, size_t name_sz) {
     int depth = 0;
     name[0] = '\0';
@@ -31,6 +34,28 @@ PLG_FN int plg_event(const char *buf, char *name, size_t name_sz) {
                 return 1; /* also with a name this plugin has no room for: not a command */
             }
         }
+    }
+    return 0;
+}
+
+/* 1 when the list "key" has this text: plg_json_has(buf, "files", "devices") in a config_changed,
+ * plg_json_has(buf, "linkedTo", <id of the plugin's device>) in an event of a linked device */
+PLG_FN int plg_json_has(const char *buf, const char *key, const char *value) {
+    char search[72];
+    size_t n = strlen(value);
+    snprintf(search, sizeof(search), "\"%s\":", key);
+    for (const char *p = buf; (p = strstr(p, search)) != NULL;) {
+        p += strlen(search);
+        while (*p == ' ') p++;
+        if (*p != '[') continue; /* a command of that name, not the list */
+        for (p++; *p && *p != ']'; p++) {
+            if (*p != '"') continue;
+            const char *v = ++p;
+            while (*p && *p != '"') p += *p == '\\' && p[1] ? 2 : 1;
+            if (!*p) return 0;
+            if ((size_t)(p - v) == n && memcmp(v, value, n) == 0) return 1;
+        }
+        return 0;
     }
     return 0;
 }

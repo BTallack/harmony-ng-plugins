@@ -19,15 +19,18 @@
 
 #define ID "my-plugin"
 #define HTTP_MS 1500
+#ifndef BURST_MS
 #define BURST_MS 15000 /* after an event, for so long at most */
+#endif
 #define BURST_STEP_MS 500
 
 static const char *s_data;
 /* The device of the last command, so nothing is known until one came. A real plugin reads its devices
- * from GET /api/inventory at its start and after config_changed (common/hub_devices.h). */
-static char s_host[64];
+ * from GET /api/inventory at its start (common/hub_devices.h) and after a config_changed with
+ * plg_json_has(buf, "files", "devices"). */
+static char s_device[64], s_host[64];
 static int s_port;
-static uint64_t s_burst_end; /* 0: no burst */
+static uint64_t s_burst_end, s_burst_next; /* 0: no burst; when to ask the device again */
 
 /* The device's API: here one HTTP POST per key (http://<host>:<port>/key/<name>) */
 static int send_key(const char *host, int port, const char *key) {
@@ -45,13 +48,18 @@ static int repeats(const char *cmd) {
 }
 
 /* {"event": "command_sent", "data": {"device": "3", "command": "PowerOn", "power": "on", ...}}: a
- * command left the Hub without this plugin. Never answer an event with a command. With more than one
- * device compare "device", which can also be a linked one (then "linkedTo" names yours). */
+ * command left the Hub without this plugin, for its device or for one the user linked to it (a TV that
+ * wakes its soundbar): then "linkedTo" is the list of the plugin's devices. Never answer an event with
+ * a command. */
 static void on_event(const char *name, const char *buf) {
-    char power[8];
+    char device[64], power[8];
     if (strcmp(name, "command_sent") != 0) return;
+    plg_json_str(buf, "device", device, sizeof(device));
+    if (!s_device[0] || (strcmp(device, s_device) != 0 && !plg_json_has(buf, "linkedTo", s_device))) return;
     plg_json_str(buf, "power", power, sizeof(power));
-    if (strcmp(power, "on") == 0 && s_host[0]) s_burst_end = plg_mono_ms() + BURST_MS; /* a new one starts it again */
+    if (strcmp(power, "on") != 0) return;
+    s_burst_next = plg_mono_ms() + BURST_STEP_MS;
+    s_burst_end = plg_mono_ms() + BURST_MS; /* a new one starts it again */
 }
 
 static void burst_step(void) {
@@ -61,6 +69,7 @@ static void burst_step(void) {
         wol_learn(s_data, s_host);
         s_burst_end = 0;
     }
+    s_burst_next = plg_mono_ms() + BURST_STEP_MS;
 }
 
 static void handle(const char *buf) {
@@ -80,6 +89,7 @@ static void handle(const char *buf) {
         return;
     }
     if (m.stale || !m.command[0] || !m.host[0]) return;
+    snprintf(s_device, sizeof(s_device), "%s", m.device_id);
     snprintf(s_host, sizeof(s_host), "%s", m.host);
     s_port = port;
 
@@ -102,10 +112,13 @@ int main(int argc, char **argv) {
     if (!plg_event_on("command_sent")) printf("[*] " ID ": this Hub sends no events\n"); /* here a plugin polls more often */
     char buf[4096]; /* the size of the largest event */
     while (plg_running) {
-        int r = plg_recv(fd, buf, sizeof(buf), s_burst_end ? BURST_STEP_MS : 1000); /* the timeout: room for timers */
+        uint64_t now = plg_mono_ms();
+        int wait = !s_burst_end ? 1000 : s_burst_next > now ? (int)(s_burst_next - now) : 0; /* until the next timer */
+        int r = plg_recv(fd, buf, sizeof(buf), wait);
         if (r < 0) break;
         if (r > 0) handle(buf);
-        else if (s_burst_end) burst_step();
+        /* by the clock, not only when nothing came: a held key keeps the socket busy */
+        if (s_burst_end && plg_mono_ms() >= s_burst_next) burst_step();
     }
     close(fd);
     unlink(path);

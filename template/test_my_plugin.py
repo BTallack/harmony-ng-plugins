@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Host test of the template: a fake device (HTTP on 127.0.0.1:18081) and the Hub's datagrams.
 Copy it with the template; scripts/fake_ws.py has the Plugin helper and a fake WebSocket TV.
+Built with -DBURST_MS=3000 (scripts/run_host_tests.sh).
 Usage: test_my_plugin.py <binary> <work dir>"""
-import http.server, json, os, queue, socket, sys, threading
+import http.server, json, os, queue, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures  # noqa: E402
 
@@ -30,8 +31,12 @@ def key(timeout=1.0):
         return None
 
 
-srv = http.server.ThreadingHTTPServer(('127.0.0.1', 18081), Device)
-threading.Thread(target=srv.serve_forever, daemon=True).start()
+def device(port):
+    s = http.server.ThreadingHTTPServer(('127.0.0.1', port), Device)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+
+
+device(18081)
 p = Plugin(BIN, WORK, 'my-plugin', {'HARMONY_EVENTS': 'config_changed,command_sent:all'})
 cfg = {'host': '127.0.0.1', 'port': 18081}
 try:
@@ -54,18 +59,58 @@ try:
         s.sendto(json.dumps({'event': name, 'data': data}, separators=(',', ':')).encode(), p.sock)
         s.close()
 
-    sent = {'device': '3', 'command': 'Home', 'transport': 'ir', 'action': 'tap', 'config': cfg}
+    p.send('Home', device_id='7', config=cfg)  # the plugin's device is 7
+    key()
+    sent = {'device': '7', 'command': 'Home', 'transport': 'ir', 'action': 'tap', 'config': cfg}
     event('command_sent', dict(sent))
     check('event: the command in it is not run', key(1.0) is None)
-    event('command_sent', dict(sent, command='PowerOn', power='on'))
+    on = dict(sent, command='PowerOn', power='on')
+    event('command_sent', on)
     check('event: switched on by infrared -> the device is asked once, until it answers',
           key(2.0) == '/' and key(1.2) is None)
+    event('command_sent', dict(on, device='3', linkedTo=['4', '7']))
+    check('event of a linked device: "linkedTo" names ours, not as the first', key(2.0) == '/' and key(1.2) is None)
+    event('command_sent', dict(on, device='3', linkedTo=['77', '4']))
+    event('command_sent', dict(on, device='3', files=['7']))
+    event('command_sent', dict(on, device='3', linkedTo=[], files=['7']))
+    event('command_sent', dict(on, device='3', linkedTo=['a","7', 'b\\']))
+    check('event of a device linked to others only: nothing', key(1.2) is None)
+    event('command_sent', dict(on, device='3', commands={'linkedTo': {'power': 'on'}}, linkedTo=['7']))
+    check('a command named "linkedTo" before the list does not hide it', key(2.0) == '/' and key(1.2) is None)
+    event('device_state', {'type': 'device_state', 'devices': [{'device': '7', 'power': 'on'}]})
+    check('another event with a power starts nothing', key(1.2) is None)
+    big = dict(sent, command='PowerOn', pad='', power='on')
+    big['pad'] = 'x' * (4095 - len(json.dumps({'event': 'command_sent', 'data': big}, separators=(',', ':'))))
+    event('command_sent', big)
+    check('an event of 4095 bytes is read to its end', key(2.0) == '/' and key(1.2) is None)
+    event('command_sent', on)
+    start, asked = time.monotonic(), None
+    while time.monotonic() - start < 2 and not asked:  # something else comes all the time
+        event('config_changed', {'files': ['settings', 'devices']})
+        asked = key(0.1)
+    check('the device is asked in time on a busy socket too', asked == '/' and time.monotonic() - start < 1.5)
+
+    p.send('Home', device_id='7', config=dict(cfg, port=18082))  # nobody answers there
+    event('command_sent', on)
+    time.sleep(4)
+    device(18082)
+    check('a device that does not answer is asked for BURST_MS at most', key(1.2) is None)
+    p.send('Home', device_id='7', config=cfg)
+    key()
+
     event('x' * 40, {'command': 'Home', 'pad': 'x' * 3900})
-    p.send('Home', config=dict(cfg, note={'event': 'x'}))
+    event('x' * 40, sent)
+    check('an event with a name too long for the plugin is not a command either', key(1.0) is None)
+    p.send('Home', device_id='7', config=dict(cfg, note={'event': 'x'}))
     check('a command with "event" further inside is a command', key() == '/key/Home' and key(0.4) is None)
+    p.send('Home', device_id='7', device_name='a"}"b', config=dict(cfg, event='x'))
+    check('also after a text with quotes and brackets', key() == '/key/Home' and key(0.4) is None)
 finally:
     rc = p.stop()
 check('stops on SIGTERM', rc == 0)
 check('HARMONY_EVENTS is read', not p.logged('sends no events'))
+p = Plugin(BIN, WORK + '_none', 'my-plugin', {'HARMONY_EVENTS': 'command_sent_x,x_command_sent'})
+p.stop()
+check('an event of a similar name is not the one', p.logged('sends no events'))
 print('template: %s' % ('all passed' if not failures else '%d FAILED' % len(failures)))
 sys.exit(1 if failures else 0)
