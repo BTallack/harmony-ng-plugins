@@ -17,7 +17,13 @@
  * State (docs/API.md 13.4): the devices of this plugin whose state source is the plugin (the Hub's
  * device list, common/hub_devices.h) are read every STATE_POLL_MS: power "on" while the device
  * answers (a WiiM has no standby over its API), playing / paused / idle, volume, mute, and as
- * "app" what is playing (Spotify, AirPlay, Chromecast, Bluetooth, Line In, ...). */
+ * "app" what is playing (Spotify, AirPlay, Chromecast, Bluetooth, Line In, ...).
+ *
+ * Media fields (a Hub with the capability device_state_media, firmware 4.1.0 and later; asked at
+ * start with GET /api/status): title, artist and album from the same read (hex of their UTF-8
+ * bytes), and for a track with a length its position and length in seconds. The Hub counts the
+ * position on by itself while it plays, so a change of position alone is reported only when it
+ * jumps (a seek). An older Hub gets the report as before. */
 #include "plugin.h"
 #include "hub_devices.h"
 #include "tls.h"
@@ -78,6 +84,9 @@ typedef struct {
     uint64_t offline_at;     /* when the device was found offline */
     const char *playing;
     char app[32];
+    char title[HUB_MEDIA_TEXT + 1], artist[HUB_MEDIA_TEXT + 1], album[HUB_MEDIA_TEXT + 1];
+    long elapsed, duration;  /* seconds, -1 not known */
+    uint64_t elapsed_at;     /* when elapsed was read */
     uint64_t status_at, next_poll;
     /* source switches: quick ones in a row wedge the device's player, so they are spaced out */
     char src_last[128], src_held[128]; /* the last one sent; the one waiting ("" none) */
@@ -88,6 +97,8 @@ static wdev_t s_devs[MAX_DEVS];
 static int s_ndevs;
 static int s_inv_ok, s_dirty, s_reported;
 static uint64_t s_last_report_ms;
+static int s_media = -1;       /* the Hub takes the media fields: 1, 0, -1 not known yet */
+static uint64_t s_media_next;  /* when to ask the Hub again */
 
 /* ---- HTTP over TLS (or plain), kept alive ---- */
 
@@ -365,6 +376,68 @@ static void set_app(wdev_t *d, const char *vendor, int mode) {
     snprintf(d->app, sizeof(d->app), "%s", app ? app : "");
 }
 
+/* A text field of getPlayerStatusEx into the Hub's form ("" when there is none): the hex of its
+ * UTF-8 bytes, or plain text in firmware that sends it so (taken as such when the hex does not
+ * give UTF-8 text). LinkPlay's placeholders for no title ("unknown", "un_known") are none. */
+static void meta_text(const char *resp, const char *key, char *out, size_t out_sz) {
+    char raw[4 * HUB_MEDIA_TEXT + 2], bytes[2 * HUB_MEDIA_TEXT + 2];
+    plg_json_str(resp, key, raw, sizeof(raw));
+    size_t n = strlen(raw), i = 0;
+    while (i < n && hex_val(raw[i]) >= 0) i++;
+    const char *txt = raw;
+    int cut = n == sizeof(raw) - 1; /* longer than the buffer: the hex of a long text, cut */
+    if (n >= 2 && i == n && (n % 2 == 0 || cut)) {
+        size_t b = 0;
+        for (i = 0; i + 1 < n && b + 1 < sizeof(bytes); i += 2) bytes[b++] = (char)(hex_val(raw[i]) * 16 + hex_val(raw[i + 1]));
+        bytes[b] = '\0';
+        /* a 00 byte or broken UTF-8: not text. Not checked when cut: its last character may be cut too */
+        int ok = cut || strlen(bytes) == b;
+        for (const unsigned char *q = (const unsigned char *)bytes; ok && !cut && *q;) {
+            int len = hub_utf8_len(q);
+            ok = len > 0;
+            q += len;
+        }
+        if (ok) txt = bytes;
+    }
+    hub_media_text(txt, out, out_sz);
+    if (plg_streq(out, "unknown") || plg_streq(out, "un_known") || plg_streq(out, "unknow")) out[0] = '\0';
+}
+
+static void media_clear(wdev_t *d) {
+    d->title[0] = d->artist[0] = d->album[0] = '\0';
+    d->elapsed = d->duration = -1;
+}
+
+/* The media fields of a status answer, d->playing already read from it (was: before). 1 when they
+ * changed in a way the Hub should hear soon: a new text or length, or a position that is not where
+ * the last one would have run to (a seek, a new track of the same length). A position that only
+ * ran on waits for the next report. */
+static int read_media(wdev_t *d, const char *resp, const char *was) {
+    const char *playing = d->playing;
+    char title[sizeof(d->title)], artist[sizeof(d->artist)], album[sizeof(d->album)];
+    meta_text(resp, "Title", title, sizeof(title));
+    meta_text(resp, "Artist", artist, sizeof(artist));
+    meta_text(resp, "Album", album, sizeof(album));
+    long total = plg_json_int(resp, "totlen", 0), pos = plg_json_int(resp, "curpos", -1);
+    /* a position only for a track with a length: radio and inputs have none, or a running count */
+    int timed = playing && strcmp(playing, "idle") != 0 && total > 0 && pos >= 0;
+    long elapsed = timed ? pos / 1000 : -1, duration = timed ? total / 1000 : -1;
+    uint64_t now = plg_mono_ms();
+    int changed = strcmp(title, d->title) || strcmp(artist, d->artist) || strcmp(album, d->album) || duration != d->duration ||
+                  (elapsed < 0) != (d->elapsed < 0);
+    if (!changed && elapsed >= 0) {
+        long expect = d->elapsed + (was && strcmp(was, "playing") == 0 ? (long)((now - d->elapsed_at) / 1000) : 0);
+        changed = elapsed > expect + 2 || elapsed < expect - 2;
+    }
+    snprintf(d->title, sizeof(d->title), "%s", title);
+    snprintf(d->artist, sizeof(d->artist), "%s", artist);
+    snprintf(d->album, sizeof(d->album), "%s", album);
+    d->elapsed = elapsed;
+    d->duration = duration;
+    d->elapsed_at = now;
+    return changed;
+}
+
 /* getPlayerStatusEx into the device's state. 0 when it answered. */
 static int read_status(wdev_t *d) {
     char resp[RESP_SZ], v[48], vendor[32];
@@ -372,6 +445,7 @@ static int read_status(wdev_t *d) {
     int was = d->available, known = d->known;
     int vol = d->volume, muted = d->muted;
     const char *playing = d->playing;
+    int media = 0;
     char app[sizeof(d->app)];
     snprintf(app, sizeof(app), "%s", d->app);
     int ok = code == 200 && strchr(resp, '{');
@@ -388,6 +462,7 @@ static int read_status(wdev_t *d) {
         d->volume = d->muted = -1;
         d->playing = NULL;
         d->app[0] = '\0';
+        media_clear(d);
         if (was || !known) printf("[-] " ID ": %s does not answer\n", d->host);
     } else {
         d->available = 1;
@@ -399,19 +474,31 @@ static int read_status(wdev_t *d) {
                      : v[0] ? "idle" : NULL;
         plg_json_str(resp, "vendor", vendor, sizeof(vendor));
         set_app(d, vendor, (int)plg_json_int(resp, "mode", 0));
+        media = read_media(d, resp, playing) && s_media == 1;
         if (!was) printf("[*] " ID ": %s answers (%s, volume %d)\n", d->host, v, d->volume);
     }
     if (!known || was != d->available || vol != d->volume || muted != d->muted || playing != d->playing ||
-        strcmp(app, d->app) != 0)
+        strcmp(app, d->app) != 0 || media)
         s_dirty |= d->report;
     return d->available ? 0 : -1;
 }
 
 static void report_states(int fd) {
+    int left = 0;
+    for (int i = 0; i < s_ndevs; i++) left += s_devs[i].report && s_devs[i].known;
     for (int i = 0; i < s_ndevs; i++) {
         const wdev_t *d = &s_devs[i];
-        if (d->report && d->known)
-            hub_state_add(&(hub_state_t){d->id, d->available, "on", d->volume, d->muted, d->playing, d->app});
+        if (!d->report || !d->known) continue;
+        hub_state_t st = {d->id, d->available, "on", d->volume, d->muted, d->playing, d->app};
+        left--;
+        if (s_media == 1) {
+            /* the elapsed time as it is now, not as it was at the last read */
+            long el = d->elapsed;
+            if (el >= 0 && d->playing && strcmp(d->playing, "playing") == 0) el += (long)((plg_mono_ms() - d->elapsed_at) / 1000);
+            hub_state_add_media(&st, &(hub_media_t){d->title, d->artist, d->album, el, d->duration}, (size_t)left * 420);
+        } else {
+            hub_state_add(&st);
+        }
     }
     hub_state_send(fd, ID);
     s_last_report_ms = plg_mono_ms();
@@ -462,6 +549,7 @@ static void set_addr(wdev_t *d, const char *host, int port, int https) {
     d->dns_failed = 0;
     d->known = d->available = d->missed = 0;
     d->volume = d->muted = -1;
+    media_clear(d);
     d->status_at = d->next_poll = d->offline_at = 0;
 }
 
@@ -482,6 +570,7 @@ static wdev_t *add_dev(const char *id) {
     snprintf(d->id, sizeof(d->id), "%s", id);
     d->fd = -1;
     d->volume = d->muted = -1;
+    media_clear(d);
     return d;
 }
 
@@ -852,6 +941,13 @@ int main(int argc, char **argv) {
             }
         }
         if (s_inv.fd >= 0 && inv_step(&s_inv, r > 0 ? p[1].revents : 0, inv_device)) inv_done();
+        if (s_media < 0 && plg_mono_ms() >= s_media_next) {
+            s_media = hub_capability("device_state_media");
+            if (s_media < 0) s_media_next = plg_mono_ms() + 10000; /* the Hub is starting */
+            else printf("[*] " ID ": %s\n", s_media ? "the Hub takes title, artist, album and time: reported"
+                                                     : "the Hub has no media fields (firmware before 4.1.0): not reported");
+            if (s_media == 1) s_dirty = 1;
+        }
         if (plg_running) send_held();
         if (plg_running) poll_states();
         if (plg_running) flush_states(fd);
