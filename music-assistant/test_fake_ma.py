@@ -147,7 +147,7 @@ threading.Thread(target=listen, daemon=True).start()
 def state(i, **want):
     for d in reports[-1]['states'] if reports else []:
         if d['device'] == i:
-            return all(d[k] == v for k, v in want.items())
+            return all(d.get(k) == v for k, v in want.items())
     return False
 
 
@@ -338,6 +338,71 @@ key('Next')
 key('PowerOff')
 time.sleep(0.6)
 check('PowerOff ends a Play that still waits', not ma.got('play') and len(ma.got('next')) == 1 and len(ma.got('pause')) == 1)
+
+print('[*] what plays')
+
+
+def plays(raw=False, state='playing', **media):
+    """The player's media: raw as UTF-8 like the real server, else with \\u escapes"""
+    a = ma.players['RINCON_A']
+    a.update(playback_state=state, current_media=dict({'uri': 'x', 'custom_data': {'title': 'decoy'}}, **media) if media else None)
+    msg = {'event': 'player_updated', 'object_id': 'RINCON_A', 'data': a}
+    for c in ma.srv.open_conns():
+        c.send(json.dumps(msg, ensure_ascii=False, separators=(',', ':')) if raw else msg)
+
+
+def now(i='8'):
+    return next(d for d in reports[-1]['states'] if d['device'] == i)
+
+
+plays(raw=True, title='Caf\u00e9 "\u2019 \U0001f3b5', artist='A\\B', album=None, duration=200.7, elapsed_time=42.9,
+      elapsed_time_last_updated=time.time())
+check('title, artist and length', wait_for(lambda: state('8', title='Caf\u00e9 "\u2019 \U0001f3b5', artist='A\\B', album=None, duration=200), 5))
+check('the position: %s' % now()['elapsed'], 42 <= now()['elapsed'] <= 46)
+was, n = now()['elapsed'], len(reports)
+check('it goes on by itself', wait_for(lambda: len(reports) > n and now()['elapsed'] - was in (2, 3, 4), 5))
+plays(title='T', elapsed_time=10, elapsed_time_last_updated=time.time() - 30, duration=200)
+check('a position from a while ago is brought up to date', wait_for(lambda: state('8', title='T') and 40 <= now()['elapsed'] <= 44, 5))
+time.sleep(2.1)
+n = len(reports)
+plays(title='T', elapsed_time=120, elapsed_time_last_updated=time.time(), duration=200)
+check('a seek is told at once', wait_for(lambda: len(reports) > n, 1) and now()['elapsed'] >= 120)
+plays(title='T', elapsed_time=195, elapsed_time_last_updated=time.time() - 60, duration=200)
+check('never past the end', wait_for(lambda: state('8', elapsed=200), 5))
+plays(title='T', elapsed_time=195, elapsed_time_last_updated=time.time() + 60, duration=200)
+check('a server clock that is ahead', wait_for(lambda: 195 <= (now()['elapsed'] or 0) <= 197, 5))
+plays(title='T', elapsed_time=50, elapsed_time_last_updated=time.time() + 3600, duration=200)
+wait_for(lambda: 50 <= (now()['elapsed'] or 0) <= 52, 5)
+was, n = now()['elapsed'], len(reports)
+plays(title='T', elapsed_time=50, elapsed_time_last_updated=ma.players['RINCON_A']['current_media']['elapsed_time_last_updated'], duration=200)
+check('it goes on all the same', wait_for(lambda: len(reports) > n and now()['elapsed'] - was in (2, 3, 4), 5))
+plays(state='paused', title='T', elapsed_time=77, elapsed_time_last_updated=time.time() - 60, duration=200)
+check('paused: the position stays', wait_for(lambda: state('8', playing='paused', title='T', elapsed=77), 5))
+plays(title='x' * 126 + '\u00e9', artist='\x07\x9fbell\n\x7f', album='null', raw=True, duration=0, elapsed_time=None)
+check('a long title is cut between characters, control characters go',
+      wait_for(lambda: state('8', title='x' * 126, artist='bell', album='null', duration=None, elapsed=None), 5))
+plays(title='half \ud83c pair \u00e9', artist=5, elapsed_time='1e999', duration=-4)
+check('text that is not whole does not reach the Hub', wait_for(lambda: state('8', title='half pair \u00e9', artist=None, elapsed=None, duration=None), 5))
+plays(title='T', artist='A')
+wait_for(lambda: state('8', title='T'), 5)
+plays(state='idle', title='T', artist='A', elapsed_time=5, duration=9)
+check('idle: nothing plays', wait_for(lambda: state('8', playing='idle') and not now().get('title') and not now().get('elapsed'), 5))
+plays(title='T', artist='A')
+wait_for(lambda: state('8', title='T'), 5)
+plays()
+check('nothing loaded: no title', wait_for(lambda: state('8', playing='playing', title=None, artist=None), 5))
+was = devices[:]
+devices[:] = [dev('d%02d' % i) for i in range(16)]
+plays(title='Title', artist='Artist')
+check('16 devices all have their title', wait_for(lambda: len(reports[-1]['states']) == 16 and
+      all(d.get('title') == 'Title' and d['artist'] == 'Artist' for d in reports[-1]['states']), 6))
+plays(title='"' * 127, artist='"' * 127, album='"' * 127)
+check('16 devices with long titles all keep their state', wait_for(lambda: len(reports[-1]['states']) == 16 and
+      all(d['available'] and d['volume'] is not None for d in reports[-1]['states']) and
+      any(d.get('title') == '"' * 127 for d in reports[-1]['states']), 6))
+devices[:] = was
+wait_for(lambda: len(reports[-1]['states']) == 2, 5)
+plays(state='playing', title='T')
 
 print('[*] connection')
 real = ma.players['RINCON_A']

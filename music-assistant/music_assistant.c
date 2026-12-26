@@ -61,6 +61,10 @@ typedef struct {
     int vol[2];      /* [0] the player, [1] its group; -1 not known */
     int muted[2];
     char playing[8]; /* playing, paused, idle; empty when not known */
+    char title[128], artist[128], album[128]; /* as the Hub takes them; empty: none */
+    double pos, pos_at;    /* the position, -1 none, and the server's time (UTC) it is of */
+    uint64_t pos_rx;       /* when it came */
+    long duration;         /* -1 not known */
     /* volume steps and seek seconds, see the top */
     int target, dirty, group;
     long seek;
@@ -304,6 +308,7 @@ static int player_get(const char *want) {
     memset(&s_p[i], 0, sizeof(s_p[i]));
     snprintf(s_p[i].want, sizeof(s_p[i].want), "%s", want);
     s_p[i].vol[0] = s_p[i].vol[1] = s_p[i].muted[0] = s_p[i].muted[1] = -1;
+    s_p[i].pos = s_p[i].duration = -1;
     return i;
 }
 
@@ -314,6 +319,62 @@ static int tri(const char *v) {
 static void set_int(int *to, int v) {
     if (*to != v) s_dirty = 1;
     *to = v;
+}
+
+static double utc(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+/* A text of the media object, empty when obj is NULL or it has none */
+static void media_text(const char *obj, const char *key, char *to, size_t sz) {
+    char raw[512] = "", v[128];
+    const char *p = obj ? top(obj, key) : NULL;
+    if (p) {
+        p += strlen(key) + 2;
+        while (*p == ' ' || *p == ':') p++;
+        if (*p == '"') top_str(obj, key, raw, sizeof(raw)); /* else null, which is no title "null" */
+    }
+    hub_media_text(raw, v, sizeof(v));
+    if (strcmp(to, v) != 0) s_dirty = 1;
+    snprintf(to, sz, "%s", v);
+}
+
+/* Seconds of the media object, -1 when obj is NULL or it has none */
+static double media_num(const char *obj, const char *key) {
+    char v[40] = "", *end;
+    if (obj) top_str(obj, key, v, sizeof(v));
+    double n = strtod(v, &end);
+    return end != v && n >= 0 && n < 1e10 ? n : -1;
+}
+
+/* What plays. The server sends the position only when it jumps, with the time it is of. */
+static void media_update(player_t *p, const char *obj) {
+    if (!top(obj, "current_media")) return;
+    const char *m = top_obj(obj, "current_media"); /* NULL: nothing is loaded */
+    media_text(m, "title", p->title, sizeof(p->title));
+    media_text(m, "artist", p->artist, sizeof(p->artist));
+    media_text(m, "album", p->album, sizeof(p->album));
+    double pos = media_num(m, "elapsed_time"), at = media_num(m, "elapsed_time_last_updated"), dur = media_num(m, "duration");
+    if (at < 0) at = utc();
+    double jump = pos - p->pos - (strcmp(p->playing, "playing") == 0 ? at - p->pos_at : 0);
+    long duration = dur >= 1 && dur < 2e9 ? (long)dur : -1; /* 0: a radio station */
+    if ((pos < 0) != (p->pos < 0) || jump > 2 || jump < -2 || duration != p->duration) s_dirty = 1;
+    if (pos != p->pos || at != p->pos_at) p->pos_rx = plg_mono_ms(); /* else the same one again */
+    p->pos = pos;
+    p->pos_at = at;
+    p->duration = duration;
+}
+
+/* The position now, -1 when not known. At least the time since it came has gone by: the Hub's clock
+ * can be unset, or behind the server's. */
+static long position(const player_t *p) {
+    double pos = p->pos, gone = utc() - p->pos_at, here = (double)(plg_mono_ms() - p->pos_rx) / 1000;
+    if (gone < here) gone = here;
+    if (pos >= 0 && strcmp(p->playing, "playing") == 0) pos += gone;
+    if (p->duration >= 0 && pos > (double)p->duration) pos = (double)p->duration;
+    return pos >= 0 && pos < 2e9 ? (long)pos : -1;
 }
 
 /* What the message says of a player; a key that is missing (cut off) leaves what was known */
@@ -331,6 +392,7 @@ static void player_update(player_t *p, const char *obj) {
         top_str(obj, mute[i], v, sizeof(v));
         if (v[0]) set_int(&p->muted[i], tri(v));
     }
+    media_update(p, obj);
     top_str(obj, "playback_state", v, sizeof(v));
     if (!v[0]) return;
     if (strcmp(v, "playing") != 0 && strcmp(v, "paused") != 0 && strcmp(v, "idle") != 0) v[0] = '\0';
@@ -742,8 +804,15 @@ static void state_report(int fd) {
         int k = player_get(d->want);
         if (k < 0) continue;
         const player_t *p = &s_p[k];
-        hub_state_add(&(hub_state_t){d->id, (s_st == ST_READY || s_away_at) && p->pid[0] && p->available, p->on ? "on" : "off",
-                                     p->vol[d->group], p->muted[d->group], p->playing, NULL});
+        int here = (s_st == ST_READY || s_away_at) && p->pid[0] && p->available;
+        hub_state_t st = {d->id, here, p->on ? "on" : "off", p->vol[d->group], p->muted[d->group], p->playing, NULL};
+        if (strcmp(p->playing, "playing") != 0 && strcmp(p->playing, "paused") != 0) {
+            hub_state_add(&st); /* idle: what the queue still holds does not play */
+            continue;
+        }
+        size_t keep = 0; /* an entry of this plugin is at most 130 bytes and its id, escaped */
+        for (int j = i + 1; j < s_ndev; j++) keep += 130 + 2 * strlen(s_dev[j].id);
+        hub_state_add_media(&st, &(hub_media_t){p->title, p->artist, p->album, position(p), p->duration}, keep);
     }
     s_reported = plg_mono_ms();
     s_dirty = 0;
