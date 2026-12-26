@@ -86,7 +86,12 @@ it to the Hub as Music Assistant sends it, at most about once a second.
 | `power` | `on` or `off`; a player without power control is `on` |
 | `playing` | `playing`, `paused` or `idle`. A pause becomes `idle` when Music Assistant lets go of the speaker; Play still resumes |
 | `volume`, `muted` | The player, or the whole group with `group_volume` |
+| `title`, `artist`, `album` | What plays or is paused, at most 127 bytes each; null when idle. Shown by firmware 4.1 or later |
+| `elapsed`, `duration` | Position and length in seconds; `duration` is null for a radio station |
 | `input`, `app` | Always null |
+
+The position is wrong by as much as the Hub's clock is ahead of the server's. With many devices and long titles
+a report can run out of room: then titles are left out, never a device's volume or power.
 
 ## Test
 
