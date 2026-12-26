@@ -64,7 +64,7 @@ typedef struct {
     char title[128], artist[128], album[128]; /* as the Hub takes them; empty: none */
     double pos, pos_at;    /* the position, -1 none, and the server's time (UTC) it is of */
     uint64_t pos_rx;       /* when it came */
-    long hold;             /* the position at a pause or resume since then, -1 none, and when that was */
+    double hold;           /* the position at a pause or resume since then, -1 none, and when that was */
     uint64_t hold_rx;
     long duration;         /* -1 not known */
     /* volume steps and seek seconds, see the top */
@@ -378,7 +378,7 @@ static long position(const player_t *p) {
     double pos = p->pos, gone = utc() - p->pos_at, here = (double)(plg_mono_ms() - p->pos_rx) / 1000;
     if (gone < here) gone = here;
     if (p->hold >= 0) {
-        pos = (double)p->hold;
+        pos = p->hold;
         gone = (double)(plg_mono_ms() - p->hold_rx) / 1000;
     }
     if (pos >= 0 && strcmp(p->playing, "playing") == 0) pos += gone;
@@ -386,8 +386,9 @@ static long position(const player_t *p) {
     return pos >= 0 && pos < 2e9 ? (long)pos : -1;
 }
 
-/* What the message says of a player; a key that is missing (cut off) leaves what was known */
-static void player_update(player_t *p, const char *obj) {
+/* What the message says of a player; a key that is missing (cut off) leaves what was known. event: it
+ * comes as it happens, not as the answer to a lookup. */
+static void player_update(player_t *p, const char *obj, int event) {
     static const char *const vol[2] = {"volume_level", "group_volume"};
     static const char *const mute[2] = {"volume_muted", "group_volume_muted"};
     char v[32];
@@ -409,10 +410,11 @@ static void player_update(player_t *p, const char *obj) {
     if (strcmp(v, "playing") != 0 && strcmp(v, "paused") != 0 && strcmp(v, "idle") != 0) v[0] = '\0';
     if (strcmp(p->playing, v) != 0) {
         s_dirty = 1;
-        if (p->playing[0] && pos == p->pos && at == p->pos_at) { /* the new position comes later: a pause is no playing time */
-            p->hold = was;
-            p->hold_rx = plg_mono_ms();
-        }
+        /* The server's queue follows the player with a delay. A player that starts now can come with the
+         * time of its pause, which is no playing time, and one that stops with the position from before. */
+        if (p->playing[0] && event && strcmp(v, "playing") == 0) p->hold = p->pos;
+        else if (p->playing[0] && pos == p->pos && at == p->pos_at) p->hold = (double)was;
+        p->hold_rx = plg_mono_ms();
     }
     snprintf(p->playing, sizeof(p->playing), "%.7s", v);
 }
@@ -472,7 +474,7 @@ static void player_found(int i, const char *obj) {
         return;
     }
     snprintf(p->pid, sizeof(p->pid), "%s", pid);
-    player_update(p, obj);
+    player_update(p, obj, 0);
     s_dirty = 1;
     printf("[+] " ID ": player '%s' is %s\n", p->want, pid);
     held_reply(p, NULL);
@@ -543,7 +545,7 @@ static void on_message(const char *msg) {
         for (int i = 0; i < MAX_PLAYERS && s_st == ST_READY; i++) {
             if (s_p[i].pid[0] && strcmp(s_p[i].pid, pid) == 0) {
                 if (gone) set_int(&s_p[i].available, 0);
-                else if (data) player_update(&s_p[i], data);
+                else if (data) player_update(&s_p[i], data, 1);
             } else if (added && s_p[i].want[0] && s_p[i].asked == 3 && !s_p[i].pid[0]) {
                 look_up(i);
             }
