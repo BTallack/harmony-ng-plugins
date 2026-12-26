@@ -64,6 +64,8 @@ typedef struct {
     char title[128], artist[128], album[128]; /* as the Hub takes them; empty: none */
     double pos, pos_at;    /* the position, -1 none, and the server's time (UTC) it is of */
     uint64_t pos_rx;       /* when it came */
+    long hold;             /* the position at a pause or resume since then, -1 none, and when that was */
+    uint64_t hold_rx;
     long duration;         /* -1 not known */
     /* volume steps and seek seconds, see the top */
     int target, dirty, group;
@@ -308,7 +310,7 @@ static int player_get(const char *want) {
     memset(&s_p[i], 0, sizeof(s_p[i]));
     snprintf(s_p[i].want, sizeof(s_p[i].want), "%s", want);
     s_p[i].vol[0] = s_p[i].vol[1] = s_p[i].muted[0] = s_p[i].muted[1] = -1;
-    s_p[i].pos = s_p[i].duration = -1;
+    s_p[i].pos = s_p[i].duration = s_p[i].hold = -1;
     return i;
 }
 
@@ -361,7 +363,10 @@ static void media_update(player_t *p, const char *obj) {
     double jump = pos - p->pos - (strcmp(p->playing, "playing") == 0 ? at - p->pos_at : 0);
     long duration = dur >= 1 && dur < 2e9 ? (long)dur : -1; /* 0: a radio station */
     if ((pos < 0) != (p->pos < 0) || jump > 2 || jump < -2 || duration != p->duration) s_dirty = 1;
-    if (pos != p->pos || at != p->pos_at) p->pos_rx = plg_mono_ms(); /* else the same one again */
+    if (pos != p->pos || at != p->pos_at) { /* else the same one again */
+        p->pos_rx = plg_mono_ms();
+        p->hold = -1;
+    }
     p->pos = pos;
     p->pos_at = at;
     p->duration = duration;
@@ -372,6 +377,10 @@ static void media_update(player_t *p, const char *obj) {
 static long position(const player_t *p) {
     double pos = p->pos, gone = utc() - p->pos_at, here = (double)(plg_mono_ms() - p->pos_rx) / 1000;
     if (gone < here) gone = here;
+    if (p->hold >= 0) {
+        pos = (double)p->hold;
+        gone = (double)(plg_mono_ms() - p->hold_rx) / 1000;
+    }
     if (pos >= 0 && strcmp(p->playing, "playing") == 0) pos += gone;
     if (p->duration >= 0 && pos > (double)p->duration) pos = (double)p->duration;
     return pos >= 0 && pos < 2e9 ? (long)pos : -1;
@@ -392,11 +401,19 @@ static void player_update(player_t *p, const char *obj) {
         top_str(obj, mute[i], v, sizeof(v));
         if (v[0]) set_int(&p->muted[i], tri(v));
     }
+    double pos = p->pos, at = p->pos_at;
+    long was = position(p);
     media_update(p, obj);
     top_str(obj, "playback_state", v, sizeof(v));
     if (!v[0]) return;
     if (strcmp(v, "playing") != 0 && strcmp(v, "paused") != 0 && strcmp(v, "idle") != 0) v[0] = '\0';
-    if (strcmp(p->playing, v) != 0) s_dirty = 1;
+    if (strcmp(p->playing, v) != 0) {
+        s_dirty = 1;
+        if (p->playing[0] && pos == p->pos && at == p->pos_at) { /* the new position comes later: a pause is no playing time */
+            p->hold = was;
+            p->hold_rx = plg_mono_ms();
+        }
+    }
     snprintf(p->playing, sizeof(p->playing), "%.7s", v);
 }
 

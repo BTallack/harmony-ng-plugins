@@ -378,6 +378,12 @@ plays(title='T', elapsed_time=50, elapsed_time_last_updated=ma.players['RINCON_A
 check('it goes on all the same', wait_for(lambda: len(reports) > n and now()['elapsed'] - was in (2, 3, 4), 5))
 plays(state='paused', title='T', elapsed_time=77, elapsed_time_last_updated=time.time() - 60, duration=200)
 check('paused: the position stays', wait_for(lambda: state('8', playing='paused', title='T', elapsed=77), 5))
+held = dict(title='T', elapsed_time=77, elapsed_time_last_updated=ma.players['RINCON_A']['current_media']['elapsed_time_last_updated'], duration=200)
+plays(**held)
+check('resumed, the position not sent anew: the pause does not count', wait_for(lambda: state('8', playing='playing'), 5) and 77 <= now()['elapsed'] <= 80)
+time.sleep(4)
+plays(state='paused', **held)
+check('paused, not sent anew: it does not fall back', wait_for(lambda: state('8', playing='paused'), 5) and 80 <= now()['elapsed'] <= 86)
 plays(title='x' * 126 + '\u00e9', artist='\x07\x9fbell\n\x7f', album='null', raw=True, duration=0, elapsed_time=None)
 check('a long title is cut between characters, control characters go',
       wait_for(lambda: state('8', title='x' * 126, artist='bell', album='null', duration=None, elapsed=None), 5))
