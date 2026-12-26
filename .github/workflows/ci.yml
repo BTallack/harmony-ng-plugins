@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# a new push to a pull request cancels the run of its older head
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   # Same toolchain as the Hub firmware build (harmony-hub-control release.yml)
   TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2
@@ -34,8 +39,18 @@ env:
   BEARSSL_COMMIT: 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f
 
 jobs:
+  # only Markdown files changed: no builds (https://github.com/Harmony-NG/.github)
+  changes:
+    name: Changes
+    permissions:
+      contents: read
+      actions: read
+    uses: Harmony-NG/.github/.github/workflows/docs-only.yml@main
+
   build:
     name: Build plugins & host tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -109,7 +124,7 @@ jobs:
         run: |
           # The plugins link against a libbearssl.so.0 built with this list: a name the Hub's
           # library lacks must fail here, not on the Hub
-          curl -fsSL -o "$RUNNER_TEMP/exports.txt" https://raw.githubusercontent.com/iranl/harmony-ng/main/build/bearssl_exports.txt
+          curl -fsSL -o "$RUNNER_TEMP/exports.txt" https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/build/bearssl_exports.txt
           diff <(grep -v '^#' "$RUNNER_TEMP/exports.txt") <(grep -v '^#' scripts/bearssl_exports.txt) \
             || { echo "::error::scripts/bearssl_exports.txt names differ from harmony-ng build/bearssl_exports.txt"; exit 1; }
 
@@ -177,7 +192,8 @@ jobs:
             expect_file: x86-64
     # Not in a release: release.yml publishes only the Hub platforms, and its publish job waits on
     # every job of this workflow.
-    if: ${{ !inputs.hub_only }}
+    needs: changes
+    if: ${{ !inputs.hub_only && needs.changes.outputs.code == 'true' }}
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
