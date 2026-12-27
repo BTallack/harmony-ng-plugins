@@ -98,7 +98,12 @@ devices = [{
 }]
 
 
+caps = [['device_state_media']]
+
+
 def hub(path, headers):
+    if path == '/api/status':
+        return 200, json.dumps({'capabilities': caps[0]})
     return 200, json.dumps({'devices': devices})
 
 
@@ -142,7 +147,8 @@ try:
     check('Spotify queue track with double-escaped XML',
           becomes('42', 6, available=True, playing='playing',
                   title='Tom & Jerry', artist='Simon & Garfunkel', album='Best & Greatest',
-                  app='Spotify', duration=225, elapsed=72))
+                  app='Spotify', duration=225))
+    check('elapsed is near 72 s (advanced to report time)', 72 <= dev_state('42').get('elapsed', -1) <= 75)
     check('reporter is sonos-upnp', reports[-1][1]['reporter'] == 'sonos-upnp')
     check('no host field or legacy keys in state entry',
           all(k not in dev_state('42') for k in ('host', 'duration_s', 'elapsed_s', 'device_id', 'state')))
@@ -150,9 +156,15 @@ try:
     S.state = 'PAUSED_PLAYBACK'
     check('paused keeps metadata', becomes('42', 6, playing='paused', title='Tom & Jerry', artist='Simon & Garfunkel'))
 
+    # Seek jump of 3 s (> 2 s threshold) triggers an early report while playing
     S.state = 'PLAYING'
     S.rel_time = '0:02:30'
-    check('seek jump >= 5 s reported', becomes('42', 6, playing='playing', elapsed=150))
+    check('seek jump reported',
+          wait_for(lambda: dev_state('42').get('playing') == 'playing' and 150 <= dev_state('42').get('elapsed', -1) <= 153, 6))
+    t_before_small = len(reports)
+    S.rel_time = '0:02:34'  # +4 s while ~1 s passes -> ~3 s jump (> 2 s)
+    check('3 s seek jump reported promptly',
+          wait_for(lambda: len(reports) > t_before_small and 154 <= dev_state('42').get('elapsed', -1) <= 157, 3))
 
     S.state = 'TRANSITIONING'
     check('TRANSITIONING stays within playing enum', becomes('42', 6, playing='playing'))
@@ -185,7 +197,7 @@ try:
                    and '\x07' not in dev_state('42')['title']
                    and '\x85' not in dev_state('42')['title'], 6))
 
-    # TuneIn radio stream where TrackURI is unrecognized -> preserves app='TuneIn', duration=None
+    # TuneIn radio stream where TrackURI is unrecognized -> preserves app='TuneIn', duration=None, elapsed=None
     S.state = 'PLAYING'
     S.uri = 'x-sonosapi-stream:s12345?sid=254&amp;flags=8224'
     S.track_uri = 'aac://stream.example.org/radio.aac'
@@ -193,9 +205,9 @@ try:
     S.rel_time = '0:00:05'
     S.media_md = didl('<dc:title>BBC Radio 6 Music</dc:title>')
     S.track_md = didl('<r:streamContent>Radiohead - Karma Police</r:streamContent>')
-    check('TuneIn radio splits Artist - Title and sets duration null',
+    check('TuneIn radio splits Artist - Title and sets elapsed/duration null',
           becomes('42', 6, playing='playing', title='Karma Police', artist='Radiohead',
-                  album=None, app='TuneIn', duration=None, elapsed=5))
+                  album=None, app='TuneIn', duration=None, elapsed=None))
 
     # Pipe-delimited SiriusXM / Sonos Radio format
     S.track_md = didl('<r:streamContent>TYPE=SNG|TITLE Midnight City|ARTIST M83|ALBUM Hurry Up</r:streamContent>')
@@ -207,12 +219,12 @@ try:
     check('ZPSTR_BUFFERING and raw URI fall back to station name',
           becomes('42', 6, playing='playing', title='BBC Radio 6 Music', artist=None, album=None, app='TuneIn'))
 
-    # TV input with no metadata
+    # TV input with no metadata: app='TV', title=None (no duplicate title == app)
     S.uri = 'x-sonos-htastream:RINCON_NP:spdif'
     S.track_uri = 'x-sonos-htastream:RINCON_NP:spdif'
     S.media_md = ''
     S.track_md = ''
-    check('TV input uses TV title and app', becomes('42', 6, playing='playing', title='TV', app='TV'))
+    check('TV input reports app TV with null title', becomes('42', 6, playing='playing', title=None, app='TV'))
 
     # Multi-speaker rate limit check
     devices.append({
@@ -224,7 +236,7 @@ try:
     })
     check('second speaker reported in same state datagram',
           becomes('43', 8, available=True, playing='playing', title='Second Room', artist='Other Artist'))
-    check('first speaker still present in same report', dev_state('42').get('title') == 'TV')
+    check('first speaker still present in same report', dev_state('42').get('app') == 'TV' and dev_state('42').get('title') is None)
 
     # Stopped clears metadata fields to null and stays quiet outside heartbeat
     S.state = 'STOPPED'
@@ -236,13 +248,13 @@ try:
 
     # Playing again, then speaker goes offline -> clears media fields to null
     S.state = 'PLAYING'
-    check('playing again before offline test', becomes('42', 6, playing='playing', title='TV'))
+    check('playing again before offline test', becomes('42', 6, playing='playing', app='TV', title=None))
     S.delay = 3.0
     check('offline speaker clears media fields',
           becomes('42', 12, available=False, power='unknown', playing=None,
                   title=None, artist=None, album=None, elapsed=None, duration=None))
     S.delay = 0
-    check('speaker back online resumes media metadata', becomes('42', 10, available=True, playing='playing', title='TV'))
+    check('speaker back online resumes media metadata', becomes('42', 10, available=True, playing='playing', app='TV', title=None))
 
     gaps = [b[0] - a[0] for a, b in zip(reports, reports[1:])]
     check('no separate now_playing datagram emitted', not legacy_np)

@@ -99,6 +99,8 @@ hub_code, gets, pretty = [503], [], [False]
 
 def hub(path, headers, body):
     gets.append(path)
+    if path == '/api/status':
+        return 200, json.dumps({'capabilities': []})
     if pretty[0]:
         return 200, json.dumps({'a': {'b': {'c': {}}}, 'devices': devices}, indent='\t', separators=(',', ' :\r\n ')).replace('\n', '\r\n')
     return hub_code[0], json.dumps({'devices': devices, 'commandPorts': 1}) if hub_code[0] == 200 else '{"ok": false}'
@@ -147,6 +149,8 @@ try:
     check('device list refused at the start -> asked again, state reported before any key',
           becomes('7', 9, available=True, power='on', volume=0.24, muted=False, playing='playing', app='Spotify'))
     check('input is null', state('7').get('input', 'missing') is None)
+    check('older Hub without device_state_media omits media fields',
+          all(k not in state('7') for k in ('title', 'artist', 'album', 'elapsed', 'duration')))
     check('only the device with State source "plugin" of this plugin', [d['device'] for d in reports[-1][1]['states']] == ['7'])
     check('reporter is the plugin id', reports[-1][1]['reporter'] == 'sonos-upnp')
     check('no host field in state report', all('host' not in d for d in reports[-1][1]['states']))
@@ -155,8 +159,7 @@ try:
     A.state, A.mute, A.volume = 'PAUSED_PLAYBACK', 1, 100
     check('paused, muted, volume 100', becomes('7', playing='paused', muted=True, volume=1.0))
     A.state, A.uri, A.volume = 'STOPPED', 'x-sonos-htastream:RINCON_A:spdif', 5
-    check('stopped, TV, volume 5', becomes('7', playing='idle', app='TV', volume=0.05,
-                                            title=None, artist=None, album=None, elapsed=None, duration=None))
+    check('stopped, TV, volume 5', becomes('7', playing='idle', app='TV', volume=0.05))
     A.uri = 'x-sonosapi-stream:s1?sid=254&amp;flags=8224'
     check('radio -> its service', becomes('7', app='TuneIn'))
     A.uri = 'x-new-kind:abc'
