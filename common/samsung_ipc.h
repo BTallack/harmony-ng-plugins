@@ -203,7 +203,7 @@ PLG_FN void ipc_str(const ipc_t *c, const char *key, char *out, size_t out_sz) {
 PLG_FN int ipc_whole(const ipc_t *c) {
     const char *b = strstr(c->in, "\r\n\r\n"), *len = ipc_header(c, "\r\ncontent-length:");
     if (!b) return 0;
-    if (len && c->in_len >= (size_t)(b + 4 - c->in) + strtoul(len, NULL, 10)) return 1;
+    if (len && c->in_len - (size_t)(b + 4 - c->in) >= strtoul(len, NULL, 10)) return 1; /* no sum: a huge length must not wrap */
     int depth = 0, in_str = 0;
     for (b = ipc_body(c); *b; b++) {
         if (in_str) {

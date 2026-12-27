@@ -217,6 +217,9 @@ try:
     check('an empty port: both', press() and said(p.status(), True, 'Paired: remote control and IP Control', 'Ready'))
     devices[:] = [dev()]
     check('a device saved by 1.3.0, without the settings: IP Control on', press() and said(p.status(), True, 'Paired: remote control and IP Control', 'Ready'))
+    ipc.length = 2 ** 64 - 1
+    check('an answer that names a huge length: read as it is', press() and said(p.status(), True, 'Paired: remote control and IP Control', 'Ready'))
+    ipc.length = None
 
     # no IP Control
     ipc.stop()

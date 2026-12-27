@@ -11,6 +11,7 @@ How it behaves (change it at any time):
   bad_token 'top' (-32700 beside "jsonrpc"), 'code' (-32010) or 'http' (HTTP 400 without a body)
   keep      False: the connection is closed after each answer, as a 2019 TV does
   hang      True: requests get no answer
+  length    the Content-Length of the answers, instead of the right one
   drop      so many requests get their connection closed instead of an answer"""
 import json, socket, ssl, threading, time
 from fake_ws import make_cert
@@ -25,7 +26,7 @@ class FakeIpc:
     def __init__(self, port, work, on_call=None, host='127.0.0.1', cert='ipc', token='IPC-TOKEN-1'):
         self.port, self.host, self.work, self.on_call = port, host, work, on_call or (lambda m, p: {})
         self.token, self.tokens = token, set()
-        self.allow, self.bad_token, self.keep, self.hang, self.drop, self.delay = 'yes', 'top', False, False, 0, 0
+        self.allow, self.bad_token, self.keep, self.hang, self.drop, self.delay, self.length = 'yes', 'top', False, False, 0, 0, None
         self.gap, self.one, self.asked = 0, False, 0
         self.calls, self.conns, self.together, self.most = [], 0, 0, 0
         self.lock, self.allowed, self.srv, self.open = threading.Lock(), threading.Event(), None, []
@@ -163,6 +164,6 @@ class FakeIpc:
                 a['error'] = {'code': e.code, 'message': 'Error'}
         body = json.dumps(a).encode() if a is not None else b''
         s.sendall(('HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n%s\r\n'
-                   % (status, len(body), '' if self.keep else 'Connection: close\r\n')).encode())
+                   % (status, self.length or len(body), '' if self.keep else 'Connection: close\r\n')).encode())
         s.sendall(body)     # the body comes in a TLS record of its own
         return self.keep
