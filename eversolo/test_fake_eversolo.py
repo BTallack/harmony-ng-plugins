@@ -77,7 +77,7 @@ class Eversolo:
             if self.cut and 'getState' in path:
                 body = body[:body.index('"currenttVolume":') + 18]  # 100 becomes 1
             try:
-                c.sendall(b'HTTP/1.1 200 OK\r\n\r\n' + body.encode())
+                c.sendall(b'HTTP/1.1 200 OK\r\n\r\n' + body.encode('utf-8', 'surrogateescape'))
             except OSError:
                 pass
 
@@ -303,6 +303,11 @@ check('a title that looks like JSON does not change the state', is_state(playing
 ev.title = 'Song'
 ev.subtitle = 'Mü' * 30
 check('a long name is cut between characters, at 32 bytes', is_state(app='Mü' * 10 + 'M') and not garbled)
+raw = lambda *parts: b''.join(parts).decode('utf-8', 'surrogateescape')
+ev.subtitle = raw(b'A\xf5\x80\x80\x80', b'B\xe0\x80\x80', b'C\xed\xa0\x80', b'D\xf0\x80\x80\x80', b'E\xf4\x90\x80\x80', b'F\xc2\x85', b'G\xff', b'H')
+check('no overlong form, surrogate, code past U+10FFFF or C1 control reaches the Hub', is_state(app='ABCDEFGH') and not garbled)
+ev.subtitle = '\u00a0\u07ff\u0800\ud7ff\ue000\uffff\U00010000\U0010ffff'
+check('the characters next to those do', is_state(app=ev.subtitle) and not garbled)
 ev.subtitle = 'LOCAL'
 is_state(app='Local')
 ev.cut = True

@@ -240,12 +240,14 @@ static int next_input(const char **p, input_t *in, int pos) {
 static void set_text(char *out, size_t out_sz, const char *s) {
     size_t o = 0;
     while (*s) {
-        unsigned char c = (unsigned char)*s;
-        size_t n = c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC2 ? 2 : 0;
+        unsigned char c = (unsigned char)*s, c1 = (unsigned char)s[1];
+        size_t n = c < 0x80 ? 1 : c < 0xC2 || c > 0xF4 ? 0 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
         for (size_t i = 1; i < n; i++)
             if (((unsigned char)s[i] & 0xC0) != 0x80) n = 0;
-        if (!n || c < 0x20 || c == 0x7F || (c == 0xC2 && (unsigned char)s[1] < 0xA0)) {
-            s++;
+        /* an overlong form, a surrogate, a code past U+10FFFF */
+        if ((c == 0xE0 && c1 < 0xA0) || (c == 0xED && c1 >= 0xA0) || (c == 0xF0 && c1 < 0x90) || (c == 0xF4 && c1 >= 0x90)) n = 0;
+        if (!n || c < 0x20 || c == 0x7F || (c == 0xC2 && c1 < 0xA0)) {
+            s += n ? n : 1;
             continue;
         }
         if (o + n >= out_sz) break;
