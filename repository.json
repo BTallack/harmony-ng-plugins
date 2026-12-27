@@ -179,6 +179,51 @@
       }
     },
     {
+      "id": "eversolo",
+      "name": "Eversolo",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "guyp2k",
+      "description": "Eversolo streamers (tested on DMP-A6, DMP-A8 Gen 2 and DMP-A10) over their local HTTP API: Wake-on-LAN and power off, play, pause, skip, volume keys that go on while held, mute, inputs, screen on and off, navigation keys, and the device's state (playing, volume, mute, input).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/eversolo",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin.tar.gz",
+      "sha256": "57c77a873282be3177b828d46f1f8ee7c11e889856a00d55c9750df5b0e23f4b",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-v4-time64.tar.gz",
+          "sha256": "3de00b6d9b4c6ea59c5010de4ab4fbfcb570afe646e5cdccf7d1308dc7107a42",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-linux-arm64.tar.gz",
+          "sha256": "f39ff8a0b72e5e66df4530bd7838214962dd0ffa26fb290372abd187c3043f75",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-linux-armhf.tar.gz",
+          "sha256": "cbb06ab8f702fc0c4eb5ae8eefbae2c48c128afd1f4971109d9034cc90d67572",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-linux-x86_64.tar.gz",
+          "sha256": "25e8c23e13826a7d376a94a473505b710bd6873c1f959248812b8090433b592e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "eversolo",
+        "display_name": "Eversolo Streamer"
+      }
+    },
+    {
       "id": "fire-tv",
       "name": "Amazon Fire TV Remote",
       "version": "1.0.0",
