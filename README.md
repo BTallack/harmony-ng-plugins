@@ -18,6 +18,7 @@ This repository contains official reference plugins, curated device templates, p
 | **Nintendo Switch 2 BT Wake** | `switch2-wake` | Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 / Pro Controller 2. | `switch2` |
 | **Android TV Remote** | `android-tv` | Send directional, media, and navigation commands to Android TV and Google TV devices over local network. | `androidtv` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung TVs from 2016: every key with holds, apps, text, power state, Wake-on-LAN. Allow-on-TV pairing. | `samsungtv` |
+| **[Samsung Soundbar](samsung-soundbar/)** | `samsung-soundbar` | Samsung Wi-Fi soundbars over the local network: power, volume, inputs, sound modes, equalizer and state, as far as the model offers them. Older models such as the HW-Q90R, and 2024 and later models with IP control (untested). | `samsungsoundbar` |
 | **LG webOS TV** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
 | **Sony Bravia TV** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
 | **Sony Audio Receiver (AVR)** | `sony-audio` | Sony AV receivers (STR-AN1000, STR-AZ, STR-DN) over the Audio Control API (TCP 10000): discrete power, volume, mute, slider, inputs, sound fields, multi-zone, and live two-way state. | `sonyaudio` |
@@ -53,6 +54,7 @@ Ready-made combined device configurations for Harmony-NG ([`devices/index.json`]
 | **Onkyo / Pioneer / Integra AV receiver** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later), and Integra network receivers over eISCP (TCP port 60128). | TCP, IR | `receiver` |
 | **Insignia Fire TV** | `insignia-fire-tv` | Insignia Fire TV Edition sets with the `fire-tv` plugin and learned infrared power, volume and inputs. | Plugin, IR | `tv` |
 | **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung Tizen TVs with the `samsung-tv` plugin over the network, with IR fallback for HDMI 1-4 inputs. | IR, Plugin | `tv` |
+| **Samsung Soundbar** | `samsung-soundbar` | Samsung Wi-Fi soundbars with the `samsung-soundbar` plugin, and learned infrared for the rest. | Plugin, IR | `speaker` |
 | **Sonos Speaker** | `sonos` | Sonos speakers (S1 and S2) with the `sonos-upnp` plugin (rooms by name, groups, favourites), or plain HTTP commands. | Plugin, HTTP | `speaker` |
 | **Sony Audio Receiver / Soundbar** | `sony-audio` | Two-way network control of Sony Audio Control API receivers, soundbars, and speakers with SSDP auto-discovery, API v1.0 fallback, and Wake-on-LAN. | Plugin, IR | `receiver` |
 | **Sony Bravia TV** | `sony-bravia-ircc` | Sony Bravia TVs over IP control (IRCC remote codes and power with PSK), or with the `sony-bravia` plugin. | Plugin, HTTP, IR | `tv` |
@@ -76,6 +78,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── android-adb/                 # ADB over TCP remote, self-check and fake device test
 ├── android-tv/                  # Android TV network controller source, manifest & tests
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
+├── samsung-soundbar/            # Samsung soundbar plugin, tests against a fake soundbar
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
 ├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
 ├── sky-q/                       # Sky Q network remote, discrete power, mock box test

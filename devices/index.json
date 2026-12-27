@@ -138,6 +138,20 @@
       "plugin": "ps5-remote"
     },
     {
+      "id": "samsung-soundbar",
+      "name": "Samsung Soundbar",
+      "manufacturer": "Samsung",
+      "model": "Wi-Fi soundbars (HW-...)",
+      "category": "speaker",
+      "description": "Samsung Wi-Fi soundbars with the samsung-soundbar plugin over the network, and infrared for what the network does not offer.",
+      "transports": [
+        "plugin",
+        "ir"
+      ],
+      "file": "devices/samsung-soundbar.json",
+      "plugin": "samsung-soundbar"
+    },
+    {
       "id": "samsung-tv",
       "name": "Samsung Smart TV (Tizen)",
       "manufacturer": "Samsung",
