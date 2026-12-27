@@ -394,7 +394,7 @@ static void np_parse_stream_content(const char *raw, state_t *d) {
         memcpy(artist_buf, raw, alen);
         artist_buf[alen] = '\0';
         np_clean_text(artist_buf, sizeof(d->artist));
-        snprintf(d->artist, sizeof(d->artist), "%s", artist_buf);
+        snprintf(d->artist, sizeof(d->artist), "%.*s", (int)(sizeof(d->artist) - 1), artist_buf);
         snprintf(d->title, sizeof(d->title), "%s", sep + 3);
         np_clean_text(d->title, sizeof(d->title));
         return;
