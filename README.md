@@ -22,6 +22,7 @@ This repository contains official reference plugins, curated device templates, p
 | **[LG webOS TV](lg-webos/README.md)** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
 | **[Sony Bravia TV](sony-bravia/README.md)** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
 | **[Sony Audio Receiver (AVR)](sony-audio/README.md)** | `sony-audio` | Sony AV receivers (STR-AN1000, STR-AZ, STR-DN) over the Audio Control API (TCP 10000): discrete power, volume, mute, slider, inputs, sound fields, multi-zone, and live two-way state. | `sonyaudio` |
+| **[Sony BRAVIA Theatre Quad](sony-theatre-quad/README.md)** | `sony-theatre-quad` | Sony BRAVIA Theatre Quad (HT-A9M2) over its local control port (TCP 33336): discrete power, volume, TV (eARC) and HDMI input, each confirmed by a read, and live power, volume and input state. | `sony_theatre_quad` |
 | **[Onkyo / Pioneer / Integra AV Receiver (eISCP)](onkyo-eiscp/README.md)** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state. | `onkyo` |
 | **[Yamaha MusicCast Receiver](yamaha-musiccast/README.md)** | `yamaha-musiccast` | Yamaha MusicCast receivers, soundbars, and speakers over YXC JSON REST with native UDP push events, NetUSB playback state, multi-zone, Wake-on-LAN, and SSDP discovery. | `yamahamusiccast` |
 | **[Denon / Marantz AV Receiver](denon-avr/README.md)** | `denon-avr` | Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery. | `denonavr` |
@@ -83,6 +84,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── android-tv/                  # Android TV network controller source, manifest & tests
 ├── samsung-tv/ lg-webos/ sony-bravia/  # TV plugins, each with a test against a fake TV
 ├── samsung-soundbar/            # Samsung soundbar plugin, tests against a fake soundbar
+├── sony-theatre-quad/           # Sony BRAVIA Theatre Quad plugin, test against a fake Quad
 ├── apple-tv/                    # Apple TV Companion Link plugin source, manifest & tests
 ├── ps3-bd-remote/               # PS3 Blu-ray remote: a data-only remote plugin (manifest only)
 ├── ps3/                         # PlayStation 3 over Bluetooth: a data-only output plugin (manifest only)
