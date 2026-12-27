@@ -115,18 +115,26 @@ def place_release(entry, prev):
     """entry (the new release at the top level) with the release every Hub runs at the top level
     and the releases that need a newer Harmony-NG in "next", from the previous entry of the id"""
     new_min = version_tuple(entry.get('min_harmony_version'))
-    # a previous top level for one platform is no release every Hub runs: never carried forward
-    # (add_platform_block keeps it for its own platform)
-    if not prev or not new_min or not for_every_hub(prev):
+    if not prev or not new_min:
         return entry
+    # a data-only release has no platform archives, so add_platform_block never runs: carry forward
+    # older platform blocks with a lower minimum here (v4-time64, linux-*)
+    extra = ([b for plat in EXTRA_PLATFORMS for b in kept_platform_releases(prev, plat, new_min)]
+             if entry.get('platform') == 'any' else [])
+    if not for_every_hub(prev) or version_tuple(release_of(prev).get('min_harmony_version')) >= new_min:
+        if not extra:
+            return entry
+        placed = {k: v for k, v in entry.items() if k not in ('next', 'device_definition')}
+        placed['next'] = extra
+        if 'device_definition' in entry:
+            placed['device_definition'] = entry['device_definition']
+        return placed
     top = release_of(prev)
-    if version_tuple(top.get('min_harmony_version')) >= new_min:
-        return entry
     nexts = [n for n in next_blocks(prev) if for_every_hub(n) and version_tuple(n.get('min_harmony_version')) < new_min]
     # the entry's order, with the top level's release fields; "next" before device_definition
     placed = {k: top[k] if k in HUB_KEYS else v for k, v in entry.items() if k not in HUB_KEYS or k in top}
     placed.update({k: v for k, v in top.items() if k not in placed})
-    placed['next'] = nexts + [release_of(entry)]
+    placed['next'] = nexts + [release_of(entry)] + extra
     if 'device_definition' in placed:
         placed['device_definition'] = placed.pop('device_definition')
     return placed

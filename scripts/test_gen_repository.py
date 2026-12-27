@@ -94,6 +94,27 @@ assert a3['version'] == '1.2.0' and [n['version'] for n in a3['next']] == ['1.3.
 b = gr.place_release(dict(any2), v4)
 assert gr.release_of(b) == gr.release_of(v4) and 'platform' not in b and 'unpacked_bytes' not in b, b
 assert b['next'] == [gr.release_of(any2)], b
+# a compiled plugin (v4 + v4-time64 + linux-arm64) that becomes data only with a higher minimum:
+# older platform releases stay in "next" for Hubs/boxes below the new minimum, and a block already
+# at or above the new minimum is not kept
+t64_old = {'version': '1.3.0', 'download_url': 't130', 'sha256': 'e' * 64, 'min_harmony_version': '4.0.0', 'platform': gr.TIME64}
+arm_old = {'version': '1.3.0', 'download_url': 'l130', 'sha256': 'f' * 64, 'min_harmony_version': '4.0.0', 'platform': 'linux-arm64'}
+x64_hi = {'version': '1.3.5', 'download_url': 'x135', 'sha256': '1' * 64, 'min_harmony_version': '4.2.0', 'platform': 'linux-x86_64'}
+comp_prev = dict(v4, version='1.3.0', min_harmony_version='4.0.0', next=[t64_old, arm_old, x64_hi])
+any_new = dict(any2, version='1.4.0', min_harmony_version='4.2.0', unpacked_bytes=250, download_url='a140', sha256='2' * 64)
+c = gr.place_release(dict(any_new), comp_prev)
+assert c['version'] == '1.3.0' and 'platform' not in c and 'unpacked_bytes' not in c, c
+assert c['next'] == [gr.release_of(any_new), t64_old, arm_old], c
+assert gr.place_release(dict(any_new), c) == c, 'v4-to-any with platform blocks regenerated unchanged'
+# a platform-only plugin (linux-arm64 at top level) that becomes data only with a higher minimum:
+# the new "any" release goes at top level and the older linux-arm64 release stays in "next"
+plat_prev = {'id': 'p', 'version': '1.3.0', 'download_url': 'l130', 'sha256': 'f' * 64,
+             'min_harmony_version': '4.0.0', 'platform': 'linux-arm64'}
+d = gr.place_release(dict(any_new), plat_prev)
+assert gr.release_of(d) == gr.release_of(any_new) and d['next'] == [
+    {'version': '1.3.0', 'download_url': 'l130', 'sha256': 'f' * 64, 'min_harmony_version': '4.0.0', 'platform': 'linux-arm64'}
+], d
+assert gr.place_release(dict(any_new), d) == d, 'platform-only-to-any regenerated unchanged'
 
 # catalog_device_definition strips config_fields/commands and keeps only pre-install display fields
 full_manifest = {
