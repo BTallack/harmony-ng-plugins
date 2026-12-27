@@ -1,0 +1,44 @@
+{
+  "id": "sony-theatre-quad",
+  "name": "Sony BRAVIA Theatre Quad (HT-A9M2)",
+  "version": "0.1.3",
+  "min_harmony_version": "4.1.0",
+  "author": "Community",
+  "description": "Control the Sony BRAVIA Theatre Quad (HT-A9M2) over its local TCP control port 33336: discrete power, volume, TV (eARC) and HDMI input, with live state.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-theatre-quad",
+  "entrypoint": "bin/sony_theatre_quad",
+  "files": [
+    "manifest.json",
+    "bin/sony_theatre_quad"
+  ],
+  "events": [
+    "config_changed"
+  ],
+  "device_definition": {
+    "device_type": "sony_theatre_quad",
+    "display_name": "Sony BRAVIA Theatre Quad",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "IP Address or Host Name",
+        "type": "string",
+        "placeholder": "192.168.1.50"
+      },
+      {
+        "key": "port",
+        "label": "Control Port",
+        "type": "number",
+        "default": 33336
+      }
+    ],
+    "default_commands": [
+      { "name": "PowerOn", "keyCode": "PLUGIN:sony-theatre-quad:PowerOn" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:sony-theatre-quad:PowerOff" },
+      { "name": "VolumeUp", "keyCode": "PLUGIN:sony-theatre-quad:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:sony-theatre-quad:VolumeDown" },
+      { "name": "Volume", "keyCode": "PLUGIN:sony-theatre-quad:Volume", "range": [0, 100] },
+      { "name": "InputTV", "keyCode": "PLUGIN:sony-theatre-quad:InputTV" },
+      { "name": "InputHDMI", "keyCode": "PLUGIN:sony-theatre-quad:InputHDMI" }
+    ]
+  }
+}
