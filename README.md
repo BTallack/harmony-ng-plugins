@@ -37,6 +37,7 @@ This repository contains official reference plugins, curated device templates, p
 | **[Xbox](xbox/README.md)** | `xbox` | Xbox consoles over the local network, without an account: on or off for the Hub, the running app and media keys. Power and the controller buttons stay on infrared. | `xbox` |
 | **[HDMI-CEC](hdmi-cec/README.md)** | `hdmi-cec` | TVs, receivers and players over the HDMI port of a Raspberry Pi or other Linux system running harmony-ng (not a Hub): power with real power state, inputs by HDMI address, one-step volume with the receiver's real volume, navigation keys. | `hdmicec` |
 | **[Matter bridge](harmony-matter/README.md)** | `harmony-matter` | The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the smart-home keys of a Companion, Elite or Ultimate Home as Matter buttons, with no cloud (uncertified). | `matter-buttons` |
+| **[Weather](weather/README.md)** | `weather` | The weather of a town from [Open-Meteo](https://open-meteo.com) (no account), as device state: now, the next 6 hours, the next 5 days. For the Weather app on the touchscreen remotes. | `weather` |
 
 ---
 
@@ -88,6 +89,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── hdmi-cec/                    # HDMI-CEC plugin (Linux only), test against a fake CEC bus
 ├── wol/                         # Wake-on-LAN plugin
 ├── harmony-matter/              # Matter bridge (Rust), test against a fake Hub
+├── weather/                     # Weather from Open-Meteo for the remotes' Weather app, test against a fake Open-Meteo
 ├── common/                      # Shared headers: plugin.h, events.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
 ├── build_plugins.sh             # Builds every plugin for the Hub and packages dist/*.tar.gz
