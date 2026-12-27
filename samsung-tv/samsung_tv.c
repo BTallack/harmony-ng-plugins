@@ -6,6 +6,7 @@
  * samsungtvws (MIT). */
 #include <net/if.h>
 #include <sys/ioctl.h>
+#include "events.h"
 #include "hub_devices.h"
 #include "tls.h"
 #include "ws.h"
@@ -319,12 +320,12 @@ static void send_text(const char *host, int port, const char *text) {
 #ifndef HEARTBEAT_MS
 #define HEARTBEAT_MS 5000   /* a step that checks the power waits for a report made after its command */
 #endif
-/* After CheckPower a change is reported at once, an answer that says nothing new only between these two:
- * not sooner, or the change that comes right after it would wait for REPORT_GAP_MS */
+/* After a power command that went past this plugin (command_sent) a change is reported at once, an
+ * unchanged state once, after this long: not sooner, or the change that comes right after it would wait
+ * for REPORT_GAP_MS */
 #ifndef TELL_AFTER_MS
 #define TELL_AFTER_MS 2000
 #endif
-#define TELL_UNTIL_MS (4 * TELL_AFTER_MS)
 #define REPORT_GAP_MS 1100  /* the Hub refuses a second report within 1 s */
 #ifndef HOLD_REPORT_MS
 #define HOLD_REPORT_MS 5000 /* POLL_MISSES polls without an answer take a little less */
@@ -348,7 +349,7 @@ typedef struct {
     int last, count; /* how the last polls ended, and how many in a row did */
     uint64_t fast_until;
     uint64_t hold_until; /* no report before this: what is known is older than a power command */
-    uint64_t tell_from;  /* CheckPower: from here for a while an answer that says nothing new is reported too */
+    uint64_t tell_from;  /* command_sent: the first answer from here on is reported also when it says nothing new */
     int want;            /* PW_ON, PW_OFF: where that command leads; PW_UNKNOWN: a toggle */
     size_t len;
     char buf[4096];
@@ -405,20 +406,8 @@ static void look_now(watch_t *t, int want) {
     t->hold_until = now + HOLD_REPORT_MS;
 }
 
-static watch_t *watch_of(const char *host);
-
 static void power_sent(const char *host, int want) {
     for (int i = 0; i < MAX_DEVS; i++) if (s_watch[i].host[0] && plg_streq(s_watch[i].host, host)) look_now(&s_watch[i], want);
-}
-
-/* CheckPower: something else (infrared) is about to switch the TV. Asked often as after a power command
- * of this plugin. A step that checks the power also has to hear that the TV did not react: it would
- * wait for the next HEARTBEAT_MS. */
-static void check_power(const char *host) {
-    watch_t *t = watch_of(host);
-    if (!t) return;
-    look_now(t, PW_UNKNOWN);
-    t->tell_from = plg_mono_ms() + TELL_AFTER_MS;
 }
 
 /* A poll ended. "on" and "standby" count at once, anything else after POLL_MISSES in a row. */
@@ -435,14 +424,16 @@ static void poll_end(watch_t *t, int how) {
                    available ? "there, but does not say whether it is on" : "not known to be on or off");
             t->power = power;
             t->available = available;
-            t->fast_until = 0;
+            /* not where the command leads: that is still to come, or the TV missed the command */
+            if (t->want == PW_UNKNOWN || power == t->want) t->fast_until = t->tell_from = 0;
             s_dirty = 1;
         }
         /* the TV was there already: a step that waits for it needs a report after its command */
-        if (t->hold_until && power == t->want) s_dirty = 1;
-        uint64_t now = plg_mono_ms();
-        if (t->tell_from && now >= t->tell_from) s_dirty = 1;
-        if (t->tell_from && now >= t->tell_from + TELL_UNTIL_MS - TELL_AFTER_MS) t->tell_from = 0;
+        int there = t->hold_until && power == t->want;
+        if (there || (t->tell_from && plg_mono_ms() >= t->tell_from)) {
+            s_dirty = 1;
+            t->tell_from = 0;
+        }
         t->hold_until = 0;
     }
     t->due = t->asked_at + (plg_mono_ms() < t->fast_until ? POLL_FAST_MS :
@@ -458,7 +449,7 @@ static int answer_of(const watch_t *t) {
     return strcmp(st, "on") == 0 ? A_ON : strcmp(st, "standby") == 0 ? A_STANDBY : A_NO_STATE;
 }
 
-/* After CheckPower half as long: three polls without an answer, a TV that sleeps, must be over soon after
+/* After a command_sent half as long: three polls without an answer, a TV that sleeps, must be over soon after
  * TELL_AFTER_MS, or the step that waits for them gives up without knowing */
 static uint64_t poll_wait(const watch_t *t) { return t->tell_from ? POLL_WAIT_MS / 2 : POLL_WAIT_MS; }
 
@@ -642,6 +633,31 @@ static void report(int fd) {
     s_reported = plg_mono_ms();
 }
 
+/* What the Hub did without this plugin (manifest "events"). A power command that went to the TV over
+ * infrared, or to a device the user linked to it: the TV is asked often, as after a power command of
+ * this plugin. A step that checks the power also has to hear that the TV did not react, or it would
+ * wait for the next HEARTBEAT_MS. Nothing goes to the TV but the question. */
+static void on_event(const char *name, const char *buf) {
+    if (strcmp(name, "config_changed") == 0) {
+        if (plg_json_has(buf, "files", "devices")) s_inv.next = 0; /* also right after a read that is under way */
+        return;
+    }
+    if (strcmp(name, "command_sent") != 0) return;
+    char dev[64], power[16];
+    plg_json_str(buf, "device", dev, sizeof(dev));
+    plg_json_str(buf, "power", power, sizeof(power));
+    if (!power[0]) return;
+    int want = strcmp(power, "on") == 0 ? PW_ON : strcmp(power, "off") == 0 ? PW_OFF : PW_UNKNOWN;
+    for (int i = 0; i < s_ndev; i++) {
+        int own = strcmp(s_dev[i].id, dev) == 0;
+        if (!own && !plg_json_has(buf, "linkedTo", s_dev[i].id)) continue;
+        watch_t *t = watch_of(s_dev[i].host);
+        if (!t) continue;
+        look_now(t, own ? want : PW_UNKNOWN);
+        t->tell_from = plg_mono_ms() + TELL_AFTER_MS;
+    }
+}
+
 static void handle(const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
@@ -674,10 +690,6 @@ static void handle(const char *buf) {
         } else if (tv_connect(m.host, port) != 0) {
             printf("[-] " ID ": Connect to %s failed\n", m.host);
         }
-        return;
-    }
-    if (plg_streq(cmd, "CheckPower")) { /* nothing goes to the TV but the question */
-        if (plg_once(&m)) check_power(m.host);
         return;
     }
     if (plg_streq(cmd, "PowerOn") || plg_streq(cmd, "PowerOff") || plg_streq(cmd, "WakeOnLan")) {
@@ -731,7 +743,8 @@ int main(int argc, char **argv) {
     s_data = plg_data_dir(ID);
     const char *hub = getenv("HARMONY_HUB_SOCKET"); /* older firmware takes no reports: nothing to poll */
     int reports = hub && hub[0];
-    char buf[4096];
+    int told = plg_event_on("config_changed"); /* the Hub says when its device list changed */
+    char buf[4096], event[32];
     while (plg_running) {
         struct pollfd pfd[3 + MAX_DEVS] = { { .fd = fd, .events = POLLIN }, { .fd = s_ws.fd, .events = POLLIN },
                                             { .fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT } };
@@ -762,10 +775,14 @@ int main(int argc, char **argv) {
         if (reports && s_inv.fd < 0 && plg_mono_ms() >= s_inv.next) {
             s_nnew = 0;
             inv_start(&s_inv);
+            if (told && s_inv.fd >= 0) s_inv.next += 9 * INVENTORY_MS; /* an event can get lost */
         }
         /* a report only when no command waits: it could be a power command, and the report older */
         if (pr > 0 && (pfd[0].revents & POLLIN)) {
-            if (plg_recv(fd, buf, sizeof(buf), 0) > 0) handle(buf);
+            if (plg_recv(fd, buf, sizeof(buf), 0) > 0) {
+                if (plg_event(buf, event, sizeof(event))) on_event(event, buf); /* first: never a command */
+                else handle(buf);
+            }
         } else if (reports && plg_mono_ms() >= report_at()) {
             report(fd);
         }
