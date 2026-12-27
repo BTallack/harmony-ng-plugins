@@ -2,9 +2,12 @@
 """gen_repository.py keeps the release every Hub runs at the top level and the releases that need
 a newer Harmony-NG in "next": run from run_host_tests.sh."""
 import hashlib
+import io
 import json
 import os
+from pathlib import Path
 import sys
+import tarfile
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -51,6 +54,67 @@ for e in (p1, p2, p3):
             same_min = [b for b in e['next'] if 'platform' not in b and b.get('min_harmony_version') == n.get('min_harmony_version')]
             ref = same_min[0] if same_min else e
             assert gr.version_tuple(n['version']) <= gr.version_tuple(ref['version']), (n, ref)
+# A data-only remote plugin keeps "platform": "any" (a v4-time64 Hub takes it too) and gets no
+# v4-time64 block: one archive for every Hub
+with tempfile.TemporaryDirectory() as tmp:
+    root, dist = Path(tmp) / "repo", Path(tmp) / "dist"
+    (root / "ps3-bd-remote").mkdir(parents=True)
+    dist.mkdir()
+    raw = (Path(__file__).resolve().parents[1] / "ps3-bd-remote" / "manifest.json").read_bytes()
+    (root / "ps3-bd-remote" / "manifest.json").write_bytes(raw)
+    (root / "repository.json").write_text('{"repo_name": "t", "plugins": []}')
+    with tarfile.open(dist / "ps3-bd-remote-plugin.tar.gz", "w:gz") as tar:
+        member = tarfile.TarInfo("manifest.json")
+        member.size = len(raw)
+        tar.addfile(member, io.BytesIO(raw))
+    argv, sys.argv = sys.argv, ["gen_repository.py", str(root), str(dist)]
+    try:
+        gr.main()
+    finally:
+        sys.argv = argv
+    [entry] = json.loads((root / "repository.json").read_text())["plugins"]
+    assert entry["id"] == "ps3-bd-remote" and entry["kind"] == "remote" and entry["platform"] == "any", entry
+    assert "next" not in entry and "device_definition" not in entry, entry
+    version = json.loads(raw)["version"]
+    assert entry["download_url"].endswith(f"/ps3-bd-remote-v{version}/ps3-bd-remote-plugin.tar.gz"), entry
+    assert entry["unpacked_bytes"] == len(raw) and "download_bytes" not in entry, entry
+
+# a data-only release that raises the minimum: the release before it stays for the Hubs below, and
+# every release keeps its own "platform" and "unpacked_bytes"
+any1 = dict(v4, platform='any', unpacked_bytes=100, version='1.2.0', min_harmony_version='4.0.2')
+any2 = dict(any1, version='1.3.0', min_harmony_version='4.2.0', unpacked_bytes=200, download_url='a130', sha256='d' * 64)
+a = gr.place_release(dict(any2), any1)
+assert gr.release_of(a) == gr.release_of(any1) and a['next'] == [gr.release_of(any2)], a
+assert (a['platform'], a['unpacked_bytes']) == ('any', 100), a
+assert (a['next'][0]['platform'], a['next'][0]['unpacked_bytes']) == ('any', 200), a
+assert gr.place_release(dict(any2), a) == a, 'regenerated unchanged'
+a3 = gr.place_release(dict(any2, version='1.4.0', min_harmony_version='4.3.0'), a)
+assert a3['version'] == '1.2.0' and [n['version'] for n in a3['next']] == ['1.3.0', '1.4.0'], a3
+# a v4 plugin that becomes data only: its v4 release stays at the top level, with no "platform"
+b = gr.place_release(dict(any2), v4)
+assert gr.release_of(b) == gr.release_of(v4) and 'platform' not in b and 'unpacked_bytes' not in b, b
+assert b['next'] == [gr.release_of(any2)], b
+# a compiled plugin (v4 + v4-time64 + linux-arm64) that becomes data only with a higher minimum:
+# older platform releases stay in "next" for Hubs/boxes below the new minimum, and a block already
+# at or above the new minimum is not kept
+t64_old = {'version': '1.3.0', 'download_url': 't130', 'sha256': 'e' * 64, 'min_harmony_version': '4.0.0', 'platform': gr.TIME64}
+arm_old = {'version': '1.3.0', 'download_url': 'l130', 'sha256': 'f' * 64, 'min_harmony_version': '4.0.0', 'platform': 'linux-arm64'}
+x64_hi = {'version': '1.3.5', 'download_url': 'x135', 'sha256': '1' * 64, 'min_harmony_version': '4.2.0', 'platform': 'linux-x86_64'}
+comp_prev = dict(v4, version='1.3.0', min_harmony_version='4.0.0', next=[t64_old, arm_old, x64_hi])
+any_new = dict(any2, version='1.4.0', min_harmony_version='4.2.0', unpacked_bytes=250, download_url='a140', sha256='2' * 64)
+c = gr.place_release(dict(any_new), comp_prev)
+assert c['version'] == '1.3.0' and 'platform' not in c and 'unpacked_bytes' not in c, c
+assert c['next'] == [gr.release_of(any_new), t64_old, arm_old], c
+assert gr.place_release(dict(any_new), c) == c, 'v4-to-any with platform blocks regenerated unchanged'
+# a platform-only plugin (linux-arm64 at top level) that becomes data only with a higher minimum:
+# the new "any" release goes at top level and the older linux-arm64 release stays in "next"
+plat_prev = {'id': 'p', 'version': '1.3.0', 'download_url': 'l130', 'sha256': 'f' * 64,
+             'min_harmony_version': '4.0.0', 'platform': 'linux-arm64'}
+d = gr.place_release(dict(any_new), plat_prev)
+assert gr.release_of(d) == gr.release_of(any_new) and d['next'] == [
+    {'version': '1.3.0', 'download_url': 'l130', 'sha256': 'f' * 64, 'min_harmony_version': '4.0.0', 'platform': 'linux-arm64'}
+], d
+assert gr.place_release(dict(any_new), d) == d, 'platform-only-to-any regenerated unchanged'
 
 # catalog_device_definition strips config_fields/commands and keeps only pre-install display fields
 full_manifest = {

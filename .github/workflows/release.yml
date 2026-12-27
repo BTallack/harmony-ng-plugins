@@ -73,8 +73,9 @@ jobs:
           for m in */manifest.json; do
             id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["id"])' "$m")
             ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["version"])' "$m")
-            # the platforms it is built for: manifest "platforms", or every one
-            plats=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1], encoding="utf-8-sig")).get("platforms", sys.argv[2].split())))' \
+            # the platforms it is built for: manifest "platforms", or every one. A data-only plugin
+            # ("platform": "any") has one archive for every Hub, the v4 build's.
+            plats=$(python3 -c 'import json,sys; m = json.load(open(sys.argv[1], encoding="utf-8-sig")); print("v4" if m.get("platform") == "any" else " ".join(m.get("platforms", sys.argv[2].split())))' \
               "$m" "v4 $EXTRA_PLATFORMS")
             tag="$id-v$ver"
             files=()

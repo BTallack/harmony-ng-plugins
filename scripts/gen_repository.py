@@ -15,6 +15,10 @@ blocks (version, download_url, sha256, min_harmony_version). A Hub that knows "n
 newest block whose minimum it meets (iranl/harmony-ng#305). Later releases with the same minimum
 replace their block; a higher minimum adds one.
 
+A manifest with "platform": "any" (data only, no binary) keeps that platform in its entry, next to
+"unpacked_bytes" (the size of its files once unpacked): one archive for every Hub. Its releases move
+to the top level and "next" as v4 ones do, and keep both fields there.
+
 <id>-plugin-v4-time64.tar.gz (build_plugins.sh with PLATFORM=v4-time64), when there, adds a release
 block with "platform": "v4-time64" at the end of "next": a Hub on that platform takes it, one on v4
 refuses it (harmony-ng plugin_mgr.c release_block_ok). Hubs older than that check do not read
@@ -40,10 +44,13 @@ import hashlib
 import json
 import os
 import sys
+import tarfile
 
 BASE = 'https://github.com/Harmony-NG/harmony-ng-plugins'
 RELEASE_KEYS = ('version', 'download_url', 'sha256', 'min_harmony_version')
 PLATFORM_KEYS = RELEASE_KEYS + ('platform',)
+# the fields of a release every Hub runs: "platform" is there only as "any"
+HUB_KEYS = RELEASE_KEYS + ('platform', 'unpacked_bytes')
 CATALOG_DD_KEYS = ('device_type', 'display_name')
 TIME64 = 'v4-time64'
 EXTRA_PLATFORMS = (TIME64, 'linux-arm64', 'linux-armhf', 'linux-x86_64')
@@ -61,8 +68,13 @@ def version_tuple(v):
     return tuple(int(x) for x in str(v or '').lstrip('v').split('.') if x)
 
 
+def for_every_hub(release):
+    """A v4 release (no "platform") or a data-only one"""
+    return release.get('platform') in (None, 'any')
+
+
 def release_of(entry):
-    return {k: entry[k] for k in RELEASE_KEYS if k in entry}
+    return {k: entry[k] for k in HUB_KEYS if k in entry}
 
 
 def platform_releases(entry):
@@ -103,18 +115,26 @@ def place_release(entry, prev):
     """entry (the new release at the top level) with the release every Hub runs at the top level
     and the releases that need a newer Harmony-NG in "next", from the previous entry of the id"""
     new_min = version_tuple(entry.get('min_harmony_version'))
-    # a previous top level with a "platform" is no release every Hub runs: never carried forward
-    # (add_platform_block keeps it for its own platform)
-    if not prev or not new_min or prev.get('platform'):
+    if not prev or not new_min:
         return entry
+    # a data-only release has no platform archives, so add_platform_block never runs: carry forward
+    # older platform blocks with a lower minimum here (v4-time64, linux-*)
+    extra = ([b for plat in EXTRA_PLATFORMS for b in kept_platform_releases(prev, plat, new_min)]
+             if entry.get('platform') == 'any' else [])
+    if not for_every_hub(prev) or version_tuple(release_of(prev).get('min_harmony_version')) >= new_min:
+        if not extra:
+            return entry
+        placed = {k: v for k, v in entry.items() if k not in ('next', 'device_definition')}
+        placed['next'] = extra
+        if 'device_definition' in entry:
+            placed['device_definition'] = entry['device_definition']
+        return placed
     top = release_of(prev)
-    if version_tuple(top.get('min_harmony_version')) >= new_min:
-        return entry
-    nexts = [n for n in next_blocks(prev) if 'platform' not in n and version_tuple(n.get('min_harmony_version')) < new_min]
+    nexts = [n for n in next_blocks(prev) if for_every_hub(n) and version_tuple(n.get('min_harmony_version')) < new_min]
     # the entry's order, with the top level's release fields; "next" before device_definition
-    placed = {k: top[k] if k in RELEASE_KEYS else v for k, v in entry.items() if k not in RELEASE_KEYS or k in top}
+    placed = {k: top[k] if k in HUB_KEYS else v for k, v in entry.items() if k not in HUB_KEYS or k in top}
     placed.update({k: v for k, v in top.items() if k not in placed})
-    placed['next'] = nexts + [release_of(entry)]
+    placed['next'] = nexts + [release_of(entry)] + extra
     if 'device_definition' in placed:
         placed['device_definition'] = placed.pop('device_definition')
     return placed
@@ -170,7 +190,7 @@ def main():
                 block['platform'] = plat
                 blocks.append(block)
         # min_harmony_version too: an older Hub decides before it downloads the archive
-        entry = {k: m[k] for k in ('id', 'name', 'version', 'min_harmony_version', 'author', 'description') if k in m}
+        entry = {k: m[k] for k in ('id', 'kind', 'name', 'version', 'min_harmony_version', 'author', 'description') if k in m}
         entry['homepage'] = f'{BASE}/tree/main/{pid}'
         if 'v4' in platforms:
             archive = os.path.join(archives, f'{pid}-plugin.tar.gz')
@@ -179,6 +199,12 @@ def main():
             entry['download_url'] = f'{BASE}/releases/download/{pid}-v{m["version"]}/{pid}-plugin.tar.gz'
             with open(archive, 'rb') as f:
                 entry['sha256'] = hashlib.sha256(f.read()).hexdigest()
+            if m.get('platform') == 'any':
+                # data only (manifest.json alone): every platform takes the one archive. Without it a
+                # Hub reads "v4", and a v4-time64 Hub would refuse it.
+                entry['platform'] = 'any'
+                with tarfile.open(archive) as tar:
+                    entry['unpacked_bytes'] = sum(member.size for member in tar)
         else:
             # no release every Hub runs: the first platform with an archive, in EXTRA_PLATFORMS
             # order, at the top level, for a Harmony-NG that reads "platform" only
