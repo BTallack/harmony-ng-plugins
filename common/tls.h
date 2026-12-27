@@ -164,8 +164,12 @@ PLG_FN int tls_open_session(tls_conn_t *t, int fd, const char *pin_path, br_ssl_
     if (br_sslio_flush(&t->ioc) != 0) {
         int err = br_ssl_engine_last_error(&t->sc.eng);
         if (err == BR_ERR_X509_NOT_TRUSTED) {
+#ifdef PRIVATE_LOG /* the name of the file has the address in it */
+            printf("[-] the device shows another key than the pinned one: refused (pair again to trust the new key)\n");
+#else
             printf("[-] the device shows another key than the one pinned in %s: refused (pair again to trust "
                    "the new key)\n", pin_path ? pin_path : "");
+#endif
         } else {
             printf("[-] TLS handshake failed (BearSSL error %d)\n", err);
         }
@@ -176,7 +180,11 @@ PLG_FN int tls_open_session(tls_conn_t *t, int fd, const char *pin_path, br_ssl_
     }
     if (sess) br_ssl_engine_get_session_parameters(&t->sc.eng, sess);
     if (pin_path && !t->x.expect[0] && plg_write_file(pin_path, t->x.got, 0644) == 0) {
+#ifdef PRIVATE_LOG
+        printf("[*] pinned the device's key\n");
+#else
         printf("[*] pinned the device's key in %s\n", pin_path);
+#endif
     }
     return 0;
 }

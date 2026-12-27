@@ -108,7 +108,12 @@ PLG_FN void wol_learn(const char *data_dir, const char *ip) {
     wol_mac_path(data_dir, ip, path, sizeof(path));
     char old[32];
     if (plg_read_file(path, old, sizeof(old)) >= 0 && strcmp(old, mac) == 0) return;
-    if (plg_write_file(path, mac, 0644) == 0) printf("[*] learned MAC %s of %s for Wake-on-LAN\n", mac, ip);
+    if (plg_write_file(path, mac, 0644) != 0) return;
+#ifdef PRIVATE_LOG
+    printf("[*] learned the MAC of the device for Wake-on-LAN\n");
+#else
+    printf("[*] learned MAC %s of %s for Wake-on-LAN\n", mac, ip);
+#endif
 }
 
 /* Wakes the device at ip (an address or a host name): the configured MAC (config_mac, may be empty), else the one learned.
@@ -124,12 +129,34 @@ PLG_FN int wol_wake(const char *data_dir, const char *ip, const char *config_mac
     }
     char s[18];
     wol_format_mac(mac, s);
+#ifdef PRIVATE_LOG
+    snprintf(s, sizeof(s), "the device");
+#endif
     if (wol_send(mac, bcast, port) != 0) {
         printf("[-] Wake-on-LAN to %s not sent\n", s);
         return -1;
     }
     printf("[*] Wake-on-LAN sent to %s\n", s);
     return 0;
+}
+
+/* The same two without a lookup, for a poll() loop: ip is the address of host, "" when it is not known */
+PLG_FN void wol_learn_at(const char *data_dir, const char *host, const char *ip) {
+    char mac[18], old[32], path[200];
+    if (!ip[0] || wol_arp_lookup(ip, mac) != 0) return;
+    wol_mac_path(data_dir, host, path, sizeof(path));
+    if (plg_read_file(path, old, sizeof(old)) < 0 || strcmp(old, mac) != 0) plg_write_file(path, mac, 0644);
+}
+
+PLG_FN int wol_wake_at(const char *data_dir, const char *host, const char *ip, const char *config_mac) {
+    unsigned char mac[6];
+    char path[200];
+    if (wol_parse_mac(config_mac, mac) != 0) {
+        wol_mac_path(data_dir, host, path, sizeof(path));
+        if (access(path, F_OK) != 0) wol_learn_at(data_dir, host, ip);
+        if (access(path, F_OK) != 0) return -1;
+    }
+    return wol_wake(data_dir, host, config_mac, "", 0);
 }
 
 #endif
