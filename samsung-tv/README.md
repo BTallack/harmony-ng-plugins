@@ -211,12 +211,16 @@ On a Hub with the `plugin_events` capability the plugin hears of commands that d
 an infrared one of a combined device. It then only reads the TV, and sends nothing:
 
 - After a power command, also one for a device that is linked to the TV, the TV is asked every 0.5 s for up to 15 s.
+  A change is reported at once, and so is a TV that was already on or off as the command wants it.
 - After an input or volume command these are read 1, 2 and 4 s later.
-- When a power or input command changed nothing, the state is reported once more after 2.5 s, so a step
-  that waits for it (`"complete": "verified"`) can send the command again.
+- When a power or input command changed nothing, the state is reported once more after 2.5 s. So a step with
+  `"complete": "verified"` and `"on_fail": "retry"` sends the command again when the TV did not take it. Its
+  `timeout_ms` has to be longer than the TV needs to say `on`: a slower TV gets the command twice, which does no
+  harm with separate codes for on and off.
 - A change in the Hub's device list counts at once.
 
-Older firmware sends no events. The plugin then sees such a change with its usual reads.
+Older firmware sends no events. The plugin then sees such a change with its usual reads: `on` can come 2 s late,
+or 5 s after a long standby.
 
 ## A report about your TV
 
