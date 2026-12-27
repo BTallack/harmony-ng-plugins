@@ -32,6 +32,7 @@ This repository contains official reference plugins, curated device templates, p
 | **[Android ADB Remote](android-adb/)** | `android-adb` | Android TV, Google TV, Fire TV and other Android devices over ADB (TCP port 5555): keys, long presses, apps, text, shell, Wake-on-LAN. Allow-on-device pairing (experimental). | `androidadb` |
 | **[Sky Q](sky-q/)** | `sky-q` | Sky Q receivers (DE/UK) over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006), power state for the Hub. | `sky_q` |
 | **[WiiM / LinkPlay](wiim/)** | `wiim` | WiiM streamers and speakers and other LinkPlay devices over the local HTTP API (HTTPS): play, pause, skip, volume that steps while the key is held, mute, presets 1-12, inputs, state for the Hub (playing, volume, mute, source). | `wiim` |
+| **[Weather](weather/)** | `weather` | The weather of a town from [Open-Meteo](https://open-meteo.com) (no account), as device state: now, the next 6 hours, the next 5 days. For the Weather app on the touchscreen remotes. | `weather` |
 | **[MantelMount MM860 (UDP)](mantelmount-udp/)** | `mantelmount-udp` | MantelMount MM860 TV mounts over the local network (UDP port 81): recall Home and saved positions M1-M9, jog, save positions. | `mantelmount` |
 | **[Xbox](xbox/)** | `xbox` | Xbox consoles over the local network, without an account: on or off for the Hub, the running app and media keys. Power and the controller buttons stay on infrared. | `xbox` |
 | **[HDMI-CEC](hdmi-cec/)** | `hdmi-cec` | TVs, receivers and players over the HDMI port of a Raspberry Pi or other Linux system running harmony-ng (not a Hub): power with real power state, inputs by HDMI address, one-step volume with the receiver's real volume, navigation keys. | `hdmicec` |
@@ -80,6 +81,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
 ├── sky-q/                       # Sky Q network remote, discrete power, mock box test
 ├── wiim/                        # WiiM / LinkPlay HTTP API plugin, test against a fake WiiM
+├── weather/                     # Weather from Open-Meteo for the remotes' Weather app, test against a fake Open-Meteo
 ├── music-assistant/             # Music Assistant plugin source, manifest & test against a fake server
 ├── mantelmount-udp/             # MantelMount MM860 UDP plugin, test against a fake mount
 ├── xbox/                        # Xbox state, app and media keys (SmartGlass), self-check and fake console test

@@ -1,0 +1,43 @@
+{
+  "id": "weather",
+  "name": "Weather",
+  "version": "1.0.0",
+  "min_harmony_version": "4.1.0",
+  "author": "guyp2k",
+  "description": "The weather of a town from Open-Meteo (free, no account), for the Weather app on the touchscreen remotes: now, the next 6 hours and the next 5 days. The Hub sends the town's rounded position to open-meteo.com four times an hour.",
+  "entrypoint": "bin/weather",
+  "files": [
+    "manifest.json",
+    "bin/weather"
+  ],
+  "device_definition": {
+    "device_type": "weather",
+    "display_name": "Weather",
+    "config_fields": [
+      {
+        "key": "place",
+        "label": "Town, ZIP code, or latitude,longitude",
+        "type": "string",
+        "placeholder": "Paris, France"
+      },
+      {
+        "key": "label",
+        "label": "Name on the remote (empty: the town)",
+        "type": "string",
+        "placeholder": "Home"
+      },
+      {
+        "key": "celsius",
+        "label": "Celsius and km/h (off: Fahrenheit and mph)",
+        "type": "boolean",
+        "default": false
+      }
+    ],
+    "default_commands": [
+      {
+        "name": "Refresh",
+        "keyCode": "PLUGIN:weather:Refresh"
+      }
+    ]
+  }
+}
