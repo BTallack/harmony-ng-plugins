@@ -1,7 +1,7 @@
 {
   "id": "samsung-soundbar",
   "name": "Samsung Soundbar",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Harmony-NG Community",
   "description": "Control Samsung soundbars over the local network: power, volume, inputs, sound modes, equalizer and woofer, as far as the model offers them, with the state for the Hub.",
   "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-soundbar",
