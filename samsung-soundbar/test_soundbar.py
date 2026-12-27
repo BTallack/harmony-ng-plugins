@@ -328,6 +328,7 @@ def sound():
     bar.silent = set()
     pressed()
     start('m2')
+    send('MuteOff')
     time.sleep(1.2)     # it is on for a while
     bar.held = True
     r = [send(c) for c in ('SoundSurround', 'SoundGame')]
