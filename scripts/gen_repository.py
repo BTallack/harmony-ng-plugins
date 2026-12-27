@@ -145,12 +145,17 @@ def main():
     repo_path = os.path.join(root, 'repository.json')
     repo = json.load(open(repo_path, encoding='utf-8-sig'))
     previous = {p['id']: p for p in repo.get('plugins', []) if isinstance(p, dict) and 'id' in p}
+    # what a local build left out (build_plugins.sh, a missing toolchain); never set for a release
+    skipped = os.environ.get('SKIPPED_PLUGINS', '').split()
     plugins = []
     for mpath in sorted(glob.glob(os.path.join(root, '*', 'manifest.json'))):
         m = json.load(open(mpath, encoding='utf-8-sig'))
         pid = m['id']
         if os.path.basename(os.path.dirname(mpath)) != pid:
             sys.exit(f'{mpath}: id "{pid}" does not match its directory')
+        if pid in skipped:
+            print(f'[-] {pid}: not built here, not listed')
+            continue
         platforms = m.get('platforms', ['v4'])
         blocks = []
         for plat in EXTRA_PLATFORMS:

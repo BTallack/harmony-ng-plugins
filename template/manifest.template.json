@@ -11,6 +11,9 @@
     "manifest.json",
     "bin/my_plugin"
   ],
+  "events": [
+    "command_sent"
+  ],
   "pairing": {
     "supported": true,
     "type": "listen",

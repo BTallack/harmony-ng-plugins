@@ -224,6 +224,51 @@
       }
     },
     {
+      "id": "harmony-matter",
+      "name": "Matter bridge (Apple Home, Google Home)",
+      "version": "0.4.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the remote's smart-home keys as Matter buttons: on the local network, with no cloud. Turns on the Hub's IPv6.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin.tar.gz",
+      "sha256": "9df585dc54a87f80f1920f2e9acc15bccd5454db76b49dddfc329f05281d3b68",
+      "next": [
+        {
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-v4-time64.tar.gz",
+          "sha256": "436d211fd83ba9356d7e6455c0b2297ab2ac24d3b4039495dfb6b4c4f2d987a4",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-linux-arm64.tar.gz",
+          "sha256": "ba57f537fa3ce65db10fc6488e43033854f2c3ac1775d3d052ddad7d54d639e7",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-linux-armhf.tar.gz",
+          "sha256": "29ce9354f0196399309198461576cfe13a23984df2be647299ef04236cf1a456",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-linux-x86_64.tar.gz",
+          "sha256": "746b72582b5ff19d6114eeee6630e402f2eee8bc06b34549bae3f3dd87f1381f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "matter-buttons",
+        "display_name": "Matter buttons (Apple Home, Google Home)"
+      }
+    },
+    {
       "id": "hdmi-cec",
       "name": "HDMI-CEC",
       "version": "0.1.0",

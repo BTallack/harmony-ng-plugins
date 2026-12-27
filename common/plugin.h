@@ -60,8 +60,8 @@ PLG_FN int plg_hex_nibble(char c) {
 }
 
 /* Value of the first "key": in buf, as text (a string with its escapes undone, else the bare
- * token). Empty when the key is missing. The Hub's datagrams have unique keys, a "config" key
- * included, so the first match is the one meant. */
+ * token). Empty when the key is missing. The Hub's commands have unique keys, a "config" key
+ * included, so the first match is the one meant (events: see events.h). */
 PLG_FN void plg_json_str(const char *buf, const char *key, char *out, size_t out_sz) {
     out[0] = '\0';
     char search[72];

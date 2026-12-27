@@ -160,7 +160,7 @@ gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" -I"$ROOT/ps5-ava" \
     "$ROOT/ps5-ava/ps5_ava.c" "$ROOT/ps5-ava/third_party/monocypher/monocypher.c" -o "$E2E_PS5_AVA/ps5_ava"
 timeout 60 python3 "$ROOT/ps5-ava/test_fake_ps5_ava.py" "$E2E_PS5_AVA/ps5_ava" "$E2E_PS5_AVA" || {
     echo "--- plugin log ---"; cat "$E2E_PS5_AVA/plugin.log"; exit 1; }
-build_tv template my_plugin.c test_my_plugin.py
+build_tv template my_plugin.c test_my_plugin.py -DBURST_MS=3000
 build_tv onkyo-eiscp onkyo_eiscp.c test_fake_onkyo.py
 build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 \
     -DHEARTBEAT_MS=4000 -DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 \
@@ -185,5 +185,18 @@ rm -rf "$WORK/hdmi_cec_e2e" && mkdir -p "$WORK/hdmi_cec_e2e"
 gcc -Wall -Werror -DHUB_API_PORT=18091 -I"$ROOT/common" "$ROOT/hdmi-cec/hdmi_cec.c" -o "$WORK/hdmi_cec"
 timeout 120 python3 "$ROOT/hdmi-cec/test_fake_cec.py" "$WORK/hdmi_cec" "$WORK/hdmi_cec_e2e" || {
     echo "--- plugin log ---"; cat "$WORK/hdmi_cec_e2e/plugin.log"; exit 1; }
+if command -v cargo >/dev/null 2>&1; then
+    echo "[*] harmony-matter unit tests"
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/build/harmony-matter}"
+    (cd "$ROOT/harmony-matter" && cargo test --locked --quiet && cargo build --locked --quiet)
+    echo "[*] harmony-matter against a fake Hub"
+    rm -rf "$WORK/harmony_matter_e2e" && mkdir -p "$WORK/harmony_matter_e2e"
+    timeout 90 python3 "$ROOT/harmony-matter/test_fake_hub.py" "$CARGO_TARGET_DIR/debug/harmony-matter" "$WORK/harmony_matter_e2e" || {
+        echo "--- plugin log ---"; cat "$WORK/harmony_matter_e2e/plugin.log"; exit 1; }
+elif [ -n "${CI:-}" ]; then
+    echo "[!] harmony-matter: cargo is missing" >&2; exit 1
+else
+    echo "[-] harmony-matter tests left out: cargo is not installed"
+fi
 
 echo "[+] Host tests passed"

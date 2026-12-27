@@ -1,0 +1,59 @@
+{
+  "id": "harmony-matter",
+  "name": "Matter bridge (Apple Home, Google Home)",
+  "version": "0.4.0",
+  "author": "Harmony-NG Community",
+  "description": "The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the remote's smart-home keys as Matter buttons: on the local network, with no cloud. Turns on the Hub's IPv6.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",
+  "entrypoint": "bin/run",
+  "min_harmony_version": "4.0.0",
+  "needs": [
+    "ipv6"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 10,
+    "title": "Add to Apple Home or Google Home",
+    "button_label": "Show pairing code",
+    "description": "Shows the code that adds the Hub's activities to a Home app.",
+    "instructions": "Shows the code to type in the Home app. The Hub and the home's hub (Apple TV, HomePod, Nest Hub, ...) must be on the same network."
+  },
+  "device_definition": {
+    "device_type": "matter-buttons",
+    "display_name": "Matter buttons (Apple Home, Google Home)",
+    "default_commands": [
+      {
+        "name": "Button1",
+        "keyCode": "PLUGIN:harmony-matter:Button1"
+      },
+      {
+        "name": "Button2",
+        "keyCode": "PLUGIN:harmony-matter:Button2"
+      },
+      {
+        "name": "Button3",
+        "keyCode": "PLUGIN:harmony-matter:Button3"
+      },
+      {
+        "name": "Button4",
+        "keyCode": "PLUGIN:harmony-matter:Button4"
+      },
+      {
+        "name": "Button5",
+        "keyCode": "PLUGIN:harmony-matter:Button5"
+      },
+      {
+        "name": "Button6",
+        "keyCode": "PLUGIN:harmony-matter:Button6"
+      }
+    ],
+    "optional_commands": [
+      {
+        "name": "Button7",
+        "keyCode": "PLUGIN:harmony-matter:Button7"
+      }
+    ]
+  }
+}

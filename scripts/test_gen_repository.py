@@ -148,4 +148,13 @@ assert ('linux-arm64', '1.0.0') in [(n['platform'], n['version']) for n in lin_v
 
 # no archive for any of its platforms (ci.yml builds the v4 archives only): not listed, no error
 assert gen([('a', {}), ('lin', {'platforms': LIN})], ['a-plugin.tar.gz']).keys() == {'a'}
+# a plugin the local build left out is not listed; without SKIPPED_PLUGINS its missing archive is an error
+os.environ['SKIPPED_PLUGINS'] = 'b'
+assert gen([('a', {}), ('b', {})], ['a-plugin.tar.gz']).keys() == {'a'}
+del os.environ['SKIPPED_PLUGINS']
+try:
+    gen([('a', {}), ('b', {})], ['a-plugin.tar.gz'])
+    raise AssertionError('a missing archive went unnoticed')
+except SystemExit as e:
+    assert 'missing archive' in str(e), e
 print('[+] gen_repository top level and next releases: all checks passed')
