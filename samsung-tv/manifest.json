@@ -1,10 +1,15 @@
 {
   "id": "samsung-tv",
   "name": "Samsung Smart TV (Tizen)",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "author": "Harmony-NG Community",
-  "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, power state, and Wake-on-LAN for PowerOn.",
+  "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, volume, power state, Wake-on-LAN for PowerOn, and with IP Control direct inputs, picture, sound and speaker.",
   "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",
+  "min_harmony_version": "4.0.0",
+  "events": [
+    "config_changed",
+    "command_sent"
+  ],
   "entrypoint": "bin/samsung_tv",
   "requires_libs": [
     "libbearssl.so.0"
@@ -20,12 +25,12 @@
   "pairing": {
     "supported": true,
     "type": "confirm",
-    "timeout_s": 45,
+    "timeout_s": 60,
     "title": "Pair Samsung TV",
     "button_label": "Pair with TV",
     "description": "The TV asks whether to allow the Hub as a remote control.",
     "host_label": "TV IP Address",
-    "instructions": "Turn the TV on, press Pair with TV, then choose Allow on the TV screen."
+    "instructions": "Turn the TV on, press Pair with TV, then choose Allow on the TV screen. A TV with IP Control asks a second question: press Pair with TV again for it. Choose Allow: if you refuse twice, the TV may block the Hub."
   },
   "device_definition": {
     "device_type": "samsungtv",
@@ -48,6 +53,24 @@
         "label": "MAC Address (optional, for Wake-on-LAN)",
         "type": "string",
         "placeholder": "learned while the TV is on"
+      },
+      {
+        "key": "ip_control",
+        "label": "Use IP Control when the TV has it",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "ip_control_port",
+        "label": "IP Control port (empty: 1516, then 1515)",
+        "type": "number",
+        "placeholder": "found when pairing"
+      },
+      {
+        "key": "art_mode_off",
+        "label": "The Frame: report Art Mode as off, and PowerOn ends it",
+        "type": "boolean",
+        "default": true
       }
     ],
     "default_commands": [
@@ -110,6 +133,22 @@
       {
         "name": "VolumeMute",
         "keyCode": "PLUGIN:samsung-tv:VolumeMute"
+      },
+      {
+        "name": "Volume",
+        "keyCode": "PLUGIN:samsung-tv:Volume",
+        "range": [
+          0,
+          100
+        ]
+      },
+      {
+        "name": "MuteOn",
+        "keyCode": "PLUGIN:samsung-tv:MuteOn"
+      },
+      {
+        "name": "MuteOff",
+        "keyCode": "PLUGIN:samsung-tv:MuteOff"
       },
       {
         "name": "ChannelUp",
@@ -232,6 +271,10 @@
         "keyCode": "PLUGIN:samsung-tv:HDMI 4"
       },
       {
+        "name": "TV",
+        "keyCode": "PLUGIN:samsung-tv:TV"
+      },
+      {
         "name": "Exit",
         "keyCode": "PLUGIN:samsung-tv:Exit"
       },
@@ -274,6 +317,140 @@
       {
         "name": "Apple TV",
         "keyCode": "PLUGIN:samsung-tv:app:appletv"
+      }
+    ],
+    "optional_commands": [
+      {
+        "name": "PictureStandard",
+        "keyCode": "PLUGIN:samsung-tv:PictureStandard"
+      },
+      {
+        "name": "PictureMovie",
+        "keyCode": "PLUGIN:samsung-tv:PictureMovie"
+      },
+      {
+        "name": "PictureDynamic",
+        "keyCode": "PLUGIN:samsung-tv:PictureDynamic"
+      },
+      {
+        "name": "PictureNatural",
+        "keyCode": "PLUGIN:samsung-tv:PictureNatural"
+      },
+      {
+        "name": "PictureFilmmaker",
+        "keyCode": "PLUGIN:samsung-tv:PictureFilmmaker"
+      },
+      {
+        "name": "PictureEco",
+        "keyCode": "PLUGIN:samsung-tv:PictureEco"
+      },
+      {
+        "name": "PictureCalDay",
+        "keyCode": "PLUGIN:samsung-tv:PictureCalDay"
+      },
+      {
+        "name": "PictureCalNight",
+        "keyCode": "PLUGIN:samsung-tv:PictureCalNight"
+      },
+      {
+        "name": "SoundStandard",
+        "keyCode": "PLUGIN:samsung-tv:SoundStandard"
+      },
+      {
+        "name": "SoundAmplify",
+        "keyCode": "PLUGIN:samsung-tv:SoundAmplify"
+      },
+      {
+        "name": "SoundMovie",
+        "keyCode": "PLUGIN:samsung-tv:SoundMovie"
+      },
+      {
+        "name": "SoundMusic",
+        "keyCode": "PLUGIN:samsung-tv:SoundMusic"
+      },
+      {
+        "name": "SpeakerTV",
+        "keyCode": "PLUGIN:samsung-tv:SpeakerTV"
+      },
+      {
+        "name": "SpeakerOptical",
+        "keyCode": "PLUGIN:samsung-tv:SpeakerOptical"
+      },
+      {
+        "name": "SpeakerExternal",
+        "keyCode": "PLUGIN:samsung-tv:SpeakerExternal"
+      },
+      {
+        "name": "InputAV",
+        "keyCode": "PLUGIN:samsung-tv:InputAV"
+      },
+      {
+        "name": "InputComponent",
+        "keyCode": "PLUGIN:samsung-tv:InputComponent"
+      },
+      {
+        "name": "InputUSB",
+        "keyCode": "PLUGIN:samsung-tv:InputUSB"
+      },
+      {
+        "name": "Backlight",
+        "keyCode": "PLUGIN:samsung-tv:Backlight",
+        "range": [
+          0,
+          50
+        ]
+      },
+      {
+        "name": "Contrast",
+        "keyCode": "PLUGIN:samsung-tv:Contrast",
+        "range": [
+          0,
+          50
+        ]
+      },
+      {
+        "name": "Brightness",
+        "keyCode": "PLUGIN:samsung-tv:Brightness",
+        "range": [
+          -5,
+          5
+        ]
+      },
+      {
+        "name": "Sharpness",
+        "keyCode": "PLUGIN:samsung-tv:Sharpness",
+        "range": [
+          0,
+          20
+        ]
+      },
+      {
+        "name": "Color",
+        "keyCode": "PLUGIN:samsung-tv:Color",
+        "range": [
+          0,
+          50
+        ]
+      },
+      {
+        "name": "Tint",
+        "keyCode": "PLUGIN:samsung-tv:Tint",
+        "range": [
+          -15,
+          15
+        ]
+      },
+      {
+        "name": "ArtModeOn",
+        "keyCode": "PLUGIN:samsung-tv:ArtModeOn"
+      },
+      {
+        "name": "ArtModeOff",
+        "keyCode": "PLUGIN:samsung-tv:ArtModeOff"
+      },
+      {
+        "name": "Reboot",
+        "keyCode": "PLUGIN:samsung-tv:Reboot"
       }
     ]
   }

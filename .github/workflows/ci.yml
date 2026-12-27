@@ -18,10 +18,11 @@ on:
 permissions:
   contents: read
 
-# a new push to a pull request cancels the run of its older head
+# a new push to a pull request or main cancels the run of its older head;
+# release.yml (workflow_call) has its own workflow name and is not cancelled
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow == 'Build & Test Plugins') && 'main' || github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow == 'Build & Test Plugins') }}
 
 env:
   # Same toolchain as the Hub firmware build (harmony-hub-control release.yml)

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """samsung-tv against a fake Samsung TV: wss on 127.0.0.1:8002 (Allow prompt, token), REST on
 8001 (PowerState). Then the state reports, with a fake Hub (device list on 18089, state socket) and
-fake TVs on 127.0.0.x:8001. Usage: test_fake_samsung.py <samsung_tv binary> <work dir>"""
+fake TVs on 127.0.0.x:8001. Usage: test_fake_samsung.py <samsung_tv binary> <work dir> [keys|state]
+(only this half: they can run at the same time, each in its own network)"""
 import base64, http.server, json, os, queue, socket, sys, threading, time
 from urllib.parse import quote
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import FakeWsServer, Plugin, check, failures, wait_for  # noqa: E402
 
 BIN, WORK = sys.argv[1], sys.argv[2]
+ONLY = sys.argv[3] if len(sys.argv) > 3 else os.environ.get('PART', '')   # keys or state; both without it
 TOKEN = '11223344'
 
 
@@ -59,7 +61,9 @@ def allow():
 
 
 def on_text(c, text):
-    TV.msgs.put(json.loads(text))
+    m = json.loads(text)
+    if m['params'].get('event') != 'ed.installedApp.get':   # a TV that does not send its list of apps
+        TV.msgs.put(m)
 
 
 class Rest(http.server.BaseHTTPRequestHandler):
@@ -116,7 +120,13 @@ def key(m):
     return m and m.get('method') == 'ms.remote.control' and (m['params']['Cmd'], m['params']['DataOfCmd'])
 
 
+class Skip(Exception):
+    pass
+
+
 try:
+    if ONLY == 'state':
+        raise Skip
     p.clear_status()
     p.send('pair', 'start_pair', host='127.0.0.1', port=8002, timeout_s=20)
     time.sleep(1.0)
@@ -128,14 +138,15 @@ try:
     # pairing a 2019 TV reports neither an hdmi_via_ir setting nor the model year
     check('pairing reports no hdmi_via_ir and no model year',
           st and 'config' not in st and 'hdmi_via_ir' not in json.dumps(st) and '2019' not in st.get('message', '')
-          and st.get('message') == 'Paired: the TV allowed the Hub')
+          and st.get('message', '').startswith('Remote paired.'))
     check('pairing: token saved', open(os.path.join(p.data, 'token-127.0.0.1')).read().strip() == TOKEN)
 
     check('no hub_name from the Hub (older firmware): registered as Harmony-NG Hub',
           name_q('Harmony-NG Hub') in srv.conns[-1].path)
 
     time.sleep(1.5)
-    check('no HARMONY_HUB_SOCKET (older firmware): no device list read, no TV asked', hub_asked == 0 and TV.gets == 0)
+    check('no HARMONY_HUB_SOCKET (older firmware): the device list and the TV are asked by the pairing only',
+          hub_asked == 1 and TV.gets == 1)
 
     p.send('Home', config=cfg)
     check('tap Home -> Click KEY_HOME', key(TV.next()) == ('Click', 'KEY_HOME'))
@@ -168,7 +179,7 @@ try:
 
     p.send('app:netflix', 'press', config=cfg)
     p.send('app:netflix', 'release', config=cfg)
-    m = TV.next()
+    m = TV.next(4)
     check('app:netflix -> ed.apps.launch 3201907018807 once',
           m and m['params']['event'] == 'ed.apps.launch' and m['params']['data']['appId'] == '3201907018807'
           and TV.next(0.5) is None)
@@ -240,8 +251,9 @@ try:
     TV.power = None
     n = len(srv.conns)
     p.send('PowerOn', config=dict(cfg, mac='AA:BB:CC:00:11:33'))
+    wakes = lambda: open(p.log_path).read().count('Wake-on-LAN sent to the device')     # no MAC address in the log
     check('PowerOn on a TV asleep behind an open connection -> Wake-on-LAN',
-          wait_for(lambda: p.logged('Wake-on-LAN sent to AA:BB:CC:00:11:33'), 4) and TV.next(0.3) is None)
+          wait_for(lambda: wakes() == 1, 4) and TV.next(0.3) is None)
     TV.power = 'on'
     p.send('Up', config=cfg)
     check('the next key goes on a new connection', key(TV.next(4)) == ('Click', 'KEY_UP') and len(srv.conns) == n + 1)
@@ -250,7 +262,7 @@ try:
     off = dict(cfg, host='127.0.0.2')
     p.send('PowerOn', config=off)
     check('PowerOn on a TV off the network -> Wake-on-LAN',
-          wait_for(lambda: p.logged('Wake-on-LAN sent to AA:BB:CC:00:11:22'), 6))
+          wait_for(lambda: wakes() >= 2, 6))
 
     # an older TV: the same answer (no setting, no model year)
     TV.model = '17_FAKE_UHD'
@@ -260,8 +272,35 @@ try:
     allow()
     st = p.status()
     check('pairing a 2017 TV reports no hdmi_via_ir and no model year',
-          st and st['ok'] and 'config' not in st and st.get('message') == 'Paired: the TV allowed the Hub')
+          st and st['ok'] and 'config' not in st and st.get('message', '').startswith('Remote paired.'))
     TV.model = '19_FAKE_QTV'
+
+    # a TV set by its name: the name server is slow, or does not answer. Nothing else waits for it.
+    for kind in ('token-', 'tv-'):
+        end = '.pin' if kind == 'tv-' else ''
+        with open(os.path.join(p.data, kind + 'slow-1.test' + end), 'w') as f:
+            f.write(open(os.path.join(p.data, kind + '127.0.0.1' + end)).read())
+    while TV.next(0.2):
+        pass
+    p.send('Up', config=cfg)
+    check('a key to the TV with an address', key(TV.next(4)) == ('Click', 'KEY_UP'))
+    slow, dead, t = dict(cfg, host='slow-1.test'), dict(cfg, host='dead.test'), time.time()
+    p.send('Home', action='press', config=slow)
+    p.send('Home', action='release', config=slow)
+    p.send('Left', config=dead)
+    p.send('Right', config=cfg)
+    m = key(TV.next(4))
+    check('names are looked up: the key to the other TV does not wait (%.2f s)' % (time.time() - t), m == ('Click', 'KEY_RIGHT') and time.time() - t < 0.4)
+    m = [key(TV.next(4)), key(TV.next(4))]
+    check('then the keys to the slow name, in their order (%.1f s)' % (time.time() - t), m == [('Press', 'KEY_HOME'), ('Release', 'KEY_HOME')] and 1 < time.time() - t < 3)
+    t = time.time()
+    p.send('Up', config=slow)
+    check('the address is known now (%.2f s)' % (time.time() - t), key(TV.next(4)) == ('Click', 'KEY_UP') and time.time() - t < 0.4)
+    check('the name nobody answers for is given up', wait_for(lambda: p.logged('KEY_LEFT not sent'), 4))
+    t = time.time()
+    p.send('Left', config=dead)
+    p.send('Down', config=cfg)
+    check('and not looked up for each key', key(TV.next(4)) == ('Click', 'KEY_DOWN') and time.time() - t < 0.9)
 
     # the manifest: no infrared in the plugin; HDMI 1-4 stay plain plugin commands
     man = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'manifest.json')))
@@ -280,9 +319,18 @@ try:
     p.send('pair', 'start_pair', host='127.0.0.1', port=8002, timeout_s=20)
     st = p.status()
     check('pairing denied on the TV -> error', st and not st['ok'] and st['stage'] == 'error')
+except Skip:
+    pass
 finally:
     rc = p.stop()
 check('stops on SIGTERM', rc == 0)
+log = open(p.log_path).read()
+check('no address in the log', '127.0.0.' not in log and '.test' not in log)
+
+
+if ONLY == 'keys':
+    print('samsung-tv fake TV: %s' % ('all passed' if not failures else '%d FAILED' % len(failures)))
+    sys.exit(1 if failures else 0)
 
 
 # ---- The power state for the Hub ----
@@ -688,6 +736,8 @@ try:
 finally:
     rc = p.stop()
 check('stops on SIGTERM', rc == 0)
+log = open(p.log_path).read()
+check('no address in the log', '127.0.0.' not in log and '.test' not in log)
 
 # a Hub that says when its device list changed: read then, and seldom without a reason
 hub_devices[:] = [device('1', '127.0.0.1')]
