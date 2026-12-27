@@ -165,6 +165,10 @@ build_tv onkyo-eiscp onkyo_eiscp.c test_fake_onkyo.py
 build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 \
     -DHEARTBEAT_MS=4000 -DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 \
     -DSOURCE_GAP_MS=1000 -DFAIL_FAST_MS=1500 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve
+build_tv eversolo eversolo.c test_fake_eversolo.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 \
+    -DINPUT_POLL_MS=5000 -DHEARTBEAT_MS=4000 -DOFFLINE_POLL_MS=1000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DIDLE_MS=1500 \
+    -DWAKE_MS=6000 -DFAIL_FAST_MS=1000 -DANSWER_MS=800 -DEV_WOL_PORT=19009 '-DEV_BCAST="127.0.0.2"' \
+    -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve
 build_tv yamaha-musiccast yamaha_musiccast.c test_fake_yamaha.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DPOLL_ACTIVE_MS=30000 -DPOLL_IDLE_MS=30000 -DOFFLINE_RETRY_MS=1500
 build_tv denon-avr denon_avr.c test_fake_denon.py -DHUB_API_PORT=18089 -DINVENTORY_MS=400 -DREPORT_MIN_GAP_MS=200 -DREPORT_SETTLE_MS=50 -DHTTP_POLL_ACTIVE_MS=300 -DHTTP_POLL_IDLE_MS=1000 -DCMD_ONLY_IDLE_MS=400
 echo "[*] xbox self-check"
