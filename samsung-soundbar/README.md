@@ -156,7 +156,7 @@ change with its usual reads.
 | | |
 |---|---|
 | On a real HW-Q90R (2019, firmware 1012.6), with the plugin on a Hub | finding it, power, volume with held buttons, mute, the inputs TV, HDMI 1, HDMI 2, Bluetooth and Wi-Fi, the four sound modes by infrared, equalizer presets, bass, treble, woofer, live state, also after its own remote and with the TV switching it on and off |
-| On a HW-Q900T (2020, firmware 1022.0), by its owner, with a test build | finding it, power, volume, mute, the input TV, Bluetooth, the sound mode by infrared (8 s), equalizer presets, bass, treble, woofer, live state. Wi-Fi did not switch, also not by hand |
+| On a HW-Q900T (2020, firmware 1022.0), by its owner, with a test build | finding it, power, volume, mute, the inputs TV, HDMI 1, HDMI 2 and Bluetooth, the sound mode by infrared (8 s), equalizer presets, bass, treble, woofer. Wi-Fi did not switch, also not by hand |
 | Its API, by hand on the HW-Q90R | rear level, sleep timer, voice feedback, TV speakers |
 | The same API, by hand, by its owner | HW-Q950A (2021): reading, volume, inputs |
 | Against a simulated soundbar only | everything else, and all of IP control |
