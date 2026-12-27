@@ -52,6 +52,18 @@ A device whose state source is the plugin is read every 4 seconds (`getPlayerSta
 - `volume`, `muted`
 - `app`: what is playing. The service for a stream (Spotify, TIDAL, Chromecast, AirPlay, Roon, ...), else the input (Line In, Line In 2, Aux In, Optical, Bluetooth, HDMI, ...); `Network` for another stream the device doesn't name
 
+On a Hub that takes media fields (capability `device_state_media`, Harmony-NG 4.1.0 and later; the
+plugin asks the Hub at start and logs the answer), from the same read:
+
+- `title`, `artist`, `album`: as the device names them (the API sends the hex of their UTF-8
+  bytes; plain text from firmware that sends it so). Cut to 127 bytes; control characters become
+  spaces; LinkPlay's `unknown` for no title is `null`
+- `elapsed`, `duration`: the position and length in seconds, for a track that has a length. Radio
+  and inputs have none: `null`. The Hub counts the position on while it plays, so the plugin
+  reports a position that only ran on with the next heartbeat, and a jump (a seek) at once
+
+An older Hub gets the report without these fields, as before.
+
 ## How it works
 
 - Requests go to `https://<host>/httpapi.asp?command=...` over TLS with the Hub's shared BearSSL.
@@ -82,9 +94,9 @@ A device whose state source is the plugin is read every 4 seconds (`getPlayerSta
 - Discovery: the device is found by its address (mDNS `_linkplay._tcp` is not read).
 - Grouping (multiroom), repeat and shuffle: the LinkPlay documents disagree on `loopmode`; use
   `Raw:setPlayerCmd:loopmode:<n>` after checking the values on your device.
-- The title and artist of the track (the Hub's device state has no field for them).
+- Cover art: the Hub has no field for it yet (`getMetaInfo` gives its address, `albumArtURI`).
 
 ## Tests
 
 `test_fake_wiim.py` runs the plugin against a fake WiiM (the API over TLS, kept alive) and a fake
-Hub (device list and state socket); `scripts/run_host_tests.sh` builds and runs it.
+Hub (device list, status and state socket); `scripts/run_host_tests.sh` builds and runs it.

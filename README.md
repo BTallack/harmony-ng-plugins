@@ -10,32 +10,34 @@ This repository contains official reference plugins, curated device templates, p
 
 | Plugin | ID | Description | Device Type |
 | :--- | :--- | :--- | :--- |
-| **OpenWebif for Enigma2** | `openwebif` | Control Enigma2 receivers over local HTTP with optional Basic authentication. | `enigma2` |
-| **Roku ECP Controller** | `roku-ecp` | Control Roku streaming devices and Roku TVs over local Wi-Fi via External Control Protocol (ECP). | `roku` |
-| **PlayStation 5 BT Wake** | `ps5-wake` | Wake PlayStation 4 / PlayStation 5 consoles over Bluetooth using DualSense / DualShock emulation. | `ps5` |
-| **PlayStation 5 Remote Play** | `ps5-remote` | Control PS5 consoles over LAN (PIN pairing, DualSense holds, wake/rest, OSK typing, liberation macro). | `ps5` |
-| **PlayStation 5 (AVA1)** | `ps5-ava` | Control jailbroken PS5 consoles running `ps5upload` over AVA1 (6-digit CPace pairing, direct PPSA launch, app kill/suspend, Standby/Shutdown). | `ps5` |
-| **Nintendo Switch 2 BT Wake** | `switch2-wake` | Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 / Pro Controller 2. | `switch2` |
-| **Android TV Remote** | `android-tv` | Send directional, media, and navigation commands to Android TV and Google TV devices over local network. | `androidtv` |
-| **Samsung Smart TV (Tizen)** | `samsung-tv` | Samsung TVs from 2016: every key with holds, apps, text, power state, Wake-on-LAN. Allow-on-TV pairing. | `samsungtv` |
-| **LG webOS TV** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
-| **Sony Bravia TV** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
-| **Sony Audio Receiver (AVR)** | `sony-audio` | Sony AV receivers (STR-AN1000, STR-AZ, STR-DN) over the Audio Control API (TCP 10000): discrete power, volume, mute, slider, inputs, sound fields, multi-zone, and live two-way state. | `sonyaudio` |
-| **Onkyo / Pioneer / Integra AV Receiver (eISCP)** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state. | `onkyo` |
-| **Yamaha MusicCast Receiver** | `yamaha-musiccast` | Yamaha MusicCast receivers, soundbars, and speakers over YXC JSON REST with native UDP push events, NetUSB playback state, multi-zone, Wake-on-LAN, and SSDP discovery. | `yamahamusiccast` |
-| **Denon / Marantz AV Receiver** | `denon-avr` | Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery. | `denonavr` |
-| **Wake-on-LAN** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
-| **Apple TV (Companion Link)** | `apple-tv` | Apple TV HD & 4K (tvOS 13+): remote keys with holds, apps, power, Wake-on-LAN. 4-digit PIN pairing & mDNS port discovery. | `appletv` |
-| **Sonos (UPnP)** | `sonos-upnp` | Sonos speakers (S1 and S2) over local UPnP: volume that ramps while the key is held, rooms by name with group routing, My Sonos favourites, line-in and TV, grouping, play modes, sleep timer, sound settings. | `sonos` |
-| **Music Assistant** | `music-assistant` | Any Music Assistant player: play, pause, skip, seek, volume that ramps while the key is held, and state reports. Play resumes after a long pause. | `musicassistant` |
-| **[Amazon Fire TV Remote](fire-tv/)** | `fire-tv` | Fire TV sticks, cubes and Fire TV Edition sets (Insignia, Toshiba, ...) over the local remote service: 4-digit PIN pairing, navigation, playback, apps, text, wake (experimental; replaces `insignia-fire-tv`, see [`fire-tv/README.md`](fire-tv/README.md) to move). | `firetv` |
-| **[Android ADB Remote](android-adb/)** | `android-adb` | Android TV, Google TV, Fire TV and other Android devices over ADB (TCP port 5555): keys, long presses, apps, text, shell, Wake-on-LAN. Allow-on-device pairing (experimental). | `androidadb` |
-| **[Sky Q](sky-q/)** | `sky-q` | Sky Q receivers (DE/UK) over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006), power state for the Hub. | `sky_q` |
-| **[WiiM / LinkPlay](wiim/)** | `wiim` | WiiM streamers and speakers and other LinkPlay devices over the local HTTP API (HTTPS): play, pause, skip, volume that steps while the key is held, mute, presets 1-12, inputs, state for the Hub (playing, volume, mute, source). | `wiim` |
-| **[MantelMount MM860 (UDP)](mantelmount-udp/)** | `mantelmount-udp` | MantelMount MM860 TV mounts over the local network (UDP port 81): recall Home and saved positions M1-M9, jog, save positions. | `mantelmount` |
-| **[Xbox](xbox/)** | `xbox` | Xbox consoles over the local network, without an account: on or off for the Hub, the running app and media keys. Power and the controller buttons stay on infrared. | `xbox` |
-| **[HDMI-CEC](hdmi-cec/)** | `hdmi-cec` | TVs, receivers and players over the HDMI port of a Raspberry Pi or other Linux system running harmony-ng (not a Hub): power with real power state, inputs by HDMI address, one-step volume with the receiver's real volume, navigation keys. | `hdmicec` |
-| **[Matter bridge](harmony-matter/)** | `harmony-matter` | The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the smart-home keys of a Companion, Elite or Ultimate Home as Matter buttons, with no cloud (uncertified). | `matter-buttons` |
+| **[OpenWebif for Enigma2](openwebif/README.md)** | `openwebif` | Control Enigma2 receivers over local HTTP with optional Basic authentication. | `enigma2` |
+| **[Roku ECP Controller](roku-ecp/README.md)** | `roku-ecp` | Control Roku streaming devices and Roku TVs over local Wi-Fi via External Control Protocol (ECP). | `roku` |
+| **[PlayStation 5 BT Wake](ps5-wake/README.md)** | `ps5-wake` | Wake PlayStation 4 / PlayStation 5 consoles over Bluetooth using DualSense / DualShock emulation. | `ps5` |
+| **[PlayStation 5 Remote Play](ps5-remote/README.md)** | `ps5-remote` | Control PS5 consoles over LAN (PIN pairing, DualSense holds, wake/rest, OSK typing, liberation macro). | `ps5` |
+| **[PlayStation 5 (AVA1)](ps5-ava/README.md)** | `ps5-ava` | Control jailbroken PS5 consoles running `ps5upload` over AVA1 (6-digit CPace pairing, direct PPSA launch, app kill/suspend, Standby/Shutdown). | `ps5` |
+| **[Nintendo Switch 2 BT Wake](switch2-wake/README.md)** | `switch2-wake` | Wake a Nintendo Switch 2 from sleep with the Bluetooth LE wake advertisement of a paired Joy-Con 2 / Pro Controller 2. | `switch2` |
+| **[Android TV Remote](android-tv/README.md)** | `android-tv` | Send directional, media, and navigation commands to Android TV and Google TV devices over local network. | `androidtv` |
+| **[Samsung Smart TV (Tizen)](samsung-tv/README.md)** | `samsung-tv` | Samsung TVs from 2016: every key with holds, apps, text, power state, Wake-on-LAN. Allow-on-TV pairing. | `samsungtv` |
+| **[LG webOS TV](lg-webos/README.md)** | `lg-webos` | LG TVs from 2014: buttons, volume, inputs, apps, text, power, Wake-on-LAN. Accept-on-TV pairing. | `lgwebos` |
+| **[Sony Bravia TV](sony-bravia/README.md)** | `sony-bravia` | Sony Bravia TVs from 2013 over IP control with a pre-shared key: IRCC keys, power, inputs, volume. | `sonybravia` |
+| **[Sony Audio Receiver (AVR)](sony-audio/README.md)** | `sony-audio` | Sony AV receivers (STR-AN1000, STR-AZ, STR-DN) over the Audio Control API (TCP 10000): discrete power, volume, mute, slider, inputs, sound fields, multi-zone, and live two-way state. | `sonyaudio` |
+| **[Onkyo / Pioneer / Integra AV Receiver (eISCP)](onkyo-eiscp/README.md)** | `onkyo-eiscp` | Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state. | `onkyo` |
+| **[Yamaha MusicCast Receiver](yamaha-musiccast/README.md)** | `yamaha-musiccast` | Yamaha MusicCast receivers, soundbars, and speakers over YXC JSON REST with native UDP push events, NetUSB playback state, multi-zone, Wake-on-LAN, and SSDP discovery. | `yamahamusiccast` |
+| **[Denon / Marantz AV Receiver](denon-avr/README.md)** | `denon-avr` | Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery. | `denonavr` |
+| **[Wake-on-LAN](wol/README.md)** | `wol` | Wake PCs, NAS, TVs and consoles: a Wake-on-LAN device, or `PLUGIN:wol:<MAC>` on any device. Find MAC from the IP. | `wol` |
+| **[Apple TV (Companion Link)](apple-tv/README.md)** | `apple-tv` | Apple TV HD & 4K (tvOS 13+): remote keys with holds, apps, power, Wake-on-LAN. 4-digit PIN pairing & mDNS port discovery. | `appletv` |
+| **[Sonos (UPnP)](sonos-upnp/README.md)** | `sonos-upnp` | Sonos speakers (S1 and S2) over local UPnP: volume that ramps while the key is held, rooms by name with group routing, My Sonos favourites, line-in and TV, grouping, play modes, sleep timer, sound settings. | `sonos` |
+| **[Music Assistant](music-assistant/README.md)** | `music-assistant` | Any Music Assistant player: play, pause, skip, seek, volume that ramps while the key is held, and state reports. Play resumes after a long pause. | `musicassistant` |
+| **[Amazon Fire TV Remote](fire-tv/README.md)** | `fire-tv` | Fire TV sticks, cubes and Fire TV Edition sets (Insignia, Toshiba, ...) over the local remote service: 4-digit PIN pairing, navigation, playback, apps, text, wake (experimental; replaces `insignia-fire-tv`, see [`fire-tv/README.md`](fire-tv/README.md) to move). | `firetv` |
+| **[Android ADB Remote](android-adb/README.md)** | `android-adb` | Android TV, Google TV, Fire TV and other Android devices over ADB (TCP port 5555): keys, long presses, apps, text, shell, Wake-on-LAN. Allow-on-device pairing (experimental). | `androidadb` |
+| **[Sky Q](sky-q/README.md)** | `sky-q` | Sky Q receivers (DE/UK) over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006), power state for the Hub. | `sky_q` |
+| **[WiiM / LinkPlay](wiim/README.md)** | `wiim` | WiiM streamers and speakers and other LinkPlay devices over the local HTTP API (HTTPS): play, pause, skip, volume that steps while the key is held, mute, presets 1-12, inputs, state for the Hub (playing, volume, mute, source). | `wiim` |
+| **[Eversolo](eversolo/README.md)** | `eversolo` | Eversolo streamers (DMP-A6, DMP-A8 Gen 2, DMP-A10; other models untested) over the local HTTP API: Wake-on-LAN and power off, play, pause, skip, volume keys, mute, inputs, screen, navigation keys, state for the Hub (playing, volume, mute, input). | `eversolo` |
+| **[MantelMount MM860 (UDP)](mantelmount-udp/README.md)** | `mantelmount-udp` | MantelMount MM860 TV mounts over the local network (UDP port 81): recall Home and saved positions M1-M9, jog, save positions. | `mantelmount` |
+| **[Xbox](xbox/README.md)** | `xbox` | Xbox consoles over the local network, without an account: on or off for the Hub, the running app and media keys. Power and the controller buttons stay on infrared. | `xbox` |
+| **[HDMI-CEC](hdmi-cec/README.md)** | `hdmi-cec` | TVs, receivers and players over the HDMI port of a Raspberry Pi or other Linux system running harmony-ng (not a Hub): power with real power state, inputs by HDMI address, one-step volume with the receiver's real volume, navigation keys. | `hdmicec` |
+| **[Matter bridge](harmony-matter/README.md)** | `harmony-matter` | The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the smart-home keys of a Companion, Elite or Ultimate Home as Matter buttons, with no cloud (uncertified). | `matter-buttons` |
+| **[Weather](weather/README.md)** | `weather` | The weather of a town from [Open-Meteo](https://open-meteo.com) (no account), as device state: now, the next 6 hours, the next 5 days. For the Weather app on the touchscreen remotes. | `weather` |
 
 ---
 
@@ -80,12 +82,14 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
 ├── sky-q/                       # Sky Q network remote, discrete power, mock box test
 ├── wiim/                        # WiiM / LinkPlay HTTP API plugin, test against a fake WiiM
+├── eversolo/                    # Eversolo HTTP API plugin, test against a fake Eversolo
 ├── music-assistant/             # Music Assistant plugin source, manifest & test against a fake server
 ├── mantelmount-udp/             # MantelMount MM860 UDP plugin, test against a fake mount
 ├── xbox/                        # Xbox state, app and media keys (SmartGlass), self-check and fake console test
 ├── hdmi-cec/                    # HDMI-CEC plugin (Linux only), test against a fake CEC bus
 ├── wol/                         # Wake-on-LAN plugin
 ├── harmony-matter/              # Matter bridge (Rust), test against a fake Hub
+├── weather/                     # Weather from Open-Meteo for the remotes' Weather app, test against a fake Open-Meteo
 ├── common/                      # Shared headers: plugin.h, events.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h, net_up.h,
 │                                #   samsung_ipc.h, upnp_volume.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)

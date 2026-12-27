@@ -1,0 +1,73 @@
+{
+  "id": "eversolo",
+  "name": "Eversolo",
+  "version": "0.1.0",
+  "min_harmony_version": "4.0.0",
+  "author": "guyp2k",
+  "description": "Eversolo streamers (tested on DMP-A6, DMP-A8 Gen 2 and DMP-A10) over their local HTTP API: Wake-on-LAN and power off, play, pause, skip, volume keys that go on while held, mute, inputs, screen on and off, navigation keys, and the device's state (playing, volume, mute, input).",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/eversolo",
+  "entrypoint": "bin/eversolo",
+  "files": [
+    "manifest.json",
+    "bin/eversolo"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": true,
+    "timeout_s": 10,
+    "title": "Check the Eversolo",
+    "button_label": "Check",
+    "host_label": "Eversolo IP Address",
+    "instructions": "Turn the Eversolo on, enter its IP address (on its screen: Settings, Network), then press Check. This also reads the MAC address that PowerOn needs."
+  },
+  "device_definition": {
+    "device_type": "eversolo",
+    "display_name": "Eversolo Streamer",
+    "config_fields": [
+      { "key": "host", "label": "IP Address", "type": "string", "placeholder": "192.168.1.60" },
+      { "key": "mac", "label": "MAC Address for PowerOn (Check fills it in)", "type": "string", "placeholder": "AA:BB:CC:DD:EE:FF" },
+      { "key": "max_volume", "label": "Maximum volume in % for the volume up key (100: no limit)", "type": "number", "default": 100 },
+      { "key": "port", "label": "Port", "type": "number", "default": 9529 }
+    ],
+    "default_commands": [
+      { "name": "PowerOn", "keyCode": "PLUGIN:eversolo:PowerOn" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:eversolo:PowerOff" },
+      { "name": "VolumeUp", "keyCode": "PLUGIN:eversolo:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:eversolo:VolumeDown" },
+      { "name": "MuteToggle", "keyCode": "PLUGIN:eversolo:MuteToggle" },
+      { "name": "MuteOn", "keyCode": "PLUGIN:eversolo:MuteOn" },
+      { "name": "MuteOff", "keyCode": "PLUGIN:eversolo:MuteOff" },
+      { "name": "PlayPause", "keyCode": "PLUGIN:eversolo:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:eversolo:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:eversolo:Pause" },
+      { "name": "Next", "keyCode": "PLUGIN:eversolo:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:eversolo:Previous" },
+      { "name": "InputInternal", "keyCode": "PLUGIN:eversolo:InputInternal" },
+      { "name": "InputBluetooth", "keyCode": "PLUGIN:eversolo:InputBluetooth" },
+      { "name": "InputUsb", "keyCode": "PLUGIN:eversolo:InputUsb" },
+      { "name": "InputOptical", "keyCode": "PLUGIN:eversolo:InputOptical" },
+      { "name": "InputCoax", "keyCode": "PLUGIN:eversolo:InputCoax" },
+      { "name": "InputArc", "keyCode": "PLUGIN:eversolo:InputArc" },
+      { "name": "ScreenOn", "keyCode": "PLUGIN:eversolo:ScreenOn" },
+      { "name": "ScreenOff", "keyCode": "PLUGIN:eversolo:ScreenOff" }
+    ],
+    "optional_commands": [
+      { "name": "InputOptical2", "keyCode": "PLUGIN:eversolo:InputOptical2" },
+      { "name": "InputCoax2", "keyCode": "PLUGIN:eversolo:InputCoax2" },
+      { "name": "InputRca", "keyCode": "PLUGIN:eversolo:InputRca" },
+      { "name": "InputRca2", "keyCode": "PLUGIN:eversolo:InputRca2" },
+      { "name": "InputXlr", "keyCode": "PLUGIN:eversolo:InputXlr" },
+      { "name": "DirectionUp", "keyCode": "PLUGIN:eversolo:DirectionUp" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:eversolo:DirectionDown" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:eversolo:DirectionLeft" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:eversolo:DirectionRight" },
+      { "name": "Select", "keyCode": "PLUGIN:eversolo:Select" },
+      { "name": "Back", "keyCode": "PLUGIN:eversolo:Back" },
+      { "name": "Home", "keyCode": "PLUGIN:eversolo:Home" },
+      { "name": "Menu", "keyCode": "PLUGIN:eversolo:Menu" },
+      { "name": "Info", "keyCode": "PLUGIN:eversolo:Info" },
+      { "name": "Reboot", "keyCode": "PLUGIN:eversolo:Reboot" }
+    ]
+  }
+}

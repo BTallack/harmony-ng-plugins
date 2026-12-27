@@ -41,8 +41,12 @@ CI builds and tests it with the other plugins, so it stays correct.
 
 ## Rules of the Hub
 
-- Stay in the foreground: the Hub starts the binary, restarts it when it exits, stops it with
-  SIGTERM. No fork into the background, no pid file.
+- Stay in the foreground: the Hub starts the binary, restarts it when it exits (not with
+  `"on_demand": true`), stops it with SIGTERM. No fork into the background, no pid file.
+- A plugin for occasional one-shot commands (a wake) can set `"on_demand": true` in
+  `manifest.json`: the Hub starts it for each command or pairing. Leave the event loop after that
+  one when `plg_is_on_demand()` is 1, and keep the loop when it is 0 (an older Hub runs the plugin
+  all the time). Not together with `"events"`: the Hub refuses such a manifest.
 - One `poll()` loop is the smallest design (threads work on the Linux 6.18 Hub system, but
   every thread costs RAM). Network calls with short timeouts: the socket queue fills while the
   plugin waits.
