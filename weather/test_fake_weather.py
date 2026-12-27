@@ -210,6 +210,18 @@ elif PART == 'places':
     check('a second Refresh right after it is answered but fetches nothing', answer('a2').get('ok') is True and (time.sleep(.5), len(forecasts()))[1] == n + 1)
     check('but the weather is reported again, changed: the Hub sends events for changes only',
           bool(wait_for(lambda: last()['artist'] != old and last()['artist'].rsplit(' ', 1)[0].split(' ', 2)[2] == old.rsplit(' ', 1)[0].split(' ', 2)[2], 3)))
+    place(dev('12,22'), dev('13,23', i='22'))
+    check('a second place is reported too', bool(wait_for(lambda: last('22') and last('22')['available'], 6)))
+    time.sleep(.7)
+    count = lambda i: (last(i).get('artist') or '').split(' ')[-1]  # '' while there is no weather
+    p.send('Refresh', device_id='21', id='a4')  # both are fetched again, so neither gets too old below
+    two = count('22')
+    p.send('Refresh', device_id='22', id='a5')
+    wait_for(lambda: count('22') not in ('', two), 5)  # a report can take 2.1 s: 1.1 s between two, 1 s of poll()
+    one, two = count('21'), count('22')
+    p.send('Refresh', device_id='21', id='a6')
+    check('Refresh of one place changes its report', bool(one and wait_for(lambda: count('21') not in ('', one), 5)))
+    check('and not that of the other', bool(two) and count('22') in ('', two))
     p.send('Refresh', device_id='99', id='a3')
     check('Refresh of a device that is not there is refused', answer('a3').get('ok') is False)
     check('an unknown command does no harm', (p.send('Nonsense', device_id='21'), time.sleep(.2), p.proc.poll())[2] is None)

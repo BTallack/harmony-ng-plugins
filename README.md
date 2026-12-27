@@ -81,13 +81,13 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 ├── sonos-upnp/                  # Sonos UPnP plugin source, manifest & test against a fake Sonos
 ├── sky-q/                       # Sky Q network remote, discrete power, mock box test
 ├── wiim/                        # WiiM / LinkPlay HTTP API plugin, test against a fake WiiM
-├── weather/                     # Weather from Open-Meteo for the remotes' Weather app, test against a fake Open-Meteo
 ├── music-assistant/             # Music Assistant plugin source, manifest & test against a fake server
 ├── mantelmount-udp/             # MantelMount MM860 UDP plugin, test against a fake mount
 ├── xbox/                        # Xbox state, app and media keys (SmartGlass), self-check and fake console test
 ├── hdmi-cec/                    # HDMI-CEC plugin (Linux only), test against a fake CEC bus
 ├── wol/                         # Wake-on-LAN plugin
 ├── harmony-matter/              # Matter bridge (Rust), test against a fake Hub
+├── weather/                     # Weather from Open-Meteo for the remotes' Weather app, test against a fake Open-Meteo
 ├── common/                      # Shared headers: plugin.h, events.h, wol.h, tls.h (Hub BearSSL), ws.h, hub_devices.h
 ├── template/                    # A plugin to copy (built and tested by CI, never released)
 ├── build_plugins.sh             # Builds every plugin for the Hub and packages dist/*.tar.gz

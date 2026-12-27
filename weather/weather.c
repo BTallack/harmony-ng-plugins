@@ -36,7 +36,7 @@
 #define FIELD 128
 
 typedef struct {
-    int used, seen, celsius, fails, have_pos;
+    int used, seen, celsius, fails, have_pos, count; /* count: Refresh commands, so that each changes the report */
     char id[64], place[96], label[64];
     char lat[16], lon[16], town[64];
     uint64_t next, got; /* when to fetch, when the last good answer came (0: none) */
@@ -44,7 +44,7 @@ typedef struct {
 } place_t;
 
 static place_t s_places[PLACES];
-static int s_fd, s_changed, s_listed, s_count;
+static int s_fd, s_changed, s_listed;
 static char s_out[128];
 
 /* ---- JSON: only what Open-Meteo's answers need ---- */
@@ -339,7 +339,7 @@ static void end_fetch(void) {
     uint64_t now = plg_mono_ms();
     if (now - s_started > FETCH_MAX_MS) kill(s_pid, SIGKILL);
     pid_t r = waitpid(s_pid, &status, WNOHANG);
-    if (r == 0) return;
+    if (r == 0 || (r < 0 && errno == EINTR)) return;
     s_pid = 0;
     place_t *w = s_for;
     /* the device was removed or moved to another town while the answer was on its way */
@@ -401,7 +401,7 @@ static void report(void) {
             n += (size_t)snprintf(all + n, sizeof(all) - n,
                                   "%s{\"device\":\"%s\",\"available\":true,\"power\":\"unknown\",\"app\":\"%s\",\"title\":\"%s\","
                                   "\"artist\":\"%s %d\",\"album\":\"%s\"}",
-                                  n > 1 ? "," : "", id, app, w->title, w->artist, s_count, w->album);
+                                  n > 1 ? "," : "", id, app, w->title, w->artist, w->count, w->album);
         else
             n += (size_t)snprintf(all + n, sizeof(all) - n, "%s{\"device\":\"%s\",\"available\":false,\"power\":\"unknown\"}",
                                   n > 1 ? "," : "", id);
@@ -421,7 +421,7 @@ static void handle(const char *buf) {
         place_t *w = &s_places[i];
         if (!w->used || strcmp(w->id, m.device_id) != 0) continue;
         if (!w->got || now - w->got >= REFRESH_MS) w->next = now;
-        s_count = (s_count + 1) % 100;
+        w->count = (w->count + 1) % 100;
         s_changed = 1;
         plg_reply(s_fd, &m, 1, NULL);
         return;
