@@ -83,7 +83,11 @@ PLG_FN int ws_connect(ws_t *w, const char *host, int port, const char *path, tls
     if (strncmp(hdr, "HTTP/1.1 101", 12) != 0) {
         char *eol = strpbrk(hdr, "\r\n");
         if (eol) *eol = '\0';
+#ifdef PRIVATE_LOG /* a plugin whose log has no address, MAC address or token (behind the "?") */
+        printf("[-] WebSocket upgrade on port %d refused: '%s'\n", port, hdr);
+#else
         printf("[-] WebSocket upgrade on %s:%d%s refused: '%s'\n", host, port, path, hdr);
+#endif
         ws_close(w);
         return -1;
     }

@@ -68,7 +68,10 @@ class FakeWsServer:
 
     def _accept(self):
         while True:
-            raw, _ = self.srv.accept()
+            try:
+                raw, _ = self.srv.accept()
+            except OSError:     # a test closed it
+                return
             threading.Thread(target=self._serve, args=(raw,), daemon=True).start()
 
     def _serve(self, raw):

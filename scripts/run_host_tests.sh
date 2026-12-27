@@ -125,9 +125,20 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/android-adb/test_android_adb.c" "$LIB" -o "$WORK/adb_selfcheck"
 "$WORK/adb_selfcheck" "$WORK/adb_selfcheck_data"
 build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000 -DHID_RETRY_MS=2000
-build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500 -DHUB_API_PORT=18089 -DINVENTORY_MS=500 -DPOLL_MS=400 \
-    -DPOLL_SILENT_MS=800 -DPOLL_FAST_MS=150 -DFAST_FOR_MS=2500 -DPOLL_WAIT_MS=500 -DLOOKUP_AGAIN_MS=1500 -DHEARTBEAT_MS=2500 \
-    -DHOLD_REPORT_MS=1800 -DTELL_AFTER_MS=800 -include "$ROOT/samsung-tv/test_net.h"
+TV=(-DIDLE_PING_MS=1500 -DHUB_API_PORT=18089 -DINVENTORY_MS=500 -DPOLL_MS=400 -DPOLL_SILENT_MS=800 -DPOLL_FAST_MS=150
+    -DFAST_FOR_MS=2500 -DPOLL_WAIT_MS=500 -DLOOKUP_AGAIN_MS=1500 -DHEARTBEAT_MS=2500 -DHOLD_REPORT_MS=1800 -DSTILL_MS=1000
+    -include "$ROOT/samsung-tv/test_net.h")
+PART=keys build_tv samsung-tv samsung_tv.c test_fake_samsung.py "${TV[@]}"
+PART=state build_tv samsung-tv samsung_tv.c test_fake_samsung.py "${TV[@]}"
+build_tv samsung-tv samsung_tv.c test_ip_control.py -DHUB_API_PORT=18089
+build_tv samsung-tv samsung_tv.c test_commands.py -DHUB_API_PORT=18089 -DIPC_REST_MS=2000
+build_tv samsung-tv samsung_tv.c test_apps.py -DHUB_API_PORT=18089 -DINVENTORY_MS=500 -DPOLL_MS=400 -DHEARTBEAT_MS=2500 -DHOLD_REPORT_MS=1800 \
+    -DPOLL_SILENT_MS=800 -DPOLL_FAST_MS=150 -DFAST_FOR_MS=2500 -DREAD_MS=1000 -DREAD_SOON_MS=300 -DLIST_OLD_MS=1500 -DIPC_REST_MS=2000
+build_tv samsung-tv samsung_tv.c test_events.py -DHUB_API_PORT=18089 -DHEARTBEAT_MS=60000 -DPOLL_MS=20000 -DPOLL_SILENT_MS=20000 -DPOLL_FAST_MS=500 -DFAST_FOR_MS=15000 -DREAD_MS=60000
+build_tv samsung-tv samsung_tv.c test_wake.py -DHUB_API_PORT=18089 -DWAKE_FOR_MS=12000
+build_tv samsung-tv samsung_tv.c test_state.py -DHUB_API_PORT=18089 -DINVENTORY_MS=500 -DPOLL_MS=400 -DPOLL_SILENT_MS=800 \
+    -DPOLL_FAST_MS=150 -DFAST_FOR_MS=2500 -DPOLL_WAIT_MS=500 -DHEARTBEAT_MS=2500 -DHOLD_REPORT_MS=1800 -DREAD_MS=1000 \
+    -DREAD_SOON_MS=300 -DIPC_REST_MS=2000 -DUPNP_SEARCH_MS=1000 '-DSSDP_ADDR="127.0.0.1"' -DSSDP_PORT=19900
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
 echo "[*] sonos-upnp self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/sonos-upnp/test_sonos_upnp.c" -o "$WORK/sonos_upnp_selfcheck"
