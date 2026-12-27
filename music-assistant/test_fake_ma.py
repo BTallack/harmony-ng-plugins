@@ -384,6 +384,13 @@ check('resumed, the position not sent anew: the pause does not count', wait_for(
 time.sleep(4)
 plays(state='paused', **held)
 check('paused, not sent anew: it does not fall back', wait_for(lambda: state('8', playing='paused'), 5) and 80 <= now()['elapsed'] <= 86)
+was = now()['elapsed']
+for _ in range(4):
+    plays(**held)
+    time.sleep(0.9)
+    plays(state='paused', **held)
+    time.sleep(0.1)
+check('paused and resumed often, not sent anew: no time gets lost', wait_for(lambda: state('8', playing='paused') and 3 <= now()['elapsed'] - was <= 5, 5))
 plays(state='paused', title='T', elapsed_time=90, elapsed_time_last_updated=time.time(), duration=200)
 wait_for(lambda: state('8', playing='paused', elapsed=90), 5)
 at = time.time()

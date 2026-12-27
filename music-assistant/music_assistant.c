@@ -374,7 +374,7 @@ static void media_update(player_t *p, const char *obj) {
 
 /* The position now, -1 when not known. At least the time since it came has gone by: the Hub's clock
  * can be unset, or behind the server's. */
-static long position(const player_t *p) {
+static double position(const player_t *p) {
     double pos = p->pos, gone = utc() - p->pos_at, here = (double)(plg_mono_ms() - p->pos_rx) / 1000;
     if (gone < here) gone = here;
     if (p->hold >= 0) {
@@ -383,7 +383,7 @@ static long position(const player_t *p) {
     }
     if (pos >= 0 && strcmp(p->playing, "playing") == 0) pos += gone;
     if (p->duration >= 0 && pos > (double)p->duration) pos = (double)p->duration;
-    return pos >= 0 && pos < 2e9 ? (long)pos : -1;
+    return pos >= 0 && pos < 2e9 ? pos : -1;
 }
 
 /* What the message says of a player; a key that is missing (cut off) leaves what was known. event: it
@@ -403,7 +403,7 @@ static void player_update(player_t *p, const char *obj, int event) {
         if (v[0]) set_int(&p->muted[i], tri(v));
     }
     double pos = p->pos, at = p->pos_at;
-    long was = position(p);
+    double was = position(p);
     media_update(p, obj);
     top_str(obj, "playback_state", v, sizeof(v));
     if (!v[0]) return;
@@ -412,8 +412,8 @@ static void player_update(player_t *p, const char *obj, int event) {
         s_dirty = 1;
         /* The server's queue follows the player with a delay. A player that starts now can come with the
          * time of its pause, which is no playing time, and one that stops with the position from before. */
-        if (p->playing[0] && event && strcmp(v, "playing") == 0) p->hold = p->pos;
-        else if (p->playing[0] && pos == p->pos && at == p->pos_at) p->hold = (double)was;
+        if (p->playing[0] && pos == p->pos && at == p->pos_at) p->hold = was;
+        else if (p->playing[0] && event && strcmp(v, "playing") == 0) p->hold = p->pos;
         p->hold_rx = plg_mono_ms();
     }
     snprintf(p->playing, sizeof(p->playing), "%.7s", v);
@@ -831,7 +831,7 @@ static void state_report(int fd) {
         }
         size_t keep = 0; /* an entry of this plugin is at most 130 bytes and its id, escaped */
         for (int j = i + 1; j < s_ndev; j++) keep += 130 + 2 * strlen(s_dev[j].id);
-        hub_state_add_media(&st, &(hub_media_t){p->title, p->artist, p->album, position(p), p->duration}, keep);
+        hub_state_add_media(&st, &(hub_media_t){p->title, p->artist, p->album, (long)position(p), p->duration}, keep);
     }
     s_reported = plg_mono_ms();
     s_dirty = 0;
