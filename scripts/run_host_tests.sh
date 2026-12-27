@@ -122,7 +122,7 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
 build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000 -DHID_RETRY_MS=2000
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500 -DHUB_API_PORT=18089 -DINVENTORY_MS=500 -DPOLL_MS=400 \
     -DPOLL_SILENT_MS=800 -DPOLL_FAST_MS=150 -DFAST_FOR_MS=2500 -DPOLL_WAIT_MS=500 -DLOOKUP_AGAIN_MS=1500 -DHEARTBEAT_MS=2500 \
-    -DHOLD_REPORT_MS=1800 -include "$ROOT/samsung-tv/test_net.h"
+    -DHOLD_REPORT_MS=1800 -DTELL_AFTER_MS=800 -include "$ROOT/samsung-tv/test_net.h"
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
 echo "[*] sonos-upnp self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/sonos-upnp/test_sonos_upnp.c" -o "$WORK/sonos_upnp_selfcheck"
