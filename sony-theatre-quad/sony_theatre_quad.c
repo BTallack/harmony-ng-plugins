@@ -1139,7 +1139,7 @@ static void report(void) {
         tquad_t *d = &s_devs[i];
         if (!d->state_plugin) continue; /* the Hub refuses it */
         /* connected and not read yet: a moment later there is more to say */
-        if (d->sock >= 0 && (d->connecting || d->power < 0) && !d->lost) return;
+        if (d->sock >= 0 && (d->connecting || d->power < 0) && !d->lost) continue;
         /* only a read that still counts reports "off". One notified and not read yet: "on" as before, not for long */
         int power = d->off_unread == 1 ? 1 : d->power;
         if (power == 0 && (!d->off_read || now - d->off_read_ms > OFF_FRESH_MS)) power = -1;
