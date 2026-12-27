@@ -304,8 +304,11 @@ def sound():
 
 def state():
     bar = FakeWam()
+    bar.feature['usb'] = ''     # its list does not say whether it has that input
     start('s', [device('1', inputs=[{'name': 'Sky', 'command': 'Watch'}, {'name': 'HDMI 2'}, {'name': 'eARC'}, {'name': 'TV speakers', 'command': 'Spk'}],
-                       commands=[key('Watch', 'InputHDMI1'), key('Spk', 'InputTVSpeakers')]), device('2'), device('3', '127.0.0.9'), device('4', source='assumed')])
+                       commands=[key('Watch', 'InputHDMI1'), key('Spk', 'InputTVSpeakers')]), device('2'), device('3', '127.0.0.9'), device('4', source='assumed'),
+                device('5', inputs=[{'name': 'HDMI 1', 'command': 'InputHDMI1'}]),
+                device('6', inputs=[{'name': 'HDMI 1', 'command': 'InputHDMI1'}, {'name': 'TV', 'command': 'input:avsource'}])])
     check('everything known', now(power='on', input='eARC', volume=0.09, muted=False, available=True) and now('2', input='InputTV'))
     check('one event connection, with an ID of its own', wait_for(lambda: len(bar.events) == 1, 3) and 'mobileUUID: ' in bar.heads[0])
     check('nobody at the other address: not available', now('3', available=False, power='unknown'))
@@ -328,6 +331,47 @@ def state():
     check('TV speakers: that counts, not the input', now(input='TV speakers') and now('2', input='InputTVSpeakers'))
     send('InputTV')
     check('and back', now(input='eARC', playing=None))
+    # the input it is on already: a HW-Q900T does not answer then
+    bar.same_silent = True
+    check('InputHDMI1', send('InputHDMI1') is True and now('5', input='HDMI 1'))
+    t = time.time()
+    check('again: answered at once, and not sent', send('InputHDMI1') is True and send.took < 0.3 and bar.sets(t) == [])
+    bar.silent.add('GetFunc')
+    threading.Timer(0.4, bar.silent.remove, ['GetFunc']).start()
+    t = time.time()
+    check('no answer to the look: it looks once more', send('InputHDMI1') is True and send.took < 1.5 and bar.sets(t) == [])
+    r = send('InputUSB')
+    bar.set('function', 'usb', 'Func')
+    time.sleep(0.3)
+    ok = send('InputUSB')
+    bar.set('function', 'hdmi1', 'Func')
+    time.sleep(0.3)
+    check('an input that did nothing, worked, did nothing: not stored', says(r, 'did not switch') and ok is True
+          and says(send('InputUSB'), 'did not switch') and 'usb' not in missing())
+    bar.function = 'optical'    # its event got lost
+    check('not on it any more: sent', send('InputHDMI1') is True and bar.function == 'hdmi1')
+    # with the TV off that soundbar goes to the TV speakers by itself, and stays on its input
+    bar.set('mode', 'hdmitvspeaker', 'SpeakerStatus')
+    check('TV speakers that are not in the list: the input it is on', now('2', input='InputTVSpeakers') and now('5', input='HDMI 1'))
+    check('in the list as input:avsource', now('6', input='TV'))
+    t = time.time()
+    check('the same input is sent then', send('InputHDMI1') is True and ('SetFunc', {'function': 'hdmi1'}) in bar.sets(t))
+    bar.set('mode', 'normal', 'SpeakerStatus')
+    bar.set('powerStatus', 0, 'PowerStatus')
+    check('off', now(power='off'))
+    t = time.time()
+    send('InputHDMI1')
+    check('off, on the same input: sent, it switches the soundbar on', ('SetFunc', {'function': 'hdmi1'}) in bar.sets(t))
+    bar.set('powerStatus', 1, 'PowerStatus')
+    time.sleep(0.3)     # it knows, and JUST_ON_MS is not over
+    t = time.time()
+    send('InputHDMI1')
+    check('just switched on: sent', ('SetFunc', {'function': 'hdmi1'}) in bar.sets(t))
+    time.sleep(1)
+    t = time.time()
+    check('later: not sent', now(power='on', input='Sky') and send('InputHDMI1') is True and bar.sets(t) == [])
+    bar.same_silent = False
+    check('back to the TV input', send('InputTV') is True and now(input='eARC') and now('5', input=None))
     bar.set('powerStatus', 0, 'PowerStatus')
     check('off by its own remote', now(power='off', input=None, volume=None))
     bar.volume = 17
