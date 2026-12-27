@@ -74,12 +74,16 @@ static int input_command(const char *cmd) {
     return plg_prefix(cmd, "input:") || (plg_prefix(cmd, "Input") && input_act(cmd));
 }
 
+/* The sound comes from the speakers of the TV */
+static int on_tv_speakers(const bar_t *b) {
+    return b->cur[F_SPEAKER][0] && !plg_streq(b->cur[F_SPEAKER], "normal");
+}
+
 /* The input the soundbar is on is the one this command selects */
-static int input_is(const bar_t *b, const char *cmd) {
+static int input_is(const bar_t *b, const char *cmd, int tv_speakers) {
     const char *now = b->cur[F_INPUT];
     const act_t *a = input_act(cmd);
-    int tv_speakers = b->cur[F_SPEAKER][0] && !plg_streq(b->cur[F_SPEAKER], "normal");
-    if (a && a->kind == K_TVSPEAKERS) return tv_speakers;
+    if ((a && a->kind == K_TVSPEAKERS) || plg_streq(cmd, "input:avsource")) return tv_speakers;
     if (tv_speakers || !now[0]) return 0;
     if (plg_prefix(cmd, "input:")) return plg_streq(cmd + 6, now);
     if (!a) return 0;
@@ -213,6 +217,14 @@ static int run_set(bar_t *b, job_t *j) {
         if (j->fn != F_SOUND || !job_sound(b)) job_end(b, 0, no_way(b, j->fn));
         return 1;
     }
+    /* on this input already: a HW-Q900T does not answer then, so look first, once. Sent anyway on the TV
+     * speakers, while it is off, or was just switched on: the command may change that. */
+    if (!j->phase && !j->tries && j->fn == F_INPUT && w == W_WAM && b->ev.stage == WAM_OPEN && !on_tv_speakers(b)
+        && strcmp(b->cur[F_POWER], "1") == 0 && plg_mono_ms() >= b->on_at + JUST_ON_MS
+        && list_item(j->val, j->alt, v, sizeof(v)) && value_is(b, F_INPUT, v)) {
+        j->tries = 1;
+        j->phase = 2;
+    }
     if (j->phase) return ask(b, FOR_JOB, w, j->fn, NULL);
     while (list_item(job_values(j, w), j->alt, v, sizeof(v))) {
         no_name(w, v, name, sizeof(name));
@@ -228,6 +240,14 @@ static void set_answer(bar_t *b, job_t *j, int r) {
     int tv = j->fn == F_INPUT && strcmp(j->what, "the TV input") == 0;
     uint64_t now = plg_mono_ms();
     if (!list_item(job_values(j, b->way), j->alt, v, sizeof(v))) v[0] = '\0';
+    if (j->phase == 2 && r != A_GONE) { /* the look before the command */
+        if (r == A_SILENT && j->tries++ < 2) return; /* it got lost: once more, the command would take 3 s */
+        j->phase = 0;
+        if (r != A_OK || !value_is(b, F_INPUT, v)) return;
+        b->missed_in[0] = '\0';
+        job_end(b, 1, "");
+        return;
+    }
     if (r == A_GONE && j->phase && j->fn == F_POWER && strcmp(v, "0") == 0) {
         job_end(b, 1, ""); /* it closed its port: off */
         return;

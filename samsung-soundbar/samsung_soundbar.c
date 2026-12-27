@@ -421,9 +421,12 @@ static uint64_t report_at(void) {
 }
 
 static const char *input_name(const hdev_t *d, const bar_t *b) {
-    for (int i = 0; i < d->n_in; i++) if (input_is(b, d->in[i].cmd)) return d->in[i].name;
+    int tv = on_tv_speakers(b);
+    for (int i = 0; i < d->n_in; i++) if (input_is(b, d->in[i].cmd, tv)) return d->in[i].name;
+    /* TV speakers that are not in the list: the input it is on. A HW-Q900T goes there by itself. */
+    for (int i = 0; tv && i < d->n_in; i++) if (input_is(b, d->in[i].cmd, 0)) return d->in[i].name;
     if (d->n_in) return NULL; /* the Hub takes only names of the device's list */
-    for (const act_t *a = s_acts; a->cmd; a++) if (a->fn == F_INPUT && input_is(b, a->cmd)) return a->cmd;
+    for (const act_t *a = s_acts; a->cmd; a++) if (a->fn == F_INPUT && input_is(b, a->cmd, tv)) return a->cmd;
     return NULL;
 }
 
