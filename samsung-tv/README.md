@@ -78,6 +78,14 @@ the pairing, does not open the remote control connection and does not wake the T
   that goes silent without a `standby` first is `off` after 5 to 8 s.
 - A QE65Q90R (2019) says `standby` 1.5 s after `PowerOff`, goes silent 33 s later, and says `on`
   2 to 8 s after it was woken.
+- A TV that is switched by infrared: the Hub tells the plugin when it sent the command (from the firmware
+  with the capability `plugin_events` on). The TV is then asked as after a power command of the plugin: a
+  change is reported at once, and a TV that did not react is reported once more after 2 to 3 s. So a step with
+  `"complete": "verified"` and `"on_fail": "retry"` sends the infrared command again when the TV did not take
+  it. Its `timeout_ms` has to be longer than the TV needs to say `on`: a slower TV gets the command twice, which
+  does no harm with separate codes for on and off. On older firmware `on` can come 2 s late, or 5 s after a
+  long standby.
+- The same happens after a power command of a device you linked to the TV.
 - A TV before 2018 is known to be off (it is silent), but not to be on.
 - A TV that lost its network looks like one that is off.
 - Input, volume and app are not reported: the TV does not give them reliably here.

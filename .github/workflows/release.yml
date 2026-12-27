@@ -22,6 +22,9 @@ permissions:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      actions: read # the check for a docs-only change (ci.yml)
     uses: ./.github/workflows/ci.yml
     with:
       hub_only: false
@@ -112,9 +115,9 @@ jobs:
           set -euo pipefail
           python3 scripts/gen_repository.py . released
           if [ -n "${OTA_SIGNING_KEY:-}" ]; then
-            curl -fsSL -o /tmp/ota_sign.c https://raw.githubusercontent.com/iranl/harmony-ng/main/tools/ota_sign.c
-            curl -fsSL -o /tmp/tweetnacl.c https://raw.githubusercontent.com/iranl/harmony-ng/main/payload/source/tweetnacl.c
-            curl -fsSL -o /tmp/tweetnacl.h https://raw.githubusercontent.com/iranl/harmony-ng/main/payload/source/tweetnacl.h
+            curl -fsSL -o /tmp/ota_sign.c https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/tools/ota_sign.c
+            curl -fsSL -o /tmp/tweetnacl.c https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/payload/source/tweetnacl.c
+            curl -fsSL -o /tmp/tweetnacl.h https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/payload/source/tweetnacl.h
             gcc -O2 -I/tmp -o /tmp/ota_sign /tmp/ota_sign.c /tmp/tweetnacl.c
             /tmp/ota_sign sign repository.json > repository.json.sig
           fi

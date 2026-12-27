@@ -122,7 +122,7 @@ gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
 build_tv android-adb android_adb.c test_fake_adb.py -DREPLY_MS=1000 -DRUN_MS=3000 -DPAIR_MS=4000 -DHID_RETRY_MS=2000
 build_tv samsung-tv samsung_tv.c test_fake_samsung.py -DIDLE_PING_MS=1500 -DHUB_API_PORT=18089 -DINVENTORY_MS=500 -DPOLL_MS=400 \
     -DPOLL_SILENT_MS=800 -DPOLL_FAST_MS=150 -DFAST_FOR_MS=2500 -DPOLL_WAIT_MS=500 -DLOOKUP_AGAIN_MS=1500 -DHEARTBEAT_MS=2500 \
-    -DHOLD_REPORT_MS=1800 -include "$ROOT/samsung-tv/test_net.h"
+    -DHOLD_REPORT_MS=1800 -DTELL_AFTER_MS=800 -include "$ROOT/samsung-tv/test_net.h"
 build_tv lg-webos lg_webos.c test_fake_lg.py -DIDLE_PING_MS=1500
 echo "[*] sonos-upnp self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" "$ROOT/sonos-upnp/test_sonos_upnp.c" -o "$WORK/sonos_upnp_selfcheck"
@@ -160,7 +160,7 @@ gcc -Wall -Werror -Wno-unused-function -I"$ROOT/common" -I"$ROOT/ps5-ava" \
     "$ROOT/ps5-ava/ps5_ava.c" "$ROOT/ps5-ava/third_party/monocypher/monocypher.c" -o "$E2E_PS5_AVA/ps5_ava"
 timeout 60 python3 "$ROOT/ps5-ava/test_fake_ps5_ava.py" "$E2E_PS5_AVA/ps5_ava" "$E2E_PS5_AVA" || {
     echo "--- plugin log ---"; cat "$E2E_PS5_AVA/plugin.log"; exit 1; }
-build_tv template my_plugin.c test_my_plugin.py
+build_tv template my_plugin.c test_my_plugin.py -DBURST_MS=3000
 build_tv onkyo-eiscp onkyo_eiscp.c test_fake_onkyo.py
 build_tv wiim wiim.c test_fake_wiim.py -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 \
     -DHEARTBEAT_MS=4000 -DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 \

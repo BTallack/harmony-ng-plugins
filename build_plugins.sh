@@ -226,6 +226,9 @@ build_c music-assistant music_assistant.c music_assistant "$BEARSSL_LINK"
 build_c mantelmount-udp mantelmount_udp.c mantelmount_udp
 build_c xbox xbox.c xbox "$BEARSSL_LINK"
 
+# The template and events.h: only compiled, so that they build for every platform
+$CC $CFLAGS -Werror -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/template/my_plugin.c" -o "$PLUGINS_ROOT/build/$PLATFORM/my_plugin"
+
 # Plugins for some platforms only: their manifest's "platforms" lists them (none: every platform)
 for_platform() {
     python3 -c 'import json,sys; m = json.load(open(sys.argv[1], encoding="utf-8-sig")); sys.exit(sys.argv[2] not in m.get("platforms", [sys.argv[2]]))' \
