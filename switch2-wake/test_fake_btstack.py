@@ -100,6 +100,10 @@ for label, kind in (("wake", "wake"), ("pair", "pair")):
                 break
             time.sleep(0.05)
         if kind == "wake":
+            # a late report of an earlier Find comes first: it must not end the instance
+            send({"command": "adv_report", "addr": "AA:BB:CC:DD:EE:02", "addr_type": 0, "data": wake_ad})
+            time.sleep(0.2)
+            check(p2.poll() is None, "a stray adv_report does not end an on-demand instance")
             send({"command": "Wake", "action": "press", "config": cfg})
             check(bt_recv().startswith("adv ") and p2.wait(timeout=3) == 0,
                   "on-demand Wake sends adv and exits 0")

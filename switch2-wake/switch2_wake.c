@@ -283,8 +283,10 @@ int main(int argc, char **argv) {
         extract_json_str(buf, "action", action, sizeof(action));
 
         if (strcmp(command, "adv_report") == 0) {
+            /* A late report of an earlier Find must not end an instance that waits for its command */
+            int finding = s_find_until != 0;
             on_report(buf);
-            if (s_on_demand && !s_find_until) break;
+            if (s_on_demand && finding && !s_find_until) break;
             continue;
         }
         if (strcmp(command, "pair") == 0) {

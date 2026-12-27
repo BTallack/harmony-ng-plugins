@@ -56,7 +56,33 @@ finally:
         p.terminate()
         p.wait(5)
 
-# 2. Persistent fallback (HARMONY_ON_DEMAND unset): stays running after command
+# 2. On-demand cold wake: exits only after the helper (here a slow fake) has restored the radio
+os.makedirs(os.path.join(work, "bin"), exist_ok=True)
+helper = os.path.join(work, "bin", "ps5_wake_helper.sh")
+done = os.path.join(work, "helper.done")
+if os.path.exists(done):
+    os.unlink(done)
+with open(helper, "w") as f:
+    f.write('#!/bin/sh\nsleep 1\necho "$1 $2" > helper.done\n')
+os.chmod(helper, 0o755)
+p3 = subprocess.Popen([os.path.abspath(binary), os.path.abspath(plug_path)], env=od_env, cwd=work,
+                      stdout=log, stderr=subprocess.STDOUT)
+try:
+    for _ in range(50):
+        if os.path.exists(plug_path):
+            break
+        time.sleep(0.05)
+    send({"command": "Wake", "action": "tap",
+          "config": {"host_mac": "AA:BB:CC:DD:EE:FF", "controller_mac": "11:22:33:44:55:66"}})
+    rc = p3.wait(timeout=10)
+    check(rc == 0 and os.path.exists(done) and open(done).read() == "AA:BB:CC:DD:EE:FF 11:22:33:44:55:66\n",
+          "on-demand cold wake waits for the helper, then exits 0")
+finally:
+    if p3.poll() is None:
+        p3.terminate()
+        p3.wait(5)
+
+# 3. Persistent fallback (HARMONY_ON_DEMAND unset): stays running after command
 p2 = subprocess.Popen([binary, plug_path], stdout=log, stderr=subprocess.STDOUT)
 try:
     for _ in range(50):
