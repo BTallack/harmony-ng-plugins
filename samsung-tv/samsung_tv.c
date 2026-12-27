@@ -393,6 +393,7 @@ typedef struct {
     uint64_t fast_until;
     uint64_t hold_until; /* no report before this: what is known is older than a power command */
     uint64_t still_at;   /* an event of the Hub: the state is reported then also when it stayed the same */
+    int lead;            /* PW_ON, PW_OFF: where the power command of that event leads */
     int want;            /* PW_ON, PW_OFF: where that command leads; PW_UNKNOWN: a toggle */
     int dev;             /* a device of the Hub reports it; else it is here for a command only */
     int cmd;             /* PW_ON, PW_OFF: a power command waits for this poll (control.h) */
@@ -438,6 +439,7 @@ static void watch_close(watch_t *t) {
 static void look_now(watch_t *t, int want) {
     uint64_t now = plg_mono_ms();
     t->want = want;
+    t->lead = 0;
     watch_close(t);
     t->due = now;
     t->fast_until = now + FAST_FOR_MS;
@@ -477,11 +479,15 @@ static void poll_end(watch_t *t, int how) {
                    available ? "there, but does not say whether it is on" : "not known to be on or off");
             t->power = power;
             t->available = available;
-            t->fast_until = 0;
+            /* not where the command of an event leads: that is still to come, or the TV missed it */
+            if (!t->lead || power == t->lead) t->fast_until = 0;
             s_dirty = 1;
         }
         /* the TV was there already: a step that waits for it needs a report after its command */
-        if (t->hold_until && power == t->want) s_dirty = 1;
+        if ((t->hold_until && power == t->want) || (t->lead && power == t->lead)) {
+            s_dirty = 1;
+            t->lead = 0;
+        }
         t->hold_until = 0;
     }
     t->due = t->asked_at + (plg_mono_ms() < t->fast_until ? POLL_FAST_MS :
@@ -718,6 +724,7 @@ static void list_read(void) {
     if (s_inv.fd >= 0) close(s_inv.fd);
     s_nnew = s_nset_new = 0;
     inv_start(&s_inv);
+    if (s_inv.fd >= 0 && plg_event_on("config_changed")) s_inv.next += 9 * INVENTORY_MS; /* seldom: an event can get lost */
 }
 
 /* ---- Pairing ---- */
@@ -886,7 +893,7 @@ static void pair_start(const char *host, int port, long timeout_s) {
 /* What happened on the Hub without this plugin. Only reads follow, never a command. */
 static void on_event(const char *name, const char *buf) {
     char id[64], cmd[64], power[8], input[64], action[12];
-    if (strcmp(name, "config_changed") == 0 && plg_json_has(buf, "files", "devices")) s_inv.next = plg_mono_ms();
+    if (strcmp(name, "config_changed") == 0 && plg_json_has(buf, "files", "devices")) s_inv.next = 0; /* also after a read that is under way */
     if (strcmp(name, "command_sent") != 0) return;
     plg_json_str(buf, "device", id, sizeof(id));
     plg_json_str(buf, "command", cmd, sizeof(cmd));
@@ -901,9 +908,11 @@ static void on_event(const char *name, const char *buf) {
         if (power[0]) { /* of a linked device too: a soundbar can switch its TV on */
             if (!t->cmd && !t->hold_until) look_soon(t);
             t->fast_until = plg_mono_ms() + FAST_FOR_MS;
+            t->still_at = plg_mono_ms() + STILL_MS;
+            if (own) t->lead = strcmp(power, "on") == 0 ? PW_ON : strcmp(power, "off") == 0 ? PW_OFF : PW_UNKNOWN;
         }
         if (!own) continue;
-        if (power[0] || input[0]) t->still_at = plg_mono_ms() + STILL_MS;
+        if (input[0]) t->still_at = plg_mono_ms() + STILL_MS;
         /* the old input stays known until the TV names another one: it can miss an infrared command */
         if (input[0] || plg_prefix(cmd, "Vol") || plg_prefix(cmd, "Mute") || (strcmp(action, "release") != 0 && input_value(cmd))) state_changed(host, 0);
     }

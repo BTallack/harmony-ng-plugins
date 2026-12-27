@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from fake_ws import FakeWsServer, Plugin, check, failures, wait_for  # noqa: E402
 
 BIN, WORK = sys.argv[1], sys.argv[2]
-ONLY = sys.argv[3] if len(sys.argv) > 3 else ''
+ONLY = sys.argv[3] if len(sys.argv) > 3 else os.environ.get('PART', '')   # keys or state; both without it
 TOKEN = '11223344'
 
 
@@ -467,6 +467,13 @@ def within(name, took, limit):
     check('%s (%s s)' % (name, 'no report' if took is None else '%.1f' % took), took is not None and took <= limit)
 
 
+def event(p, name, data):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    s.sendto(json.dumps({'event': name, 'data': data}, separators=(',', ':')).encode(), p.sock)
+    s.close()
+
+
+sent = {'device': '1', 'command': 'PowerOn', 'transport': 'ir', 'action': 'tap', 'origin': 'activity'}
 rest.shutdown()
 rest.server_close()
 WORK2 = os.path.join(WORK, 's')   # short: a socket's path has 107 characters at most
@@ -596,6 +603,66 @@ try:
     time.sleep(2)
     check('for a while only (%d in 2 s)' % (tv.gets - n), tv.gets - n <= 6)
 
+    # the Hub sent a power command past the plugin (infrared)
+    def settle(want, says):
+        """The TV says so, the Hub knows, and the next report is a whole interval away"""
+        tv.says = says
+        if hub.said(time.time() - 3)[-1:] != [want]:
+            hub.wait(want, 6)
+        time.sleep(3)   # also the fast polls and the report of the last event are over
+        hub.next()
+        return time.time()
+
+    s = settle(OFF, 'standby')
+    while TV.next(0.01):
+        pass
+    event(p, 'command_sent', dict(sent, power='on'))
+    time.sleep(0.5)
+    tv.says = 'on'
+    within('infrared PowerOn, the TV comes on: said at once', hub.wait(ON, 5, t=s), 1.2)
+    check('and no old "off" before it', hub.said(s) == [ON])
+    s = settle(OFF, 'standby')
+    n = tv.gets
+    event(p, 'command_sent', dict(sent, power='on'))
+    took = hub.wait(OFF, 6, t=s)
+    check('the TV misses it: "off" is said again (%.1f s)' % (took or 99), took is not None and 0.7 <= took <= 1.8)
+    time.sleep(max(0, s + 2.2 - time.time()))
+    check('once', len(hub.since(s)) == 1)
+    check('and the TV is asked often (%d in 2.2 s)' % (tv.gets - n), tv.gets - n >= 9)
+    s = time.time()
+    event(p, 'command_sent', dict(sent, power='on'))
+    took = hub.wait(OFF, 6, t=s)
+    check('sent again by the step: said again (%.1f s)' % (took or 99), took is not None and 0.7 <= took <= 1.8)
+    check('the "command" in an event is not run', TV.next(0.3) is None)
+    settle(OFF, 'standby')
+    time.sleep(1.2)   # past the shortest time between two reports
+    s = time.time()
+    event(p, 'command_sent', dict(sent, command='PowerOff', power='off'))
+    within('infrared PowerOff to a TV that is off: said again at once', hub.wait(OFF, 4, t=s), 0.7)
+    s = settle(OFF, 'standby')
+    event(p, 'command_sent', dict(sent, command='VolumeUp'))
+    event(p, 'command_sent', dict(sent, device='9', power='on'))
+    event(p, 'command_sent', dict(sent, device='9', linkedTo=['8'], power='on'))
+    event(p, 'device_state', {'devices': [{'device': '1', 'power': 'on'}]})
+    n = tv.gets
+    time.sleep(1.8)
+    check('no power command, another device, another event: nothing (%d polls in 1.8 s)' % (tv.gets - n),
+          tv.gets - n <= 6 and not hub.since(s))
+    s = settle(OFF, 'standby')
+    event(p, 'command_sent', dict(sent, device='9', linkedTo=['8', '1'], power='on'))
+    took = hub.wait(OFF, 6, t=s)
+    check('a linked device was switched: the TV is asked too (%.1f s)' % (took or 99), took is not None and took <= 1.8)
+    tv.sleep()
+    time.sleep(3)
+    hub.next()
+    s = time.time()
+    event(p, 'command_sent', dict(sent, power='on'))
+    took = hub.wait(OFF, 6, t=s)
+    check('a TV asleep that does not answer: "off" is said again too (%.1f s)' % (took or 99), took is not None and took <= 1.8)
+    tv.start()
+    tv.says = 'on'
+    hub.wait(ON, 5)
+
     # several devices: the same TV twice, a TV by name, one never seen, one known from before, one whose
     # name is never found, an id twice (the Hub refuses a report that names a device twice)
     with open(os.path.join(p.data, 'mac-127.0.0.5'), 'w') as f:
@@ -671,5 +738,24 @@ finally:
 check('stops on SIGTERM', rc == 0)
 log = open(p.log_path).read()
 check('no address in the log', '127.0.0.' not in log and '.test' not in log)
+
+# a Hub that says when its device list changed: read then, and seldom without a reason
+hub_devices[:] = [device('1', '127.0.0.1')]
+n = hub_asked
+p = Plugin(BIN, WORK2, 'samsung-tv', {'HARMONY_HUB_SOCKET': hub.path, 'TEST_NET_DOWN': net_down,
+                                      'HARMONY_EVENTS': 'config_changed,command_sent'})
+try:
+    check('events: the list is read at the start', wait_for(lambda: hub_asked > n, 4))
+    time.sleep(0.3)
+    n = hub_asked
+    hub_devices[:] = [device('1', '127.0.0.1'), device('2', '127.0.0.1')]
+    event(p, 'config_changed', {'type': 'config_changed', 'files': ['activities']})
+    time.sleep(1.2)
+    check('events: not again for other files, nor at the old interval', hub_asked == n)
+    event(p, 'config_changed', {'type': 'config_changed', 'files': ['activities', 'devices']})
+    check('events: read when the devices changed', wait_for(lambda: hub_asked == n + 1, 0.5))
+    check('events: and the new device is reported', hub.wait(ON, 4, '2') is not None)
+finally:
+    p.stop()
 print('samsung-tv fake TV: %s' % ('all passed' if not failures else '%d FAILED' % len(failures)))
 sys.exit(1 if failures else 0)
