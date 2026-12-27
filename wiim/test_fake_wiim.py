@@ -137,14 +137,28 @@ EXTRA = []  # more devices in the Hub's list
 
 
 MEDIA = [True]  # the Hub has the capability device_state_media
+TRICKLE = [False]  # /api/status a byte every 0.3 s (a Hub that stalls)
 
 
 class HubApi(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/api/status':
-            # a long list first: the name comes after the plugin's first read
+            # a long list first: the name comes after the plugin's first read. The name also stands
+            # outside the list, which does not count
             caps = ['cap_%03d' % i for i in range(120)] + ['device_state'] + (['device_state_media'] if MEDIA[0] else [])
-            body = json.dumps({'ok': True, 'version': '4.1.0', 'capabilities': caps}).encode()
+            body = json.dumps({'ok': True, 'version': '4.1.0', 'capabilities': caps,
+                               'note': ['device_state_media']}).encode()
+            if TRICKLE[0]:
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for b in body:
+                        self.wfile.write(bytes([b]))
+                        self.wfile.flush()
+                        time.sleep(0.3)
+                except OSError:
+                    pass
+                return
         else:
             body = json.dumps({'devices': FIRST + [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
         self.send_response(200)
@@ -510,17 +524,30 @@ time.sleep(4.5)
 check('heartbeat', len(reports) > k)
 check('stops on SIGTERM', p.stop() == 0)
 
-print('[*] a Hub without the media fields')
-MEDIA[0] = False
+print('[*] a Hub that answers its status a byte at a time')
 EXTRA[:] = []
 DEV['config'] = {'host': '127.0.0.1', 'port': old.port, 'https': False}
 old.meta = {'Title': 'Kaltes Herz'}
+TRICKLE[0] = True
+k = len(reports)
+os.makedirs(os.path.join(WORK, 'trickle'), exist_ok=True)
+t = time.time()
+p = Plugin(BIN, os.path.join(WORK, 'trickle'), 'wiim', {'HARMONY_HUB_SOCKET': hub_sock_path})
+s = wait_for(lambda: next((s for r in reports[k:] for s in r['states'] if s['device'] == '7' and s['available']), None), 8)
+check('given up after the time in all: the state is reported (after %.1f s)' % (time.time() - t),
+      s and 'title' not in s and time.time() - t < 6)
+check('stops on SIGTERM', p.stop() == 0)
+TRICKLE[0] = False
+
+print('[*] a Hub without the media fields')
+MEDIA[0] = False
 k = len(reports)
 os.makedirs(os.path.join(WORK, 'nomedia'), exist_ok=True)
 p = Plugin(BIN, os.path.join(WORK, 'nomedia'), 'wiim', {'HARMONY_HUB_SOCKET': hub_sock_path})
 check('logged', wait_for(lambda: p.logged('the Hub has no media fields'), 4))
 s = wait_for(lambda: next((s for r in reports[k:] for s in r['states'] if s['device'] == '7' and s['available']), None), 6)
-check('reported as before, without the media fields', s and s['power'] == 'on' and 'title' not in s and 'elapsed' not in s)
+check('reported as before, without the media fields (the name outside the list does not count)',
+      s and s['power'] == 'on' and 'title' not in s and 'elapsed' not in s)
 check('stops on SIGTERM', p.stop() == 0)
 hub.shutdown()
 hub_sock.close()

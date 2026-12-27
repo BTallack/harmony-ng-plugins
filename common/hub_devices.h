@@ -176,45 +176,66 @@ typedef struct {
     long elapsed, duration;             /* seconds; -1: not known */
 } hub_media_t;
 
-/* Whether the Hub's firmware has a capability (GET /api/status, "capabilities"): 1 yes, 0 no, -1
- * no answer (the Hub is starting: ask again later). From loopback, so no token. Blocks up to about
- * a second per read. */
+/* Whether the Hub's firmware has a capability (GET /api/status, its "capabilities" list): 1 yes,
+ * 0 no, -1 no answer (the Hub is starting: ask again later). From loopback, so no token. Waits at
+ * most HUB_CAP_WAIT_MS in all, also for a Hub that answers slowly a byte at a time. */
+#ifndef HUB_CAP_WAIT_MS
+#define HUB_CAP_WAIT_MS 3000
+#endif
 PLG_FN int hub_capability(const char *cap) {
     static const char get[] = "GET /api/status HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    static const char key[] = "\"capabilities\"";
     char want[72], buf[1024 + 72];
     int n = snprintf(want, sizeof(want), "\"%s\"", cap);
     if (n <= 2 || (size_t)n >= sizeof(want)) return 0;
+    uint64_t until = plg_mono_ms() + HUB_CAP_WAIT_MS;
     int fd = plg_tcp_connect("127.0.0.1", HUB_API_PORT, 1000);
     if (fd < 0) return -1;
+    struct timeval tv = {.tv_sec = 1}; /* each read, besides the time in all */
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     if (plg_send_all(fd, get, sizeof(get) - 1) != 0) {
         close(fd);
         return -1;
     }
     size_t have = 0;
-    int status = -1, found = 0;
-    for (;;) {
+    int status = -1, in_list = 0, found = -1; /* found: 1 in the list, 0 the list ended without it */
+    while (found < 0 && plg_mono_ms() < until) {
         ssize_t r = recv(fd, buf + have, sizeof(buf) - 1 - have, 0);
         if (r < 0 && errno == EINTR) continue;
-        if (r <= 0) break;
+        if (r <= 0) {
+            if (r == 0 && status == 1) found = 0; /* the whole answer, and no such name in it */
+            break;
+        }
         have += (size_t)r;
         buf[have] = '\0';
         if (status < 0) {
             if (have < 12) continue;
             status = strncmp(buf, "HTTP/1.", 7) == 0 && strncmp(buf + 8, " 200", 4) == 0;
+            if (!status) break;
         }
-        if (strstr(buf, want)) {
-            found = 1;
-            break;
+        if (!in_list) {
+            char *k = strstr(buf, key);
+            if (k) {
+                in_list = 1;
+                have -= (size_t)(k - buf) + sizeof(key) - 1;
+                memmove(buf, k + sizeof(key) - 1, have + 1);
+            }
         }
-        /* the end only: the name may be cut between two reads */
-        size_t keep = (size_t)n - 1;
-        if (have > keep) {
-            memmove(buf, buf + have - keep, keep);
+        if (in_list) {
+            /* only up to the list's end: a name contains no ']' */
+            char *w = strstr(buf, want), *e = strchr(buf, ']');
+            if (w && (!e || w < e)) found = 1;
+            else if (e) found = 0;
+        }
+        /* the end only: a name (or the key) may be cut between two reads */
+        size_t keep = (size_t)(in_list ? n : (int)sizeof(key)) - 1;
+        if (found < 0 && have > keep) {
+            memmove(buf, buf + have - keep, keep + 1);
             have = keep;
         }
     }
     close(fd);
-    return status == 1 ? found : -1;
+    return status == 1 && found >= 0 ? found : -1;
 }
 
 /* The length of the UTF-8 character at s (1 to 4), 0 when it is not one: a broken or overlong
@@ -234,6 +255,7 @@ PLG_FN int hub_utf8_len(const unsigned char *s) {
  * U+009F), at most HUB_MEDIA_TEXT bytes, cut before a whole character. A broken sequence and a
  * control character become a space, spaces in a row one, and none are left at the ends. */
 PLG_FN void hub_media_text(const char *s, char *out, size_t out_sz) {
+    if (!out_sz) return;
     size_t o = 0, max = out_sz - 1 < HUB_MEDIA_TEXT ? out_sz - 1 : HUB_MEDIA_TEXT;
     const unsigned char *p = (const unsigned char *)s;
     while (*p) {
