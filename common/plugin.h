@@ -60,8 +60,8 @@ PLG_FN int plg_hex_nibble(char c) {
 }
 
 /* Value of the first "key": in buf, as text (a string with its escapes undone, else the bare
- * token). Empty when the key is missing. The Hub's datagrams have unique keys, a "config" key
- * included, so the first match is the one meant. */
+ * token). Empty when the key is missing. The Hub's commands have unique keys, a "config" key
+ * included, so the first match is the one meant (events: see events.h). */
 PLG_FN void plg_json_str(const char *buf, const char *key, char *out, size_t out_sz) {
     out[0] = '\0';
     char search[72];
@@ -183,6 +183,12 @@ PLG_FN void plg_parse(const char *buf, plg_msg_t *m) {
  * repeats and a release */
 PLG_FN int plg_once(const plg_msg_t *m) {
     return m->is_tap || m->is_press;
+}
+
+/* 1 when the Hub started this plugin on demand for a single command or pairing session */
+PLG_FN int plg_is_on_demand(void) {
+    const char *v = getenv("HARMONY_ON_DEMAND");
+    return v && strcmp(v, "1") == 0;
 }
 
 /* Signals, line-buffered stdout, and the bound datagram socket (argv[1], else HARMONY_SOCKET,

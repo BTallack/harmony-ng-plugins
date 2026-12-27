@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """wiim against a fake WiiM (LinkPlay HTTP API over TLS, kept alive as lighttpd does) and a fake
-Hub (its device list on 127.0.0.1:18089 and its report socket). The plugin is built with
+Hub (its device list and status on 127.0.0.1:18089, and its report socket). The plugin is built with
 -DHUB_API_PORT=18089 -DINVENTORY_MS=1500 -DSTATE_POLL_MS=700 -DHEARTBEAT_MS=4000
 -DOFFLINE_POLL_MS=5000 -DOFFLINE_FAST_MS=1000 -DRETRY_MS=300 -DWIIM_TIMEOUT_MS=800 -DSOURCE_GAP_MS=1000
 -DFAIL_FAST_MS=1500 -include scripts/slow_resolve.h -DPLG_RESOLVE=slow_resolve (every name lookup hangs).
@@ -22,6 +22,13 @@ class Wiim:
         self.slow = {}             # command -> seconds to wait before answering it, once
         self.fail_status = 0       # status reads answered 500 (a busy device)
         self.drop_after = False    # close the connection after the next answer, without saying so
+        self.refuse = set()        # commands answered "failed", once each
+        self.chunked = False       # answers in chunked transfer encoding (two chunks, with an extension)
+        self.chunk_size = '%x'     # how the chunk size is written
+        self.inputs = ['wifi', 'line-in', 'auxIn', 'optical', 'fancy-new'] if tls else None  # None: an older device
+        self.meta = {'Title': 'A'}  # Title, Artist, Album as text; sent as the hex of their UTF-8 bytes
+        self.meta_raw = {}          # sent as they are (bytes as hex, or plain text from older firmware)
+        self.totlen, self.pos, self.pos_at = 0, 0, time.time()  # ms; the position runs on while playing
         wiim = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -49,9 +56,18 @@ class Wiim:
                 body = wiim.answer(cmd).encode()
                 try:
                     self.send_response(200)
-                    self.send_header('Content-Length', str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    if wiim.chunked:
+                        self.send_header('Transfer-Encoding', 'chunked')
+                        self.end_headers()
+                        half = len(body) // 2
+                        for part in (body[:half], body[half:]):
+                            if part:
+                                self.wfile.write(b'%s;ext=1\r\n%s\r\n' % ((wiim.chunk_size % len(part)).encode(), part))
+                        self.wfile.write(b'0\r\n\r\n')
+                    else:
+                        self.send_header('Content-Length', str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
                 except OSError:
                     pass  # the plugin gave up waiting
                 if wiim.drop_after:
@@ -71,11 +87,23 @@ class Wiim:
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
     def answer(self, cmd):
+        if cmd in self.refuse:
+            self.refuse.discard(cmd)
+            return 'failed'
+        if cmd == 'getAudioInputCapbility':
+            # with a numeric mode in the list and a "mode" after it, which are not inputs
+            return json.dumps({'ver': '1.0', 'audioInput': [{'mode': m} for m in self.inputs] + [{'mode': 7, 'name': 'odd'}],
+                               'mode': 'stray'}) if self.inputs else 'unknown command'
         if cmd == 'getStatusEx':
             return json.dumps({'DeviceName': 'WiiM Sound Test', 'project': 'WiiM_Sound', 'firmware': 'Linkplay.5.2.1'})
         if cmd == 'getPlayerStatusEx':
-            return json.dumps({'status': self.status, 'vol': str(self.vol), 'mute': str(self.mute), 'mode': self.mode,
-                               'vendor': self.vendor, 'Title': '41'})
+            st = {'status': self.status, 'vol': str(self.vol), 'mute': str(self.mute), 'mode': self.mode,
+                  'vendor': self.vendor, 'curpos': str(self.position()), 'totlen': str(self.totlen)}
+            st.update({k: v.encode().hex().upper() for k, v in self.meta.items()})
+            st.update(self.meta_raw)
+            return json.dumps(st)
+        if cmd in ('setPlayerCmd:resume', 'setPlayerCmd:pause'):
+            self.seek(self.position())
         if cmd.startswith('setPlayerCmd:vol:'):
             self.vol = int(cmd.split(':')[2])
         elif cmd.startswith('setPlayerCmd:mute:'):
@@ -90,6 +118,12 @@ class Wiim:
             return 'unknown command'
         return 'OK'
 
+    def position(self, at=None):
+        return self.pos + (int(((at or time.time()) - self.pos_at) * 1000) if self.status == 'play' else 0)
+
+    def seek(self, ms):
+        self.pos, self.pos_at = ms, time.time()
+
     def sets(self):
         return [c for c in self.calls if not c.startswith('get')]
 
@@ -98,12 +132,35 @@ wiim = Wiim()
 old = Wiim(tls=False)  # an older LinkPlay device: plain HTTP only
 DEV = {'id': '7', 'name': 'Kitchen', 'plugin': 'wiim', 'stateSource': 'plugin',
        'config': {'host': '127.0.0.1', 'port': wiim.port, 'https': True}}
+FIRST = []  # devices listed before DEV
 EXTRA = []  # more devices in the Hub's list
+
+
+MEDIA = [True]  # the Hub has the capability device_state_media
+TRICKLE = [False]  # /api/status a byte every 0.3 s (a Hub that stalls)
 
 
 class HubApi(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({'devices': [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
+        if self.path == '/api/status':
+            # a long list first: the name comes after the plugin's first read. The name also stands
+            # outside the list, which does not count
+            caps = ['cap_%03d' % i for i in range(120)] + ['device_state'] + (['device_state_media'] if MEDIA[0] else [])
+            body = json.dumps({'ok': True, 'version': '4.1.0', 'capabilities': caps,
+                               'note': ['device_state_media']}).encode()
+            if TRICKLE[0]:
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for b in body:
+                        self.wfile.write(bytes([b]))
+                        self.wfile.flush()
+                        time.sleep(0.3)
+                except OSError:
+                    pass
+                return
+        else:
+            body = json.dumps({'devices': FIRST + [DEV, {'id': '1', 'name': 'TV', 'commands': [{'name': 'x'}]}] + EXTRA}).encode()
         self.send_response(200)
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Connection', 'close')
@@ -135,6 +192,7 @@ def read_hub():
         except OSError:
             return
         if 'reporter' in m:
+            m['_t'] = time.time()  # when it arrived
             reports.append(m)
         elif 'id' in m:
             replies[m['id']] = m
@@ -172,12 +230,15 @@ p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=wiim.port)
 st = p.status()
 check('check finds the device', st and st['ok'] and st['stage'] == 'done' and 'WiiM Sound Test' in st['message'])
-check('over HTTPS, and sets the fields', st and 'HTTPS' in st['message'] and st.get('config') == {'https': True, 'port': wiim.port})
+check('over HTTPS, and sets the fields (a port was named)', st and 'HTTPS' in st['message']
+      and st.get('config') == {'https': True, 'port': wiim.port})
+check('names the inputs as the Input commands do', st and st['message'].endswith('Inputs: Network, Line In, Aux In, Optical, fancy-new'))
 p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=old.port)
 st = p.status()
 check('check finds a plain-HTTP device after HTTPS fails', st and st['ok'] and 'plain HTTP' in st['message']
       and st.get('config') == {'https': False, 'port': old.port})
+check('a device without the input query still passes, without a list', st and st['ok'] and 'Inputs' not in st['message'])
 p.clear_status()
 p.send('pair', 'start_pair', host='127.0.0.1', port=9)
 st = p.status()
@@ -258,8 +319,27 @@ k = len(wiim.calls)
 send('Preset5'); send('Preset6'); reply(send('Pause'))
 time.sleep(1.8)
 check('Pause drops a waiting switch', 'MCUKeyShortClick:5' in wiim.calls[k:] and 'MCUKeyShortClick:6' not in wiim.calls[k:])
+time.sleep(1.3)
+k = len(wiim.calls)
+wiim.refuse.add('MCUKeyShortClick:7')
+r1 = reply(send('Preset7'))
+r2 = reply(send('Preset7'))  # pressed again within SOURCE_GAP_MS, after the refusal
+check('a refused switch fails', r1['ok'] is False)
+check('the same switch again after a refusal waits its turn, then goes out (not dropped)',
+      r2['ok'] and wait_for(lambda: wiim.calls[k:].count('MCUKeyShortClick:7') == 2, 3))
 check('Raw command URL-encoded', reply(send('Raw:EQLoad:Bass Booster'))['ok'] and 'EQLoad:Bass%20Booster' in wiim.calls)
 check('device refusal is a failure', reply(send('Raw:bogus'))['ok'] is False)
+wiim.chunked = True
+k = wiim.conns
+check('chunked answer: a refusal is a failure', reply(send('Raw:bogus'))['ok'] is False)
+t = time.time()
+check('chunked answer: OK is a success, without waiting for the connection to end',
+      reply(send('Raw:EQLoad:Flat'))['ok'] and time.time() - t < 0.6)
+check('chunked answer: the connection is kept', wiim.conns == k)
+wiim.chunk_size = '0x%x'
+check('chunked answer: a size that is not plain hex digits is refused', reply(send('Raw:EQLoad:Flat'))['ok'] is False)
+wiim.chunk_size = '%x'
+wiim.chunked = False
 check('unknown command refused', reply(send('Frobnicate'))['ok'] is False)
 check('PowerOff pauses', reply(send('PowerOff'))['ok'] and wiim.calls[-1] == 'setPlayerCmd:pause')
 calls = len(wiim.calls)
@@ -279,6 +359,62 @@ for mode, vendor, app in (('47', '', 'Line In 2'), ('60', '', 'Aux In'), ('12', 
     check('mode %s%s: %s' % (mode, ' (%s)' % vendor if vendor else '', app or 'no source'),
           wait_for(lambda: ((last_state() or {}).get('app') or '') == app, 3))
 wiim.mode, wiim.vendor = '5', 'CAST'
+
+print('[*] media fields')
+check('the Hub has them: logged', p.logged('the Hub takes title, artist, album and time'))
+check('title decoded from hex', wait_for(lambda: (last_state() or {}).get('title') == 'A', 3))
+s = last_state()
+check('no artist, album, time: null', s and s['artist'] is None and s['album'] is None and s['elapsed'] is None
+      and s['duration'] is None)
+reply(send('Play'))
+wiim.meta = {'Title': 'Kaltes Herz', 'Artist': 'Cast of Frozen', 'Album': 'Die Eiskönigin Völlig Unverfroren'}
+wiim.totlen = 105093
+wiim.seek(11500)  # half a second past a whole one: the cut to seconds leaves the check room on both sides
+k_track = len(reports)
+check('a new track: title, artist, album', wait_for(lambda: (last_state() or {}).get('title') == 'Kaltes Herz', 4))
+s = last_state()
+check('UTF-8 text kept', s and s['artist'] == 'Cast of Frozen' and s['album'] == 'Die Eiskönigin Völlig Unverfroren')
+check('position and length in seconds', s and s['duration'] == 105 and 11 <= s['elapsed'] <= 14)
+time.sleep(0.5)
+k = len(reports)
+time.sleep(6.5)
+n_smooth = sum(1 for r in reports[k:] for s in r['states'] if s['device'] == '7')
+check('a position that only runs on: heartbeats only (%d reports in 6.5 s)' % n_smooth, n_smooth <= 3)
+lag = [wiim.position(r['_t']) / 1000 - s['elapsed'] for r in reports[k_track:] for s in r['states']
+       if s['device'] == '7' and s.get('elapsed') is not None]
+check('each report: the position as it is then, cut to seconds once (%s)' % ', '.join('%.2f' % x for x in lag),
+      len(lag) >= 2 and all(-0.05 <= x < 1.05 for x in lag))
+k = len(reports)
+wiim.seek(80000)
+check('a seek is reported soon', wait_for(lambda: any(79 <= s['elapsed'] <= 84 for r in reports[k:] for s in r['states']
+                                                      if s['device'] == '7'), 3.5))
+reply(send('Pause'))
+check('paused: the position stays', wait_for(lambda: (last_state() or {}).get('playing') == 'paused', 4))
+e = last_state()['elapsed']
+time.sleep(3.5)
+check('... in the next report too', last_state()['elapsed'] == e)
+wiim.totlen = 0  # radio
+reply(send('Play'))
+check('no length (radio): no time', wait_for(lambda: (last_state() or {}).get('duration', 0) is None, 4)
+      and last_state()['elapsed'] is None and last_state()['title'] == 'Kaltes Herz')
+for name, raw, want in (('a placeholder is no title', {'Title': '756E6B6E6F776E'}, None),
+                        ('plain text from older firmware', {'Title': 'Hello World'}, 'Hello World'),
+                        ('plain text of hex digits that give no UTF-8', {'Title': '1984'}, '1984'),
+                        ('control characters become one space', {'Title': '41010942'}, 'A B'),
+                        ('hex that gives broken UTF-8: plain text', {'Title': '41FF42'}, '41FF42'),
+                        ('a 00 byte: taken as plain text', {'Title': '410042'}, '410042'),
+                        ('spaces at the ends dropped', {'Title': '202041200A'}, 'A'),
+                        ('C1 control characters too', {'Title': '41C28542'}, 'A B')):
+    wiim.meta_raw = raw
+    check(name, wait_for(lambda: (last_state() or {}).get('title', 'x') == want, 4))
+wiim.meta_raw = {'Title': ('ä' * 200).encode().hex()}
+check('cut at 127 bytes, before a whole character', wait_for(lambda: (last_state() or {}).get('title') == 'ä' * 63, 4))
+wiim.meta_raw = {'Title': ('€' * 300).encode().hex()}  # 900 hex digits: longer than the plugin reads
+check('a long title in hex, cut while read', wait_for(lambda: (last_state() or {}).get('title') == '€' * 42, 4))
+wiim.meta_raw = {}
+wiim.meta = {'Title': 'A'}
+reply(send('Pause'))
+wait_for(lambda: (last_state() or {}).get('playing') == 'paused', 4)
 
 print('[*] a device that cannot be reached, a name that cannot be looked up')
 accepted = []
@@ -354,6 +490,21 @@ t = time.time()
 check('back soon after', wait_for(lambda: (last_state() or {}).get('available') is True, 6))
 print('    available again after %.1f s' % (time.time() - t))
 
+print('[*] a new device in a full list')
+def off(i):  # a listed device that is never reached (nothing listens on port 9)
+    return {'id': str(i), 'plugin': 'wiim', 'stateSource': 'plugin', 'config': {'host': '127.0.0.1', 'port': 9}}
+EXTRA[:] = [off(30 + i) for i in range(5)]
+check('six devices reported', wait_for(lambda: p.logged('reporting the state of 6 device(s)'), 5))
+time.sleep(1)
+k, kr = wiim.conns, len(reports)
+FIRST[:] = [off(40)]  # a new one listed first, and the last one gone: still six
+EXTRA[:] = [off(30 + i) for i in range(4)]
+check('the new device is reported',
+      wait_for(lambda: any(s['device'] == '40' for r in reports[kr:] for s in r['states']), 5))
+time.sleep(1)
+check('the devices still listed keep their connection (no eviction cascade)', wiim.conns == k)
+FIRST[:] = []
+EXTRA[:] = []
 print('[*] offline')
 wiim.down = True
 wiim.srv.shutdown()
@@ -371,6 +522,32 @@ print('[*] heartbeat and stop')
 k = len(reports)
 time.sleep(4.5)
 check('heartbeat', len(reports) > k)
+check('stops on SIGTERM', p.stop() == 0)
+
+print('[*] a Hub that answers its status a byte at a time')
+EXTRA[:] = []
+DEV['config'] = {'host': '127.0.0.1', 'port': old.port, 'https': False}
+old.meta = {'Title': 'Kaltes Herz'}
+TRICKLE[0] = True
+k = len(reports)
+os.makedirs(os.path.join(WORK, 'trickle'), exist_ok=True)
+t = time.time()
+p = Plugin(BIN, os.path.join(WORK, 'trickle'), 'wiim', {'HARMONY_HUB_SOCKET': hub_sock_path})
+s = wait_for(lambda: next((s for r in reports[k:] for s in r['states'] if s['device'] == '7' and s['available']), None), 8)
+check('given up after the time in all: the state is reported (after %.1f s)' % (time.time() - t),
+      s and 'title' not in s and time.time() - t < 6)
+check('stops on SIGTERM', p.stop() == 0)
+TRICKLE[0] = False
+
+print('[*] a Hub without the media fields')
+MEDIA[0] = False
+k = len(reports)
+os.makedirs(os.path.join(WORK, 'nomedia'), exist_ok=True)
+p = Plugin(BIN, os.path.join(WORK, 'nomedia'), 'wiim', {'HARMONY_HUB_SOCKET': hub_sock_path})
+check('logged', wait_for(lambda: p.logged('the Hub has no media fields'), 4))
+s = wait_for(lambda: next((s for r in reports[k:] for s in r['states'] if s['device'] == '7' and s['available']), None), 6)
+check('reported as before, without the media fields (the name outside the list does not count)',
+      s and s['power'] == 'on' and 'title' not in s and 'elapsed' not in s)
 check('stops on SIGTERM', p.stop() == 0)
 hub.shutdown()
 hub_sock.close()

@@ -29,6 +29,7 @@ command after 5 s looks it up again.
 | `port` | 1400 | |
 | `group_volume` | off | Volume and mute act on the whole group (as the group slider in the Sonos app) instead of this room |
 | `max_volume` | 100 | Volume up and `SetVolume` stop at this volume (100: no limit) |
+| `default_volume` | 20 | The volume `DefaultVolume` sets (0 to 100) |
 | `volume_step` | 2 | Volume change per tap or press |
 | `hold_step` | 2 | Volume change per repeat while the key is held (about 3 per second) |
 | `seek_step` | 10 | Seconds per seek: `SeekBack`/`SeekForward`, and each repeat of a held `Rewind`/`FastForward` |
@@ -39,6 +40,7 @@ command after 5 s looks it up again.
 |---|---|
 | `VolumeUp` `VolumeDown` | Volume up or down: on tap or press, then on every repeat while held |
 | `SetVolume` | Volume to the command's value (0 to 100) |
+| `DefaultVolume` | Volume to the device's `default_volume` setting, for a button or an activity that cannot send a value (stops at `max_volume`) |
 | `MuteToggle` `MuteOn` `MuteOff` | Mute |
 | `PlayPause` | Pauses when playing, else plays |
 | `Play` `Pause` `Stop` `Next` | Transport. `Pause` on a source that cannot pause (most radio) stops it instead |

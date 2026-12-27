@@ -25,7 +25,7 @@
     }
   },
   "setup": {
-    "message": "Point the Hub's infrared at the TV: HDMI 1-4 go out as infrared, because 2018 and later TVs ignore those keys over the network. A TV that switches HDMI inputs over the network does not need infrared: untick it, and the plugin's own HDMI commands are used. Give the TV a fixed address or a host name. Then, with the TV on, press Pair with TV (in the device's settings or on the Plugins page) and choose Allow on the TV; without pairing the TV asks on the first command.",
+    "message": "Point the Hub's infrared at the TV: HDMI 1-4 go out as infrared, because 2018 and later TVs ignore those keys over the network. If the TV has IP Control paired, untick infrared: the HDMI inputs then go over the network. Give the TV a fixed address or a host name. Then, with the TV on, press Pair with TV (in the device's settings or on the Plugins page) and choose Allow on the TV; without pairing the TV asks on the first command.",
     "fields": [
       {
         "key": "host",

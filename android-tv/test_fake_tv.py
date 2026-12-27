@@ -4,9 +4,11 @@
 Build the plugin for the host with a scratch data dir, then run:
   gcc -DATV_DATA_DIR='"<dir>"' -I<bearssl>/inc -I<repo>/common android_tv.c <host libbearssl.a> -o <bin>
   python3 test_fake_tv.py <bin> <dir>
+The device state (reports to a fake Hub) has its own run, on a build with short times (see
+scripts/run_host_tests.sh): python3 test_fake_tv.py <bin> <dir> state
 Needs openssl on PATH (makes the fake TV's certificate).
 """
-import os, re, socket, ssl, struct, subprocess, sys, threading, time, json, queue
+import http.server, os, re, socket, ssl, struct, subprocess, sys, threading, time, json, queue
 
 BIN, WORK = sys.argv[1], sys.argv[2]
 os.makedirs(WORK, exist_ok=True)
@@ -45,6 +47,8 @@ SET_ACTIVE = framed(b'\x12\x03\x08\xee\x04')
 PING = framed(b'\x42\x02\x08\x07')
 ERROR = framed(b'\x1a\x02\x08\x01')
 VOLUME = framed(b'\xa2\x02' + bytes([60]) + b'\x0a' + bytes([58]) + b'x' * 58)  # unrelated message, 62+ bytes
+# RemoteStart (field 40): started = 1 is on. A false one is left out, so standby is an empty message
+ON, STANDBY = framed(b'\xc2\x02\x02\x08\x01'), framed(b'\xc2\x02\x00')
 BIG = framed(b'\xa2\x02\x83\x10' + b'y' * 2051)                             # larger than the plugin buffer
 
 
@@ -57,11 +61,13 @@ class FakeTV:
         self.msgs = queue.Queue()       # (session number, top field, payload)
         self.sessions = 0
         self.ended = 0                  # number of the last session the plugin closed
-        self.conn = None
+        self.conn, self.conn_n = None, 0   # the last session that is ready, and its number
         self.silent = False             # stop pinging
         self.error_on_key = None        # keycode that makes the TV answer with RemoteError
         self.refusing = False           # TV off the network: connections refused
         self.ping_in_handshake = False  # a ping in the same TLS record as the TV's set_active
+        self.power = None               # sent on each new session: True on, False standby, None nothing
+        self.close_after = 0.2          # with tls_close: so long after the handshake
         self.tls_close = False          # end each session with a TLS close_notify after the handshake
         self.stall = False              # stop reading the session (its receive window fills)
         self.reset = False              # with stall: then end it with a TCP reset
@@ -124,14 +130,16 @@ class FakeTV:
             conn.sendall(SET_ACTIVE + (PING if self.ping_in_handshake else b''))
             f.read(read_varint(f))          # client set_active
             if self.tls_close:
-                time.sleep(0.2)
+                time.sleep(self.close_after)
                 conn.settimeout(2.0)
                 try:
                     conn.unwrap().close()       # close_notify, then the TCP close
                 except (OSError, ssl.SSLError):
                     conn.close()
                 raise EOFError
-            self.conn = conn
+            if self.power is not None:
+                conn.sendall(ON if self.power else STANDBY)
+            self.conn, self.conn_n = conn, n
             while True:
                 while self.stall:
                     if self.reset:
@@ -153,6 +161,11 @@ class FakeTV:
         except (EOFError, OSError, ssl.SSLError, IndexError):
             pass
         self.ended = n
+
+    def set_power(self, on):
+        wait_for(lambda: self.conn_n == self.sessions)
+        self.power = on
+        self.conn.sendall(ON if on else STANDBY)
 
     def ping_loop(self):
         while True:
@@ -221,13 +234,6 @@ def key(m):
     return b[3], b[5]
 
 
-tv = FakeTV()
-# Debug lines on, by the flag file in the data folder (ATV_DATA_DIR is <work>/data in the test
-# build): the way to turn them on for a plugin the Hub starts
-os.makedirs(os.path.join(WORK, 'data'), exist_ok=True)
-open(os.path.join(WORK, 'data', 'debug'), 'w').close()
-log = open(os.path.join(WORK, 'plugin.log'), 'w')
-plugin = subprocess.Popen([BIN, SOCK], stdout=log, stderr=subprocess.STDOUT)
 failures = []
 
 
@@ -236,6 +242,412 @@ def check(name, cond):
     if not cond:
         failures.append(name)
 
+
+def wait_for(cond, timeout=3.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class Hub:
+    """The Hub's side of the device state: its device list over HTTP, and the socket of the reports."""
+
+    def __init__(self):
+        self.devices, self.reads, self.reports = [], 0, []   # reports: (time, whole report)
+        hub = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                hub.reads += 1
+                out = json.dumps({'devices': hub.devices}).encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 18089), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.path = os.path.join(WORK, 'hub.sock')
+        if os.path.exists(self.path):
+            os.unlink(self.path)
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.sock.bind(self.path)
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        while True:
+            self.reports.append((time.time(), json.loads(self.sock.recv(8192))))
+
+    def since(self, n):
+        """The power per device of each report from the n-th on: on, off, or None (not known)"""
+        out = []
+        for _, r in self.reports[n:]:
+            for s in r['states']:
+                assert s['available'] == (s['power'] != 'unknown')
+            out.append({s['device']: None if s['power'] == 'unknown' else s['power'] for s in r['states']})
+        return out
+
+    def becomes(self, want, timeout=1.6):
+        """A new report with this state within the time (a change: 1.1 s between reports at most)"""
+        n = len(self.reports)
+        return wait_for(lambda: want in self.since(n), timeout)
+
+
+def device(i, host='127.0.0.1', source='plugin', plugin='android-tv'):
+    d = {'id': i, 'name': 'Device ' + i, 'plugin': plugin, 'commands': [{'name': 'Home', 'keyCode': 'Home'}],
+         'config': {'host': host}}
+    if source:
+        d['stateSource'] = source
+    return d
+
+
+def start_plugin(paired, env):
+    os.makedirs(os.path.join(WORK, 'data'), exist_ok=True)
+    with open(os.path.join(WORK, 'data', 'state.txt'), 'w') as f:
+        f.write('127.0.0.1 %d\n' % paired)
+    if os.path.exists(SOCK):
+        os.unlink(SOCK)
+    env = dict({k: v for k, v in os.environ.items() if k != 'HARMONY_HUB_SOCKET'}, **env)
+    p = subprocess.Popen([BIN, SOCK], env=env, stdout=open(os.path.join(WORK, 'plugin.log'), 'a'),
+                         stderr=subprocess.STDOUT)
+    wait_for(lambda: os.path.exists(SOCK), 60)   # the first start generates the client key
+    return p
+
+
+def polo_server():
+    """The pairing port of the TV, up to the PIN on its screen"""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(CERT, KEY)
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', 6467))
+    srv.listen(1)
+
+    def serve():
+        conn = ctx.wrap_socket(srv.accept()[0], server_side=True)
+        f = conn.makefile('rb')
+        try:
+            while True:
+                f.read(read_varint(f))
+                conn.sendall(framed(b'\x08\x02\x10\xc8\x01'))
+        except (EOFError, OSError):
+            pass
+    threading.Thread(target=serve, daemon=True).start()
+
+
+def state_tests():
+    """Build: ATV_HEARTBEAT_MS 2000, ATV_ACTIVE_MS 4000, ATV_STATE_RETRY_MS 6000, _SOON_MS 400,
+    _SOON_FOR_MS 3000, _REFUSED_MS 1000, _STABLE_MS 2000"""
+    tv, hub = FakeTV(), Hub()
+    on, off, unknown = {'1': 'on'}, {'1': 'off'}, {'1': None}
+
+    start_plugin(0, {}).terminate()                  # makes the client key (which ends a pairing)
+    time.sleep(1.5)
+
+    # A Hub that takes no reports: nothing new at all
+    hub.devices = [device('1')]
+    plugin = start_plugin(1, {})
+    wait_for(lambda: tv.sessions == 1)
+    time.sleep(0.3)
+    tv.kill()
+    time.sleep(2.0)
+    check('no HARMONY_HUB_SOCKET: no report, the device list not read, a lost session stays closed',
+          not hub.reports and hub.reads == 0 and tv.sessions == 1)
+    plugin.terminate()
+    plugin.wait(5)
+
+    # Not paired: no session is tried for the state
+    env = {'HARMONY_HUB_SOCKET': hub.path}
+    sessions = tv.sessions
+    plugin = start_plugin(0, env)
+    check('not paired: reported as not known', hub.becomes(unknown, 3))
+    time.sleep(1.5)
+    check('not paired: no session tried', tv.sessions == sessions)
+    plugin.terminate()
+    plugin.wait(5)
+
+    hub.devices = [device('1', source=None), device('2', source='probe'), device('3', plugin='samsung-tv')]
+    hub.reports.clear()
+    sessions = tv.sessions
+    plugin = start_plugin(1, env)
+    try:
+        wait_for(lambda: tv.sessions == sessions + 1)
+        time.sleep(0.3)
+        tv.kill()
+        time.sleep(2.5)
+        check('no device with this state source: no report, a lost session stays closed',
+              not hub.reports and hub.reads >= 3 and tv.sessions == sessions + 1)
+
+        hub.devices.append(device('1'))
+        del hub.devices[0]
+        check('state source plugin: a session without a key, reported as not known before the TV says it',
+              hub.becomes(unknown, 3) and wait_for(lambda: tv.sessions == sessions + 2))
+        time.sleep(2.5)
+        check('and still so while the TV says nothing', set(map(str, hub.since(0))) == {str(unknown)})
+
+        sessions = tv.sessions
+        tv.set_power(True)
+        check('the TV says on: reported within about 1 s', hub.becomes(on))
+        tv.set_power(False)
+        check('standby (an empty message): off', hub.becomes(off))
+        tv.set_power(True)
+        check('on again', hub.becomes(on))
+        tv.conn.sendall(framed(b'\xc2\x02\x02\x08\x00'))
+        check('standby with the false written out: off', hub.becomes(off))
+        tv.conn.sendall(ON[:3])
+        time.sleep(0.4)
+        tv.conn.sendall(ON[3:])
+        check('a message split over two TLS records: on', hub.becomes(on))
+        tv.conn.sendall(PING + STANDBY + VOLUME)
+        check('between other messages in one TLS record: off', hub.becomes(off))
+        tv.set_power(True)
+        hub.becomes(on)
+
+        # damaged messages say nothing, and do not stop the plugin
+        n = len(hub.reports)
+        for bad in (b'\xc2\x02\x05\x08\x00', b'\xc2\x02\x01\x08', b'\xc2\x02', b'\xc3\x02\x00',
+                    b'\xa2\x02' + varint(2 ** 64 - 12)):   # that length goes back to the message's start
+            tv.conn.sendall(framed(bad))
+        tv.drain()
+        time.sleep(0.2)
+        send('Home')
+        check('damaged messages: the next key still goes out', key(tv.next(2.0)) == (3, 3))
+        time.sleep(3)
+        check('damaged messages: the state stays', hub.since(n) and all(s == on for s in hub.since(n)))
+        check('one session for all of it', tv.sessions == sessions)
+
+        # changes faster than the Hub takes reports: the last one gets there
+        for p in (False, True, False, True):
+            tv.set_power(p)
+            time.sleep(0.1)
+        check('fast changes: the last one is reported', wait_for(lambda: hub.since(0)[-1] == on, 1.6))
+        tv.set_power(False)
+        hub.becomes(off)
+
+        n = len(hub.reports)
+        time.sleep(7)
+        got = hub.reports[n:]
+        gaps = [b[0] - a[0] for a, b in zip(got, got[1:])]
+        check('nothing changes: a heartbeat with the whole state', len(got) >= 2 and
+              all(s == off for s in hub.since(n)) and all(1.8 < g < 3.3 for g in gaps))
+
+        # the session ends and the TV is there: opened again at once, with no key and no "unknown".
+        # Long enough after a report that the next one could go out at once.
+        sessions, n = tv.sessions, len(hub.reports)
+        wait_for(lambda: len(hub.reports) > n)
+        time.sleep(1.3)
+        n = len(hub.reports)
+        tv.power = True
+        tv.kill()
+        check('session lost, TV there: the new session tells the state', hub.becomes(on, 3))
+        check('session lost, TV there: one new session, never reported as not known',
+              tv.sessions == sessions + 1 and unknown not in hub.since(n))
+
+        # a new session that says nothing: what the last one said does not count any more
+        time.sleep(2.2)                              # the session counts as stable
+        tv.power = None
+        tv.kill()
+        check('a new session on which the TV says nothing: not known', hub.becomes(unknown, 5))
+        tv.set_power(True)
+        hub.becomes(on)
+
+        # the TV leaves the network: not known, never "off"
+        time.sleep(1)
+        n = len(hub.reports)
+        tv.refusing = True
+        time.sleep(0.2)
+        tv.kill()
+        t0 = time.time()
+        check('TV off the network: reported as not known', hub.becomes(unknown, 5))
+        check('not before the short time a new session may take', time.time() - t0 > 2.5)
+        check('and never as off', off not in hub.since(n))
+        n = len(hub.reports)
+        time.sleep(3)
+        check('and the heartbeat goes on', len(hub.reports) > n)
+        tv.refusing = False
+        tv.power = False
+        check('TV back: its state with no key', hub.becomes(off, 8))
+
+        # after a command the TV is tried more often (it may be starting)
+        time.sleep(4.2)                              # the last command is long ago
+        tv.refusing = True
+        time.sleep(0.2)
+        tv.kill()
+        time.sleep(1.5)
+        sessions = tv.sessions
+        send('Home')
+        time.sleep(0.5)
+        tv.refusing = False
+        tv.power = True
+        check('TV back soon after a command: a session within 2 s', wait_for(lambda: tv.sessions > sessions, 2))
+        hub.becomes(on, 3)
+
+        # a pairing is not disturbed by a session for the state
+        tv.refusing = True
+        time.sleep(0.2)
+        tv.kill()
+        polo_server()
+        send('Home')
+        send('', 'start_pair')
+        time.sleep(0.5)
+        sessions = tv.sessions
+        tv.refusing = False
+        time.sleep(1.8)
+        check('no session for the state while a pairing runs', tv.sessions == sessions)
+        send('', 'finish_pair')                      # no PIN: the pairing ends
+        check('but after it', wait_for(lambda: tv.sessions > sessions, 7))
+        hub.becomes(on, 3)
+
+        # two devices at one address, and one without an address (the paired TV)
+        hub.devices += [device('4'), device('5', host='')]
+        check('devices with the same TV: all in one report', hub.becomes({'1': 'on', '4': 'on', '5': 'on'}, 3))
+        tv.set_power(False)
+        check('and all change', hub.becomes({'1': 'off', '4': 'off', '5': 'off'}))
+
+        # a second TV whose state is reported: one session, so only the TV in use is known
+        tv2 = FakeTV('127.0.0.2')
+        tv2.power = True
+        hub.devices = [device('6', host='127.0.0.2'), device('1')]
+        check('second TV: the first keeps its session, the second is not known',
+              hub.becomes({'6': None, '1': 'off'}, 3) and tv2.sessions == 0)
+        n = len(hub.reports)
+        time.sleep(4)
+        check('a TV that is not known: the heartbeat only', 1 <= len(hub.reports) - n <= 2)
+        send('Home', host='127.0.0.2')
+        check('a key for the second TV: that one is known, the first is not', hub.becomes({'6': 'on', '1': None}))
+        check('one session at a time', tv.conn_closed() and tv2.sessions == 1)
+        sessions = tv.sessions
+        time.sleep(5)
+        check('and it stays with the TV used last', tv.sessions == sessions and not tv2.conn_closed())
+
+        # a key-up owed to the first TV while the second one's state is reported: the way it is sent
+        # stays (its tries close the other session), no session for the state comes between them
+        send('Right', 'press')
+        wait_for(lambda: tv.sessions > sessions)
+        time.sleep(0.2)
+        tv.refusing = True
+        time.sleep(0.15)
+        tv.kill()
+        time.sleep(0.2)
+        send('Right', 'release')
+        time.sleep(0.2)
+        send('Home', host='127.0.0.2')
+        wait_for(tv2.conn_closed, 1)
+        wait_for(lambda: not tv2.conn_closed(), 1)
+        check('owed key-up: the other session is closed for it', wait_for(tv2.conn_closed, 6))
+        sessions = tv2.sessions
+        time.sleep(1.5)
+        check('owed key-up: no session for the state meanwhile', tv2.sessions == sessions)
+        tv.drain()
+        tv.refusing = False
+        check('owed key-up: sent first on the new session', key(tv.next(9)) == (22, 2))
+
+        # a TV whose state is not reported is in use: it keeps the session, then the state gets it
+        hub.devices = [device('1')]
+        time.sleep(1)
+        send('Home')
+        time.sleep(0.5)
+        tv.set_power(True)
+        hub.becomes(on)
+        send('Home', host='127.0.0.2')
+        check('another TV in use: the state is not known', hub.becomes(unknown, 5))
+        sessions, sessions2 = tv.sessions, tv2.sessions
+        for _ in range(5):
+            send('Home', host='127.0.0.2')
+            time.sleep(1)
+        check('another TV in use: it keeps the session', tv.sessions == sessions and tv2.sessions == sessions2)
+        check('and gives it back once it is not used', hub.becomes(on, 8) and tv2.conn_closed())
+
+        # Disconnect: closed until the next command, as ever
+        time.sleep(0.5)
+        sessions = tv.sessions
+        send('Disconnect', 'press')
+        send('Disconnect', 'release')
+        check('Disconnect: not known', hub.becomes(unknown, 5) and tv.conn_closed())
+        time.sleep(5)
+        check('Disconnect: no session until the next command', tv.sessions == sessions)
+        send('Home')
+        check('the next command: known again', hub.becomes(on, 3))
+
+        # a TV that ends every session at once is not asked again and again
+        time.sleep(4.2)
+        sessions = tv.sessions
+        tv.tls_close, tv.close_after = True, 0.02
+        tv.kill()
+        time.sleep(9)
+        n = tv.sessions - sessions
+        check('a TV that ends every session: tried again after 1, 2, 4 s (%d sessions in 9 s)' % n, 3 <= n <= 5)
+        hub.devices = [device('6', host='127.0.0.2')]
+        check('that wait is not for another TV', hub.becomes({'6': 'on'}, 3))
+        hub.devices = [device('1')]
+        time.sleep(0.8)
+        tv.tls_close = False
+        send('Home')
+        hub.becomes(on, 3)
+        time.sleep(4.2)
+        sessions = tv.sessions
+        tv.tls_close = True
+        tv.kill()
+        time.sleep(4.5)
+        check('after a session that lasted: from 1 s again', tv.sessions - sessions >= 3)
+        tv.tls_close = False
+        send('Home')
+        hub.becomes(on, 3)
+
+        # a TV that does not even refuse (its connection hangs) does not hold up the keys of another
+        hole = socket.socket()
+        hole.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        hole.bind(('127.0.0.4', 6466))
+        hole.listen(0)
+        fill = [socket.socket() for _ in range(4)]   # its queue is full: the next connect waits
+        for f in fill:
+            f.setblocking(False)
+            f.connect_ex(('127.0.0.4', 6466))
+        hub.devices = [device('7', host='127.0.0.4')]
+        time.sleep(4.5)                              # no TV in use: the state is tried
+        slow = 0
+        for _ in range(3):
+            t0 = time.time()
+            tv2.drain()
+            send('Home', host='127.0.0.2')
+            m = tv2.next(3.0)
+            slow = max(slow, time.time() - t0 if key(m) == (3, 3) else 9)
+            send('Disconnect', host='127.0.0.2')
+            time.sleep(0.2)
+            send('NoSuchCommand', host='127.0.0.4')  # the TV in use: tried every 0.4 s for its state
+            time.sleep(0.6)
+        check('a TV that does not answer: keys of another TV go out at once (%.2f s)' % slow, slow < 0.5)
+
+        gaps = [b[0] - a[0] for a, b in zip(hub.reports, hub.reports[1:])]
+        check('never two reports within a second (%.2f s)' % min(gaps), min(gaps) >= 1.0)
+        r = [x[1] for x in hub.reports]
+        check('reporter, one session, seq going up',
+              {x['reporter'] for x in r} == {'android-tv'} and len({x['session'] for x in r}) == 1 and
+              all(b['seq'] > a['seq'] for a, b in zip(r, r[1:])))
+    finally:
+        plugin.terminate()
+        rc = plugin.wait(5)
+    check('stops on SIGTERM', rc == 0)
+    print('android-tv state: %s' % ('all passed' if not failures else '%d FAILED' % len(failures)))
+    return 1 if failures else 0
+
+
+if sys.argv[3:] == ['state']:
+    sys.exit(state_tests())
+
+tv = FakeTV()
+# Debug lines on, by the flag file in the data folder (ATV_DATA_DIR is <work>/data in the test
+# build): the way to turn them on for a plugin the Hub starts
+os.makedirs(os.path.join(WORK, 'data'), exist_ok=True)
+open(os.path.join(WORK, 'data', 'debug'), 'w').close()
+log = open(os.path.join(WORK, 'plugin.log'), 'w')
+plugin = subprocess.Popen([BIN, SOCK], stdout=log, stderr=subprocess.STDOUT)
 
 try:
     for _ in range(600):                     # first start generates the client key

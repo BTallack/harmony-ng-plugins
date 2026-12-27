@@ -15,8 +15,8 @@ class Sonos:
     volume, mute, state, reltime, duration = 20, 0, 'PLAYING', '0:00:10', '0:03:33'
     delay = 0.0            # seconds before each answer
     silent = False         # accept and never answer
-    arc_master_read = False  # the speaker answers GetVolume(Master) too (the real Arc does, checked on a real Arc)
-    arc = False            # refuses SetRelativeVolume (803) like the Arc; GetVolume(Master) answers 402 unless arc_master_read
+    arc_master_read = False  # the refusing speaker answers GetVolume(Master) too
+    arc = False            # refuses SetRelativeVolume (803), as the Arc's surrounds do; GetVolume(Master) answers 402 unless arc_master_read
 
     @classmethod
     def take(cls):
@@ -200,6 +200,14 @@ try:
     p.send('SetVolume', value=30, config=cfg)
     c = settle()
     check('SetVolume 30 -> DesiredVolume 30', c and c[0][1].get('DesiredVolume') == '30' and Sonos.volume == 30)
+    p.send('DefaultVolume', config=dict(cfg, default_volume=25))
+    c = settle()
+    check('DefaultVolume -> SetVolume to default_volume 25 on Master',
+          c and c[0][0] == 'SetVolume' and c[0][1].get('DesiredVolume') == '25' and c[0][1].get('Channel') == 'Master'
+          and Sonos.volume == 25)
+    p.send('DefaultVolume', config=dict(cfg, default_volume=60, max_volume=40))
+    settle()
+    check('DefaultVolume above max_volume stops at max_volume (got %d)' % Sonos.volume, Sonos.volume == 40)
     Sonos.reltime = '0:00:02'
     for cmd in ('MuteOn', 'Stop', 'Previous'):
         p.send(cmd, config=cfg)
@@ -332,6 +340,15 @@ try:
     # 8. replies to commands with an id
     settle()
     check('no reply to a command without an id', None not in replies and not replies)
+
+    # DefaultVolume without a usable default_volume (a device added before 0.1.3) sets 20
+    for bad in (dict(cfg), dict(cfg, default_volume=150), dict(cfg, default_volume=-3)):
+        Sonos.volume = 30
+        Sonos.take()
+        check('DefaultVolume with no valid default_volume -> accepted', answer('DefaultVolume', config=bad))
+        settle()
+        check('and sets 20 (got %d)' % Sonos.volume, Sonos.volume == 20)
+    Sonos.take()
     for cmd in ('Next', 'VolumeUp', 'SeekForward', 'MuteOff', 'Rewind', 'Favorite:Jazz'):
         check('%s -> accepted' % cmd, answer(cmd))
     check('press, repeat and release -> accepted', all(answer('FastForward', a) for a in ('press', 'repeat', 'release')))
@@ -394,7 +411,8 @@ try:
     wait_for(lambda: len(Sonos.calls) >= 4, 5)
     check("the busy speaker's commands go on", [a for a, _ in settle()] == ['SetMute'] * 4)
 
-    # last: (the speaker stays known to refuse SetRelativeVolume) a speaker that refuses SetRelativeVolume (Arc): volume is read and set, then sent that way
+    # Last, because the plugin remembers a speaker that refuses SetRelativeVolume for the rest of the run:
+    # the volume is read and set instead, and sent that way from then on
     Sonos.arc = True
     Sonos.volume = 20
     Sonos.take()
@@ -406,20 +424,19 @@ try:
           c[3][1] == {'InstanceID': '0', 'Channel': 'Master', 'DesiredVolume': '22'})
     p.send('VolumeDown', config=cfg)
     c = settle()
-    check('Arc: next VolumeDown skips the refused call, volume 22 -> 20',
+    check('Refuser: next VolumeDown skips the refused call, volume 22 -> 20',
           [a for a, _ in c] == ['GetVolume', 'GetVolume', 'SetVolume'] and Sonos.volume == 20)
     Sonos.arc_master_read = True
     Sonos.take()
     p.send('VolumeUp', config=cfg)
     c = settle()
-    check('Arc (Master read works): read and set on Master only',
+    check('Refuser whose Master read works: read and set on Master only',
           [(a, x['Channel']) for a, x in c] == [('GetVolume', 'Master'), ('SetVolume', 'Master')] and Sonos.volume == 22)
     Sonos.arc_master_read = False
-    Sonos.volume = 22
     Sonos.volume = 1
     p.send('VolumeDown', config=cfg)
     settle()
-    check('Arc: VolumeDown at 1 stops at 0 (got %d)' % Sonos.volume, Sonos.volume == 0)
+    check('Refuser: VolumeDown at 1 stops at 0 (got %d)' % Sonos.volume, Sonos.volume == 0)
     Sonos.arc = False
     Sonos.volume = 20
     Sonos.take()

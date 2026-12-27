@@ -8,7 +8,7 @@ Native C daemon that controls **Apple TV HD and Apple TV 4K (tvOS 13 and later)*
 - **Encrypted sessions (`Pair-Verify`)**: X25519 + Ed25519 + ChaCha20-Poly1305 encrypted OPACK frames (`E_OPACK`) using the Hub's shared `libbearssl.so.0`.
 - **Held buttons**: D-pad, Select, Menu, Home, Volume, and Playback buttons send Companion press (`_hBtS = 1`) and release (`_hBtS = 2`) events with automatic 600 ms safety release if a release datagram is lost.
 - **Power management & Wake-on-LAN**: `PowerOn` sends Companion `Wake` (with `wol_wake` fallback using a configured or ARP-learned MAC address), `PowerOff` sends `Sleep`, and `PowerToggle` checks `FetchAttentionState` before waking or sleeping.
-- **Media Control**: discrete `Play` and `Pause` (`Stop` pauses) with Companion `_mcc`, so an activity's Play never pauses what is playing; `Play` falls back to the PlayPause toggle when nothing is playing. `SkipForward` / `SkipBackward` skip 10 seconds (`SkipBy`), `NextTrack` / `PreviousTrack` change tracks.
+- **Media Control**: discrete `Play` and `Pause` (`Stop` pauses) with Companion `_mcc`, so an activity's Play never pauses what is playing; `Play` falls back to the PlayPause toggle when nothing is playing. `SkipForward` / `SkipBackward` / `FastForward` / `Fwd` / `Rewind` / `Rev` skip 10 seconds (`SkipBy`), `NextTrack` / `Next` / `PreviousTrack` / `Previous` / `Prev` change tracks.
 - **App Switcher**: `AppSwitcher` double-clicks Home in one go, as a double press of the Siri Remote's TV button.
 - **Network pairing and remote keys** (Hubs with network device pairing): found on the network over mDNS, connected while an activity uses it, takes over the keys and activity steps of an infrared Apple TV it replaces, and maps the remote's keys (Menu opens Home, Exit goes back) with an App Switcher button on screen remotes.
 - **App & deep-link launching**: Launch built-in aliases (`app:youtube`, `app:netflix`, `app:prime`, `app:disney`, `app:plex`, `app:spotify`, `app:appletv`, `app:music`, `app:infuse`, `app:hulu`, `app:max`), any bundle ID (`app:com.example.app`), or URL (`https://...`).
@@ -37,7 +37,7 @@ The Hub stores pairing credentials separately from the device settings. A differ
 
 ## Supported Commands (`PLUGIN:apple-tv:<command>`)
 - **Navigation**: `Up` (`DirectionUp`), `Down` (`DirectionDown`), `Left` (`DirectionLeft`), `Right` (`DirectionRight`), `Select` (`OK`, `Enter`), `Menu` (`Back`, `Return`, `Exit`), `Home` (`TopMenu`, `TV`), `Guide`, `Siri` (`Voice`, `Search`), `Screensaver`.
-- **Media & Volume**: `PlayPause`, `Play`, `Pause` (`Stop`), `SkipForward`, `SkipBackward` (`SkipBack`), `NextTrack`, `PreviousTrack`, `AppSwitcher`, `VolumeUp`, `VolumeDown`, `ChannelUp`, `ChannelDown`, `Next` (`FastForward`, `Fwd`, `PageUp`), `Previous` (`Prev`, `Rewind`, `Rev`, `PageDown`).
+- **Media & Volume**: `PlayPause`, `Play`, `Pause` (`Stop`), `SkipForward` (`FastForward`, `Fwd`), `SkipBackward` (`SkipBack`, `Rewind`, `Rev`), `NextTrack` (`Next`), `PreviousTrack` (`Previous`, `Prev`), `AppSwitcher`, `VolumeUp`, `VolumeDown`, `Mute`, `ChannelUp`, `ChannelDown`, `ControlCenter`.
 - **Power & Session**: `PowerOn`, `PowerOff`, `PowerToggle`, `WakeOnLan`, `Connect`, `Disconnect`.
 - **Apps & URLs**: `app:<alias>`, `app:<bundle_id>`, `launch:<bundle_id>`, `https://...`, `http://...`.
 

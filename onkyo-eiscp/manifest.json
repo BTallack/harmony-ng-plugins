@@ -1,7 +1,7 @@
 {
   "id": "onkyo-eiscp",
   "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP port 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state.",

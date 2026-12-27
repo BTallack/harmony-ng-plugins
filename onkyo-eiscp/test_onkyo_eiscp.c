@@ -287,7 +287,8 @@ static void test_power_toggle_known(void) {
     dev_settle_power(&d, d.power_hold_until_ms);
     assert(d.power == 1 && !d.power_hold_until_ms);
     /* a receiver that did not turn: its answer wins when the hold ends */
-    assert(dev_send(&d, "PWR00") == 0 && d.power == 0);
+    snprintf(d.signal, sizeof(d.signal), "PCM 2.0");
+    assert(dev_send(&d, "PWR00") == 0 && d.power == 0 && !d.signal[0]);
     sent_msg(sv[1], got, sizeof(got));
     apply_message(&d, "PWR01");
     assert(d.power == 0);
@@ -483,6 +484,64 @@ static void test_devices_json(void) {
     assert(parse_devices_json("not json", out, MAX_DEVS, &n) != 0);
     assert(parse_devices_json("{\"devices\": [{\"id\": \"1\", \"plugin\": \"onkyo-eiscp\", \"config\": {\"host\": \"a\"}}", out, MAX_DEVS, &n) != 0);
     printf("  PASS devices.json reader\n");
+}
+
+/* MAX_DEVS receivers with the longest texts, each character escaped, still give a whole report */
+static void test_full_report(void) {
+    s_ndevs = 0;
+    for (int i = 0; i < MAX_DEVS; i++) {
+        onkyo_dev_t *d = dev_add();
+        assert(d);
+        memset(d->device_id, '"', sizeof(d->device_id) - 1);
+        d->device_id[sizeof(d->device_id) - 1] = '\0';
+        d->state_plugin = 1;
+        d->sock = 0; /* taken as connected: build_states only reads it */
+        d->power = -1; /* "unknown", the longest */
+        d->volume_scale_cfg = parse_volume_scale(200);
+        d->volume = 199;
+        d->muted = 0;
+        d->selector = 0x10;
+        d->nnames = 1;
+        d->names[0].code = 0x10;
+        memset(d->names[0].name, '"', sizeof(d->names[0].name) - 1);
+        d->names[0].name[sizeof(d->names[0].name) - 1] = '\0';
+        memset(d->signal, '"', sizeof(d->signal) - 1);
+        memset(d->mode, '\\', sizeof(d->mode) - 1);
+        d->signal[sizeof(d->signal) - 1] = d->mode[sizeof(d->mode) - 1] = '\0';
+    }
+    char states[STATES_SIZE];
+    assert(build_states(states, sizeof(states)) == MAX_DEVS);
+    size_t n = strlen(states);
+    assert(n < sizeof(states) - 1 && strcmp(states + n - 3, "\"}]") == 0);
+    /* and it fits the datagram: with a smaller buffer plg_state_send() gives -1 */
+    assert(plg_state_send(-1, ID, UINT64_MAX, UINT64_MAX, states) == 0);
+    for (int i = 0; i < s_ndevs; i++) s_devs[i].sock = -1;
+    s_ndevs = 0;
+    printf("  PASS full report, %zu bytes\n", n);
+}
+
+/* volumeText is the number on the display: MVL counts halves on a 0.5 dB-step receiver */
+static void test_volume_text(void) {
+    static const struct { int scale, volume; const char *want; } t[] = {
+        {200, 91, "\"volumeText\":\"45.5\""}, {200, 90, "\"volumeText\":\"45\""},
+        {200, 0, "\"volumeText\":\"0\""}, {100, 45, "\"volumeText\":\"45\""},
+    };
+    s_ndevs = 0;
+    onkyo_dev_t *d = dev_add();
+    snprintf(d->device_id, sizeof(d->device_id), "5");
+    d->state_plugin = 1;
+    d->sock = 0; /* taken as connected: build_states only reads it */
+    d->power = 1;
+    char states[512];
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        d->volume_scale_cfg = parse_volume_scale(t[i].scale);
+        d->volume = t[i].volume;
+        assert(build_states(states, sizeof(states)) == 1);
+        assert(strstr(states, t[i].want));
+    }
+    d->sock = -1;
+    s_ndevs = 0;
+    printf("  PASS number on the display\n");
 }
 
 /* a report holds only the receivers whose state source is the plugin */
@@ -698,6 +757,70 @@ static void test_connect_backoff(void) {
     printf("  PASS connection retry backoff and waiting commands\n");
 }
 
+static void test_signal(void) {
+    static const struct { const char *arg, *want, *mode; } t[] = {
+        {"HDMI 4,Dolby D+,48 kHz,5.1 ch,Dolby D+,5.1 ch,", "Dolby D+ 5.1", "Dolby D+"},
+        {"OPTICAL 1, PCM ,48 kHz,2.0 ch,Stereo,2.1 ch,", "PCM 2.0", "Stereo"},
+        {"Analog,,,,TV Logic,5.1 ch,", "Analog", "TV Logic"},
+        {"HDMI 1,DTS-HD MSTR,96 kHz,,Straight", "DTS-HD MSTR", "Straight"},
+        {"N/A", "", ""}, {"", "", ""}, {",,,", "", ""}, {"HDMI 1,N/A,,N/A,N/A", "HDMI 1", ""},
+        {"HDMI 1,\xc3\xa8,48 kHz,2.0 ch", "HDMI 1", ""},
+        {"HDMI 1,a name that is far too long to be a format,,", "HDMI 1", ""},
+        {"HDMI 1,DTS-HD Master Audio,96 kHz,7.1 ch,Theater-Dimensional Wide", "DTS-HD Master A 7.1", "Theater-Dimensional Wid"},
+        {"HDMI 1,DTS-HD Master Audio,96 kHz,,Straight", "DTS-HD Master Audio", "Straight"},
+        {"HDMI 1,PC\tM,48 kHz,2.0 ch,St\x01reo", "HDMI 1", ""},
+    };
+    char out[24], mode[24];
+    for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+        parse_audio_info(t[i].arg, out, mode);
+        if (strcmp(out, t[i].want) != 0) printf("  '%s' gives '%s'\n", t[i].arg, out);
+        assert(strcmp(out, t[i].want) == 0 && strcmp(mode, t[i].mode) == 0);
+    }
+    onkyo_dev_t d;
+    memset(&d, 0, sizeof(d));
+    dev_reset_state(&d);
+    s_report_dirty = 0;
+    apply_message(&d, "IFAHDMI 4,Dolby D+,48 kHz,5.1 ch,Dolby D+,5.1 ch,");
+    assert(strcmp(d.signal, "Dolby D+ 5.1") == 0 && s_report_dirty && !d.ask_signal_ms);
+    s_report_dirty = 0;
+    apply_message(&d, "IFAHDMI 4,Dolby D+,48 kHz,5.1 ch,Dolby D+,2.1 ch,");
+    assert(!s_report_dirty);
+    apply_message(&d, "IFAHDMI 4,Dolby D+,48 kHz,5.1 ch,Stereo,2.1 ch,");
+    assert(s_report_dirty && strcmp(d.mode, "Stereo") == 0);
+    apply_message(&d, "SLI23");
+    assert(d.ask_signal_ms != 0);
+    d.ask_signal_ms = 0;
+    apply_message(&d, "LMD0B");
+    assert(d.ask_signal_ms != 0);
+    /* turned off: nothing is asked, and a new format is no reason for a report */
+    apply_message(&d, "PWR00");
+    assert(d.power == 0 && d.ask_signal_ms == 0 && !d.signal[0] && !d.mode[0]);
+    s_report_dirty = 0;
+    apply_message(&d, "SLI10");
+    assert(d.ask_signal_ms == 0);
+    s_report_dirty = 0;
+    apply_message(&d, "IFAOPTICAL 1,PCM,48 kHz,2.0 ch,Stereo,2.1 ch,");
+    assert(!s_report_dirty && !d.signal[0] && !d.mode[0]);
+    /* the report at power-on tells nothing old */
+    apply_message(&d, "PWR01");
+    assert(d.ask_signal_ms != 0 && !d.signal[0] && !d.mode[0]);
+    /* turned on by a command: asked when the hold ends, also when the answer agreed with it */
+    d.ask_signal_ms = 0;
+    d.power = d.power_seen = 1;
+    d.power_hold_until_ms = 5000;
+    dev_settle_power(&d, 4999);
+    assert(d.ask_signal_ms == 0);
+    dev_settle_power(&d, 5000);
+    assert(d.ask_signal_ms == 5000 + SIGNAL_SETTLE_MS);
+    apply_message(&d, "IFAOPTICAL 1,PCM,48 kHz,2.0 ch,Stereo,2.1 ch,");
+    assert(strcmp(d.signal, "PCM 2.0") == 0);
+    d.power_seen = 0;
+    d.power_hold_until_ms = 6000;
+    dev_settle_power(&d, 6000);
+    assert(d.power == 0 && d.ask_signal_ms == 0 && !d.signal[0] && !d.mode[0]);
+    printf("  PASS incoming signal\n");
+}
+
 int main(void) {
     printf("[*] onkyo_eiscp unit tests\n");
     test_upsert();
@@ -714,6 +837,9 @@ int main(void) {
     test_power_toggle_known();
     test_inputs();
     test_receiver_names();
+    test_signal();
+    test_volume_text();
+    test_full_report();
     test_devices_json();
     test_state_source();
     printf("[+] onkyo_eiscp unit tests passed\n");

@@ -26,9 +26,10 @@ refuses it (harmony-ng plugin_mgr.c release_block_ok). Hubs older than that chec
 block never is (same manifest version as the v4 release, or an older one kept for a lower minimum).
 
 A plugin whose manifest "platforms" leaves out v4 (hdmi-cec: Linux only) has no release every Hub
-runs. Its top level is the release of its first platform, with that "platform", and its other
-platforms go into "next". A box on another of its platforms takes its own block (plugin_mgr.c
-apply_next_release: the top level is not for it). Every release of such a plugin, the top level
+runs. Its top level is the release of its first platform with an archive, in EXTRA_PLATFORMS
+order (not the manifest's), with that "platform", and its other platforms go into "next". A box
+on another of its platforms takes its own block (plugin_mgr.c apply_next_release: the top level
+is not for it). Every release of such a plugin, the top level
 and each block, needs at least 4.0.1, the first Harmony-NG that checks "platform": 3.0.0 and older
 read only the top level, and 3.1.x and 4.0.0 read "next" without checking "platform", so without
 that minimum they would take a Linux block and install a Linux binary
@@ -156,12 +157,17 @@ def main():
     repo_path = os.path.join(root, 'repository.json')
     repo = json.load(open(repo_path, encoding='utf-8-sig'))
     previous = {p['id']: p for p in repo.get('plugins', []) if isinstance(p, dict) and 'id' in p}
+    # what a local build left out (build_plugins.sh, a missing toolchain); never set for a release
+    skipped = os.environ.get('SKIPPED_PLUGINS', '').split()
     plugins = []
     for mpath in sorted(glob.glob(os.path.join(root, '*', 'manifest.json'))):
         m = json.load(open(mpath, encoding='utf-8-sig'))
         pid = m['id']
         if os.path.basename(os.path.dirname(mpath)) != pid:
             sys.exit(f'{mpath}: id "{pid}" does not match its directory')
+        if pid in skipped:
+            print(f'[-] {pid}: not built here, not listed')
+            continue
         platforms = m.get('platforms', ['v4'])
         blocks = []
         for plat in EXTRA_PLATFORMS:
@@ -192,8 +198,8 @@ def main():
                 with tarfile.open(archive) as tar:
                     entry['unpacked_bytes'] = sum(member.size for member in tar)
         else:
-            # no release every Hub runs: the first platform's release at the top level, for a
-            # Harmony-NG that reads "platform" only
+            # no release every Hub runs: the first platform with an archive, in EXTRA_PLATFORMS
+            # order, at the top level, for a Harmony-NG that reads "platform" only
             if not blocks:
                 # a build of the v4 archives only (ci.yml): nothing to list it with
                 print(f'[-] {pid}: no archive for any of its platforms ({", ".join(platforms)}), not listed')
