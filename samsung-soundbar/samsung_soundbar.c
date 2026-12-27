@@ -57,6 +57,7 @@ typedef struct {
     char names[N_INPUTS][64];    /* what the Hub calls each of sb_inputs, "" for no name */
     uint64_t due, retry_at;      /* when to read the state next, and not before */
     int fails;                   /* failures since the bar last answered */
+    int asked;                   /* for its secure port, since the last failure */
     int late;                    /* the last state read got no answer in time; the session is kept */
     int step;                    /* the state is read one resource per pass, so a key waits for one */
     int avail;                   /* what is reported: -1 not read yet, 0 no answer, 1 the rest is known */
@@ -153,7 +154,7 @@ static int configure(bar_t *b, const char *buf, const plg_msg_t *m, const char *
             b->want[0] = 0;
             b->step = 0;
             b->avail = -1;
-            b->fails = b->late = 0;
+            b->fails = b->late = b->asked = 0;
             snprintf(b->host, sizeof b->host, "%s", m->host);
             set_address(b, ip);
             b->port = b->sb.port = port;
@@ -257,14 +258,14 @@ static void handle(int fd, const char *buf) {
         return;
     }
     b->step = 0;
+    b->retry_at = 0;   /* also after an outage: the state read tells whether the bar is up */
     b->due = plg_mono_ms() + (repeating ? SB_SOON_VOL_MS : SB_SOON_MS);
     if (!rc) {
         note_input(b, m.command, 1);
         b->fails = 0;
-    } else if (!b->sb.c.up) {   /* the state read tells whether the bar is down */
+    } else if (!b->sb.c.up) {
         if (!b->fails) b->fails = 1;
         b->due = plg_mono_ms() + SB_SOON_MS;
-        b->retry_at = 0;
     }
     if (rc) printf("[-] " ID ": %s %s:%d: %s\n", m.command, b->host, b->sb.port, bar_err(b));
     else if (repeating) printf("[*] " ID ": %s x%d (%llu ms)\n", m.command, steps, (unsigned long long)(plg_mono_ms() - t0));
@@ -313,7 +314,7 @@ static void bar_failed(bar_t *b) {
     }
     printf("[-] " ID ": %s:%d: %s\n", b->host, b->sb.port, bar_err(b));
     down = ++b->fails >= SB_TRIES;
-    b->late = b->step = 0;
+    b->late = b->step = b->asked = 0;
     sb_close(&b->sb);
     b->due = b->retry_at = b->want_at = plg_mono_ms() + (down ? SB_RETRY_MS : up ? 0 : SB_AGAIN_MS);
     if (!down) return;
@@ -352,30 +353,42 @@ static void check_input(bar_t *b) {
 
 /* A bar that stopped answering may have restarted, and has a new secure port then. Asked before the last
  * try only: a bar that is just slow must be reconnected at once (see bar_failed). Not before a key press:
- * that has no time for it. */
-static void find_port(bar_t *b) {
+ * that has no time for it. 1 when it asked: the lookups may have left no time for a handshake, which
+ * then is the next pass's. */
+static int find_port(bar_t *b) {
     int port;
-    if (b->fails < SB_TRIES - 1 || b->sb.c.up) return;
+    if (b->fails < SB_TRIES - 1 || b->sb.c.up || b->asked) return 0;
+    b->asked = 1;
     port = sb_find_port(b->sb.ip, sb_wait(&b->sb, SB_PORT_MS));
-    if (!port || port == b->sb.port) return;
+    if (!port || port == b->sb.port) return 1;
     printf("[*] " ID ": %s: secure port is now %d (was %d)\n", b->host, port, b->sb.port);
     b->sb.port = port;
+    return 1;
+}
+
+/* When idle() has something to do for the bar */
+static uint64_t idle_at(const bar_t *b) {
+    if (!b->have) return UINT64_MAX;
+    if (b->want[0]) return b->want_at;
+    return b->step || b->due < b->retry_at ? b->retry_at : b->due;
 }
 
 /* Between keys: one request at most, so the next press does not wait long. 1 when one was made. */
 static int idle(bar_t *b) {
     uint64_t now = plg_mono_ms();
-    int rc;
-    if (!b->have || (b->want[0] ? now < b->want_at : now < b->retry_at || (!b->step && now < b->due))) return 0;
+    int rc, on;
+    if (now < idle_at(b)) return 0;
     b->sb.until = now + SB_OPEN_MS;
     bar_use(b);
-    find_port(b);
+    if (find_port(b)) return 1;
     if (b->want[0]) {
         check_input(b);
         return 1;
     }
-    if (b->step == 0) rc = (b->power = sb_get_bool(&b->sb, SB_SWITCH, "value")) < 0 ? -1 : 0;
-    else if (b->step == 1) rc = sb_get_text(&b->sb, SB_MODE, "mode", b->mode, sizeof b->mode);
+    if (b->step == 0) {
+        rc = (on = sb_get_bool(&b->sb, SB_SWITCH, "value")) < 0 ? -1 : 0;
+        if (!rc) b->power = on;
+    } else if (b->step == 1) rc = sb_get_text(&b->sb, SB_MODE, "mode", b->mode, sizeof b->mode);
     else rc = sb_read_audio(&b->sb, &b->vol, &b->mute);
     if (rc) {
         bar_failed(b);
@@ -473,8 +486,7 @@ int main(int argc, char **argv) {
             inv_start(&s_inv);
         }
         for (b = s_bar; b < s_bar + MAX_BARS; b++)
-            if (b->step) wait = 0;
-            else if (b->want[0] && wait > 200) wait = 200;
+            if (idle_at(b) < now + (uint64_t)wait) wait = idle_at(b) > now ? (int)(idle_at(b) - now) : 0;
         if (s_dirty && wait > 200) wait = 200;
         struct pollfd pf[2] = {{fd, POLLIN, 0}, {s_inv.fd, s_inv.sent ? POLLIN : POLLOUT, 0}};
         if (poll(pf, 2, wait) < 0) {

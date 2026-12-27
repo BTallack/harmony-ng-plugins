@@ -10,7 +10,8 @@
  * SIGHUP answers the next input write without switching (just powered on), SIGALRM loses the
  * answer to the next write, SIGVTALRM refuses the next write, SIGPROF refuses the next two handshakes,
  * SIGWINCH loses the next ClientHello, SIGXCPU toggles the audio resource away, SIGXFSZ answers
- * the next read after 1.2 s. */
+ * the next read after 1.2 s, SIGURG loses our next Finished. A record seen before is dropped, as by any
+ * DTLS peer with replay protection. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <signal.h>
@@ -40,6 +41,8 @@ static void on_prof(int sig) { (void)sig; s_refuse_hs = 2; }
 static volatile sig_atomic_t s_no_audio, s_late;
 static void on_xfsz(int sig) { (void)sig; s_late = 1; }
 static void on_xcpu(int sig) { (void)sig; s_no_audio = !s_no_audio; }
+static volatile sig_atomic_t s_lose_fin;
+static void on_urg(int sig) { (void)sig; s_lose_fin = 1; }
 static void on_winch(int sig) { (void)sig; s_lose_hs = 1; }
 static void on_vtalrm(int sig) { (void)sig; s_refuse = 1; }
 static void on_hup(int sig) { (void)sig; s_deaf = 1; }
@@ -73,6 +76,33 @@ static void finished(const char *label, unsigned char out[12]) {
     ocf_prf(out, 12, s_master, 48, label, h, NULL);
 }
 
+/* One handshake message as a record, appended to the transcript when ts is set */
+static size_t hs(unsigned char *out, int type, const unsigned char *body, size_t n, unsigned char *ts) {
+    unsigned char m[12 + 320];
+    size_t l = ocf_hs_msg(&s, m, type, body, n);
+    if (ts) append(m, l);
+    return ocf_record(&s, out, 22, m, l);
+}
+
+/* ChangeCipherSpec and Finished; again (with new sequence numbers) when the client repeats its flight */
+static void send_finished(void) {
+    static unsigned char fin[24];
+    unsigned char out[256], v[12];
+    uint64_t seq = s.epoch ? s.seq : 0;
+    size_t o;
+    if (!s.epoch) {
+        finished("server finished", v);
+        ocf_hs_msg(&s, fin, 20, v, 12);
+    }
+    s.epoch = 0;
+    o = ocf_record(&s, out, 20, (const unsigned char *)"\x01", 1);
+    s.epoch = 1;
+    s.seq = seq;
+    o += ocf_record(&s, out + o, 22, fin, sizeof fin);
+    if (s_lose_fin) { s_lose_fin = 0; printf("lost our Finished\n"); return; }
+    say(out, o);
+}
+
 static void on_handshake(const unsigned char *m, size_t n) {
     unsigned char out[1024], b[256];
     size_t o = 0, k = 0, ml = ocf_get24(m + 1);
@@ -91,7 +121,7 @@ static void on_handshake(const unsigned char *m, size_t n) {
         if (cl == 0) {                                 /* no cookie: ask for one */
             reset();
             memcpy(b, "\xFE\xFD\x03" "abc", 6);
-            o = ocf_hs(&s, out, 3, b, 6, NULL, NULL);
+            o = hs(out, 3, b, 6, NULL);
             say(out, o);
             s_st = 1;
             return;
@@ -106,7 +136,7 @@ static void on_handshake(const unsigned char *m, size_t n) {
         memcpy(b + k, s_srand, 32); k += 32;
         b[k++] = 0;                                    /* session id */
         b[k++] = 0xC0; b[k++] = 0x37; b[k++] = 0;      /* suite, no compression */
-        o = ocf_hs(&s, out, 2, b, k, s_ts, &s_tsl);
+        o = hs(out, 2, b, k, s_ts);
         k = 0;
         b[k++] = 0; b[k++] = 0;                        /* empty psk_identity_hint */
         b[k++] = 3; b[k++] = 0; b[k++] = 0x17; b[k++] = 65;
@@ -117,8 +147,8 @@ static void on_handshake(const unsigned char *m, size_t n) {
             br_ec_compute_pub(&br_ec_p256_m15, &pk, pkb, &s_sk);
             memcpy(b + k, pkb, 65); k += 65;
         }
-        o += ocf_hs(&s, out + o, 12, b, k, s_ts, &s_tsl);
-        o += ocf_hs(&s, out + o, 14, b, 0, s_ts, &s_tsl);
+        o += hs(out + o, 12, b, k, s_ts);
+        o += hs(out + o, 14, b, 0, s_ts);
         say(out, o);
         s_st = 2;
     } else if (m[0] == 16 && s_st == 2) {              /* ClientKeyExchange */
@@ -143,14 +173,12 @@ static void on_handshake(const unsigned char *m, size_t n) {
         finished("client finished", want);
         if (ml != 12 || memcmp(want, body, 12)) { printf("bad client Finished\n"); s_st = 0; return; }
         append(m, 12 + ml);
-        o = ocf_record(&s, out, 20, (const unsigned char *)"\x01", 1);
-        s.epoch = 1;
-        s.seq = 0;
-        finished("server finished", want);
-        o += ocf_hs(&s, out + o, 20, want, 12, NULL, NULL);
-        say(out, o);
+        send_finished();
         s_st = 3;
         printf("established\n");
+    } else if (m[0] == 20 && s_st == 3) {
+        printf("the client repeats its Finished\n");
+        send_finished();
     }
 }
 
@@ -300,6 +328,7 @@ int main(int argc, char **argv) {
     signal(SIGWINCH, on_winch);
     signal(SIGXCPU, on_xcpu);
     signal(SIGXFSZ, on_xfsz);
+    signal(SIGURG, on_urg);
     s_fd = socket(AF_INET, SOCK_DGRAM, 0);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
@@ -333,6 +362,10 @@ int main(int argc, char **argv) {
             off += 13 + rl;
             if (off > (size_t)n) break;
             if (r[4] == 1) {                           /* epoch 1 */
+                uint64_t seq = 0;
+                int i;
+                for (i = 0; i < 6; i++) seq = seq << 8 | r[5 + i];
+                if (s_st >= 2 && ocf_replayed(&s, seq)) { printf("dropped a replayed record\n"); continue; }
                 if (s_st < 2 || (pl = ocf_unprotect(&s, r, p, rl)) < 0) {
                     if (s_st == 2) {                   /* the client's keys differ: wrong PSK */
                         unsigned char al2[2] = {2, 20}, out[32];
@@ -344,6 +377,7 @@ int main(int argc, char **argv) {
                     }
                     continue;
                 }
+                ocf_accept(&s, seq);
                 p += 16;
             }
             if (r[0] == 22) on_handshake(p, (size_t)pl);

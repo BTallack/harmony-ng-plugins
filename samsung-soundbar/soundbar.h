@@ -255,16 +255,18 @@ PLG_FN int sb_get_text(sb_t *s, const char *path, const char *key, char *out, si
     return 0;
 }
 
-/* Reads volume and mute (and refreshes the volume cache); 0, or -1 */
+/* Reads volume and mute (and refreshes the volume cache); 0, or -1 with both left as they were */
 PLG_FN int sb_read_audio(sb_t *s, int *volume, int *mute) {
     unsigned char b[512];
     size_t n;
     long v;
+    int m;
     if (sb_req(s, SB_AUDIO, NULL, 0, b, sizeof b, &n) != 0x45) return -1;
     v = ocf_cbor_uint(ocf_cbor_get(b, n, "volume"), b + n);
-    *mute = ocf_cbor_bool(ocf_cbor_get(b, n, "mute"));
-    if (v < 0 || v > 100 || *mute < 0) { s->c.err = "audio resource has no volume or mute"; return -1; }
+    m = ocf_cbor_bool(ocf_cbor_get(b, n, "mute"));
+    if (v < 0 || v > 100 || m < 0) { s->c.err = "audio resource has no volume or mute"; return -1; }
     *volume = s->vol = (int)v;
+    *mute = m;
     s->vol_at = ocf_ms();
     return 0;
 }

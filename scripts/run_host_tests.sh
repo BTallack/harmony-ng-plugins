@@ -124,8 +124,28 @@ gcc -Wall -Werror -I"$BEARSSL_DIR/inc" "$ROOT/samsung-soundbar/fake_soundbar.c" 
 # the probe's self-check: record round trip, CBOR and the replay window (no network)
 gcc -Wall -Werror -I"$ROOT/samsung-soundbar" -I"$BEARSSL_DIR/inc" "$ROOT/samsung-soundbar/tools/sb_probe.c" "$LIB" -o "$WORK/sb_probe"
 "$WORK/sb_probe" --encode mute on > /dev/null
-build_tv samsung-soundbar samsung_soundbar.c test_fake_soundbar.py -DSB_IDLE_MS=5000 -DSB_RETRY_MS=1000 -DSB_RES_PORT=25683 -DHUB_API_PORT=18089 -DINVENTORY_MS=700 \
-    -include "$ROOT/samsung-soundbar/test_resolve.h" -DPLG_RESOLVE=test_resolve
+echo "[*] samsung-soundbar against a fake device, five parts side by side"
+sb_part() {
+    local w="$WORK/samsung-soundbar_e2e$1"
+    rm -rf "$w" && mkdir -p "$w"
+    gcc -Wall -Werror -I"$ROOT/common" -I"$BEARSSL_DIR/inc" -DSB_SRC_BASE=$((60000 + 100 * $1)) -DSB_RES_PORT=$((25683 + $1)) \
+        -DHUB_API_PORT=$((18089 + $1)) -DSB_IDLE_MS=5000 -DSB_RETRY_MS=4000 -DINVENTORY_MS=700 \
+        -include "$ROOT/samsung-soundbar/test_resolve.h" -DPLG_RESOLVE=test_resolve \
+        "$ROOT/samsung-soundbar/samsung_soundbar.c" "$LIB" -o "$WORK/samsung-soundbar$1" &&
+    timeout 180 python3 "$ROOT/samsung-soundbar/test_fake_soundbar.py" "$WORK/samsung-soundbar$1" "$w" "$1"
+}
+SB_PIDS=()
+for n in 1 2 3 4 5; do
+    sb_part $n > "$WORK/samsung-soundbar$n.log" 2>&1 &
+    SB_PIDS+=($!)
+done
+SB_FAILED=0
+for n in 1 2 3 4 5; do
+    wait "${SB_PIDS[n-1]}" && rc=0 || rc=1
+    cat "$WORK/samsung-soundbar$n.log"
+    [ $rc = 0 ] || { SB_FAILED=1; echo "--- plugin log, part $n ---"; cat "$WORK/samsung-soundbar_e2e$n/plugin.log" || true; }
+done
+[ $SB_FAILED = 0 ]
 echo "[*] ps5-remote self-check"
 gcc -Wall -Werror -Wno-unused-function -I"$BEARSSL_DIR/inc" -I"$ROOT/common" \
     "$ROOT/ps5-remote/test_ps5_remote.c" "$LIB" -o "$WORK/ps5_remote_selfcheck"

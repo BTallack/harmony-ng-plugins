@@ -152,10 +152,8 @@ PLG_FN size_t ocf_record(ocf_t *c, unsigned char *out, int type, const unsigned 
     return 13 + fl;
 }
 
-/* One unfragmented handshake message as a record; appended to the transcript when ts is set */
-PLG_FN size_t ocf_hs(ocf_t *c, unsigned char *out, int type, const unsigned char *body, size_t n,
-                     unsigned char *ts, size_t *tsl) {
-    unsigned char m[12 + 320];
+/* One unfragmented handshake message, not yet in a record; returns its length */
+PLG_FN size_t ocf_hs_msg(ocf_t *c, unsigned char *m, int type, const unsigned char *body, size_t n) {
     m[0] = (unsigned char)type;
     ocf_put24(m + 1, n);
     m[4] = (unsigned char)(c->msg_seq >> 8); m[5] = (unsigned char)c->msg_seq;
@@ -163,12 +161,32 @@ PLG_FN size_t ocf_hs(ocf_t *c, unsigned char *out, int type, const unsigned char
     ocf_put24(m + 9, n);
     memcpy(m + 12, body, n);
     c->msg_seq++;
-    if (ts) { memcpy(ts + *tsl, m, 12 + n); *tsl += 12 + n; }
-    return ocf_record(c, out, 22, m, 12 + n);
+    return 12 + n;
+}
+
+/* Sends our flight, the n bytes of handshake messages at m: a ClientHello, or ClientKeyExchange and
+ * Finished with the ChangeCipherSpec between them. The records are made anew each time: a repeat needs
+ * its own sequence numbers (RFC 6347 4.2.2), a device with replay protection drops it otherwise.
+ * seq holds the next one of each epoch. 0, or -1. */
+PLG_FN int ocf_flight(ocf_t *c, uint64_t seq[2], const unsigned char *m, size_t n) {
+    unsigned char d[600];
+    size_t first = 12 + ocf_get24(m + 1), len;
+    c->epoch = 0;
+    c->seq = seq[0];
+    len = ocf_record(c, d, 22, m, first);
+    if (n > first) {
+        len += ocf_record(c, d + len, 20, (const unsigned char *)"\x01", 1);
+        seq[0] = c->seq;
+        c->epoch = 1;
+        c->seq = seq[1];
+        len += ocf_record(c, d + len, 22, m + first, n - first);
+    }
+    seq[c->epoch] = c->seq;
+    return send(c->fd, d, len, 0) < 0 ? -1 : 0;
 }
 
 PLG_FN size_t ocf_client_hello(ocf_t *c, unsigned char *out, const unsigned char *rnd,
-                               const unsigned char *cookie, size_t clen, unsigned char *ts, size_t *tsl) {
+                               const unsigned char *cookie, size_t clen) {
     static const unsigned char tail[] = {
         0x00, 0x02, 0xC0, 0x37,                         /* suites: C037 */
         0x01, 0x00,                                     /* null compression */
@@ -183,7 +201,7 @@ PLG_FN size_t ocf_client_hello(ocf_t *c, unsigned char *out, const unsigned char
     b[n++] = (unsigned char)clen;
     memcpy(b + n, cookie, clen); n += clen;
     memcpy(b + n, tail, sizeof tail); n += sizeof tail;
-    return ocf_hs(c, out, 1, b, n, ts, tsl);
+    return ocf_hs_msg(c, out, 1, b, n);
 }
 
 PLG_FN void ocf_drop(ocf_t *c, const char *why) {
@@ -212,9 +230,11 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                        const unsigned char *id, size_t idlen,
                        const unsigned char *psk, size_t psklen, int timeout_ms) {
     const br_ec_impl *ec = &br_ec_p256_m15;
-    unsigned char crand[32], srand[32], cookie[255], ts[2048], peer[65], flight[1024],
+    /* ts, the transcript: a ClientHello (323 at most), three messages of hm's size, our 168 */
+    unsigned char crand[32], srand[32], cookie[255] = {0}, ts[2304], peer[65], seed[48],
         dg[OCF_DGRAM], hm[512], master[48];
-    size_t tsl = 0, clen = 0, flen, hlen = 0, hfill = 0;
+    size_t tsl = 0, clen = 0, fl_at = 0, flen, hlen = 0, hfill = 0;   /* our last flight: ts + fl_at, flen */
+    uint64_t txseq[2] = {0, 0};
     int st = 0, htype = -1, one = 1, fd;
     unsigned rto = OCF_HS_RTO_MS;
     uint16_t next_rx = 0;
@@ -225,12 +245,12 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
     c->fd = -1;
     if (idlen < 1 || idlen > 64 || (psklen != 16 && psklen != 32)) return ocf_abandon(c, "bad credential length");
     fd = open("/dev/urandom", O_RDONLY);
-    if (fd < 0 || read(fd, flight, 48) != 48) {
+    if (fd < 0 || read(fd, seed, sizeof seed) != (ssize_t)sizeof seed) {
         if (fd >= 0) close(fd);
         return ocf_abandon(c, "no entropy");
     }
     close(fd);
-    br_hmac_drbg_init(&c->rng, &br_sha256_vtable, flight, 48);
+    br_hmac_drbg_init(&c->rng, &br_sha256_vtable, seed, sizeof seed);
     /* random first message ID and token: a reconnect from the same port must not reuse the
      * last session's, which a device may still hold as duplicates (RFC 7252 4.5) */
     br_hmac_drbg_generate(&c->rng, &c->mid, sizeof c->mid);
@@ -248,8 +268,8 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
     if (connect(c->fd, (struct sockaddr *)&sa, sizeof sa) < 0) return ocf_abandon(c, "connect failed");
 
     br_hmac_drbg_generate(&c->rng, crand, 32);
-    flen = ocf_client_hello(c, flight, crand, NULL, 0, NULL, NULL);
-    if (send(c->fd, flight, flen, 0) < 0) return ocf_abandon(c, "send failed");
+    flen = tsl = ocf_client_hello(c, ts, crand, cookie, 0);
+    if (ocf_flight(c, txseq, ts, flen)) return ocf_abandon(c, "send failed");
     next_tx = ocf_ms() + rto;
 
     while (!c->up) {
@@ -261,7 +281,7 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                                                             : "handshake timed out (wrong host or port?)");
         if (poll(&pf, 1, (int)(until > now ? until - now : 0)) <= 0) {
             if (ocf_ms() >= next_tx) {   /* resend our last flight, RFC 6347 4.2.4 backoff */
-                if (send(c->fd, flight, flen, 0) < 0) return ocf_abandon(c, "send failed");
+                if (ocf_flight(c, txseq, ts + fl_at, flen)) return ocf_abandon(c, "send failed");
                 rto = rto < 8000 ? rto * 2 : rto;
                 next_tx = ocf_ms() + rto;
             }
@@ -316,10 +336,10 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                     if (fl < 3 || cl > fl - 3 || (st == 1 && cl == clen && !memcmp(cookie, body + 3, cl))) continue;
                     memcpy(cookie, body + 3, cl);
                     clen = cl;
-                    tsl = 0;   /* the transcript starts at the ClientHello with the cookie */
                     next_rx = (uint16_t)(ms + 1);
-                    flen = ocf_client_hello(c, flight, crand, cookie, clen, ts, &tsl);
-                    if (send(c->fd, flight, flen, 0) < 0) return ocf_abandon(c, "send failed");
+                    /* the transcript starts at the ClientHello with the cookie */
+                    flen = tsl = ocf_client_hello(c, ts, crand, cookie, clen);
+                    if (ocf_flight(c, txseq, ts, flen)) return ocf_abandon(c, "send failed");
                     rto = OCF_HS_RTO_MS;
                     next_tx = ocf_ms() + rto;
                     st = 1;
@@ -391,17 +411,16 @@ PLG_FN int ocf_connect(ocf_t *c, const char *host, int port, int srcport,
                     memcpy(c->smac, kb + 32, 32);
                     br_aes_ct_cbcenc_init(&c->enc, kb + 64, 16);
                     br_aes_ct_cbcdec_init(&c->dec, kb + 80, 16);
-                    flen = ocf_hs(c, flight, 16, cke, k, ts, &tsl);
-                    flen += ocf_record(c, flight + flen, 20, (const unsigned char *)"\x01", 1);
-                    c->epoch = 1;
-                    c->seq = 0;
+                    fl_at = tsl;
+                    tsl += ocf_hs_msg(c, ts + tsl, 16, cke, k);
                     br_sha256_init(&sh);
                     br_sha256_update(&sh, ts, tsl);
                     br_sha256_out(&sh, hash);
                     ocf_prf(verify, 12, master, 48, "client finished", hash, NULL);
-                    flen += ocf_hs(c, flight + flen, 20, verify, 12, ts, &tsl);
+                    tsl += ocf_hs_msg(c, ts + tsl, 20, verify, 12);
+                    flen = tsl - fl_at;
                     memset(skb, 0, sizeof skb); memset(pre, 0, sizeof pre); memset(kb, 0, sizeof kb);
-                    if (send(c->fd, flight, flen, 0) < 0) return ocf_abandon(c, "send failed");
+                    if (ocf_flight(c, txseq, ts + fl_at, flen)) return ocf_abandon(c, "send failed");
                     rto = OCF_HS_RTO_MS;
                     next_tx = ocf_ms() + rto;
                     st = 4;
