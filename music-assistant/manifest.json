@@ -1,0 +1,61 @@
+{
+  "id": "music-assistant",
+  "name": "Music Assistant",
+  "version": "0.1.1",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Control any Music Assistant player: play, pause, skip, seek and volume that ramps while the key is held. Play goes on where the music stopped, also after a long pause. Reports what the player does to the Hub.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/music-assistant",
+  "entrypoint": "bin/music_assistant",
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/music_assistant"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 15,
+    "title": "Check the connection",
+    "button_label": "Check connection",
+    "description": "The Hub signs in to Music Assistant and looks for the player.",
+    "instructions": "Save the device with the server address, token and player first, then press Check connection."
+  },
+  "device_definition": {
+    "device_type": "musicassistant",
+    "display_name": "Music Assistant Player",
+    "config_fields": [
+      { "key": "host", "label": "Music Assistant server address", "type": "string", "placeholder": "192.168.1.20" },
+      { "key": "port", "label": "Port", "type": "number", "default": 8095 },
+      { "key": "token", "label": "Long-lived access token (Music Assistant: your profile)", "type": "password" },
+      { "key": "player", "label": "Player, by its name in Music Assistant", "type": "string", "placeholder": "Living Room" },
+      { "key": "group_volume", "label": "Volume and mute act on the whole group", "type": "boolean", "default": false },
+      { "key": "max_volume", "label": "Maximum volume (100: no limit)", "type": "number", "default": 100 },
+      { "key": "volume_step", "label": "Volume step per press", "type": "number", "default": 2 },
+      { "key": "hold_step", "label": "Volume step per repeat while held", "type": "number", "default": 2 },
+      { "key": "seek_step", "label": "Seconds per seek (arrows, held Rewind / Fast Forward)", "type": "number", "default": 10 }
+    ],
+    "default_commands": [
+      { "name": "VolumeUp", "keyCode": "PLUGIN:music-assistant:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:music-assistant:VolumeDown" },
+      { "name": "SetVolume", "keyCode": "PLUGIN:music-assistant:SetVolume", "range": [0, 100] },
+      { "name": "MuteToggle", "keyCode": "PLUGIN:music-assistant:MuteToggle" },
+      { "name": "MuteOn", "keyCode": "PLUGIN:music-assistant:MuteOn" },
+      { "name": "MuteOff", "keyCode": "PLUGIN:music-assistant:MuteOff" },
+      { "name": "PlayPause", "keyCode": "PLUGIN:music-assistant:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:music-assistant:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:music-assistant:Pause" },
+      { "name": "Stop", "keyCode": "PLUGIN:music-assistant:Stop" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:music-assistant:PowerOff" },
+      { "name": "Next", "keyCode": "PLUGIN:music-assistant:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:music-assistant:Previous" },
+      { "name": "SeekBack", "keyCode": "PLUGIN:music-assistant:SeekBack" },
+      { "name": "SeekForward", "keyCode": "PLUGIN:music-assistant:SeekForward" },
+      { "name": "Rewind", "keyCode": "PLUGIN:music-assistant:Rewind" },
+      { "name": "FastForward", "keyCode": "PLUGIN:music-assistant:FastForward" }
+    ]
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "id": "android-tv",
+  "name": "Android TV / Google TV",
+  "manufacturer": "Google",
+  "model": "Android TV / Google TV / Nvidia Shield",
+  "category": "media",
+  "icon": "tv",
+  "description": "Control Android TV and Google TV devices over LAN with the android-tv Remote v2 plugin (PIN pairing, holds, apps, text, WOL) and optional android-adb fallback commands.",
+  "transports": {
+    "plugin": {
+      "label": "android-tv plugin (Google TV Remote v2, PIN pairing & Wake-on-LAN)",
+      "default": true,
+      "id": "android-tv",
+      "default_commands": true,
+      "config": {
+        "host": "{{host}}",
+        "mac": "{{mac}}"
+      }
+    }
+  },
+  "setup": {
+    "message": "Turn on the TV, enter its address, and pair with the 6-character code shown on screen. The ADB commands need the android-adb plugin, installed and paired, and ADB debugging turned on under Developer options.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "TV IP address or hostname",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.60"
+      },
+      {
+        "key": "mac",
+        "label": "MAC address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the TV is on"
+      }
+    ]
+  },
+  "commands": [
+    {
+      "name": "ADB Wake",
+      "transport": "plugin",
+      "keyCode": "PLUGIN:android-adb:PowerOn"
+    },
+    {
+      "name": "ADB Sleep",
+      "transport": "plugin",
+      "keyCode": "PLUGIN:android-adb:PowerOff"
+    },
+    {
+      "name": "ADB Home",
+      "transport": "plugin",
+      "keyCode": "PLUGIN:android-adb:Home"
+    },
+    {
+      "name": "ADB Reboot",
+      "transport": "plugin",
+      "keyCode": "PLUGIN:android-adb:Reboot"
+    }
+  ]
+}

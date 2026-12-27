@@ -437,7 +437,7 @@ PLG_FN int ps5_tk_decode(const uint8_t *buf, size_t len, ps5_tk_parsed_t *out) {
  *   <button>[*repeat][:wait_ms]
  * ========================================================================= */
 #define PS5_MACRO_MAX_STEPS 64
-#define PS5_DEFAULT_MACRO "home,up,right*3,cross:500,up*2,cross:500,right,cross*3:2000"
+#define PS5_DEFAULT_MACRO "home,up,right,cross,right,cross,wait:7000,circle,wait:2000,up,left,cross"
 
 typedef enum {
     PS5_STEP_BTN = 0,

@@ -21,9 +21,11 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <time.h>
+#include <sys/time.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -58,8 +60,8 @@ PLG_FN int plg_hex_nibble(char c) {
 }
 
 /* Value of the first "key": in buf, as text (a string with its escapes undone, else the bare
- * token). Empty when the key is missing. The Hub's datagrams have unique keys, a "config" key
- * included, so the first match is the one meant. */
+ * token). Empty when the key is missing. The Hub's commands have unique keys, a "config" key
+ * included, so the first match is the one meant (events: see events.h). */
 PLG_FN void plg_json_str(const char *buf, const char *key, char *out, size_t out_sz) {
     out[0] = '\0';
     char search[72];
@@ -147,6 +149,8 @@ PLG_FN int plg_prefix(const char *s, const char *prefix) {
 
 /* The Hub's command datagram, the fields every plugin reads */
 typedef struct {
+    char id[32];      /* optional request id for reply datagram */
+    char device_id[64];
     char command[512];
     char action[24];  /* tap, press, repeat, release; start_pair, finish_pair for pairing */
     char host[64];    /* config "host" (or "ip_address") */
@@ -157,6 +161,8 @@ typedef struct {
 
 PLG_FN void plg_parse(const char *buf, plg_msg_t *m) {
     memset(m, 0, sizeof(*m));
+    plg_json_str(buf, "id", m->id, sizeof(m->id));
+    plg_json_str(buf, "device_id", m->device_id, sizeof(m->device_id));
     plg_json_str(buf, "command", m->command, sizeof(m->command));
     plg_json_str(buf, "action", m->action, sizeof(m->action));
     if (!m->action[0]) strcpy(m->action, "tap");
@@ -282,6 +288,56 @@ PLG_FN void plg_status(const char *id, int ok, const char *action, const char *s
     plg_write_file(path, text, 0644);
 }
 
+/* Send a JSON datagram to HARMONY_HUB_SOCKET (non-blocking). Returns 0 if sent or if
+ * HARMONY_HUB_SOCKET is unset (older firmware), -1 on socket/send error. */
+PLG_FN int plg_hub_sendto(int fd, const char *json) {
+    const char *hub_sock = getenv("HARMONY_HUB_SOCKET");
+    if (!hub_sock || !hub_sock[0] || !json || !json[0]) return 0;
+    int own = 0;
+    if (fd < 0) {
+        fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (fd < 0) return -1;
+        own = 1;
+    }
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    if (strlen(hub_sock) >= sizeof(sun.sun_path)) {
+        if (own) close(fd);
+        return -1;
+    }
+    snprintf(sun.sun_path, sizeof(sun.sun_path), "%s", hub_sock);
+    ssize_t n = sendto(fd, json, strlen(json), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+    if (own) close(fd);
+    return n >= 0 ? 0 : -1;
+}
+
+/* Optional command reply datagram (roadmap 1.4). No-op when m->id is empty. */
+PLG_FN int plg_reply(int fd, const plg_msg_t *m, int ok, const char *reason) {
+    if (!m || !m->id[0]) return 0;
+    char id_esc[64], rsn_esc[256], buf[384];
+    plg_json_escape(m->id, id_esc, sizeof(id_esc));
+    plg_json_escape(reason ? reason : "", rsn_esc, sizeof(rsn_esc));
+    if (rsn_esc[0]) {
+        snprintf(buf, sizeof(buf), "{\"id\":\"%s\",\"ok\":%s,\"reason\":\"%s\"}",
+                 id_esc, ok ? "true" : "false", rsn_esc);
+    } else {
+        snprintf(buf, sizeof(buf), "{\"id\":\"%s\",\"ok\":%s}", id_esc, ok ? "true" : "false");
+    }
+    return plg_hub_sendto(fd, buf);
+}
+
+/* Optional device state datagram (roadmap 1.5, docs/API.md 13.4). */
+PLG_FN int plg_state_send(int fd, const char *plugin_id, uint64_t session, uint64_t seq, const char *states_json) {
+    if (!plugin_id || !plugin_id[0] || !states_json || !states_json[0]) return -1;
+    char pid_esc[96], buf[4096];
+    plg_json_escape(plugin_id, pid_esc, sizeof(pid_esc));
+    int n = snprintf(buf, sizeof(buf), "{\"reporter\":\"%s\",\"session\":%llu,\"seq\":%llu,\"states\":%s}",
+                     pid_esc, (unsigned long long)session, (unsigned long long)seq, states_json);
+    if (n < 0 || (size_t)n >= sizeof(buf)) return -1;
+    return plg_hub_sendto(fd, buf);
+}
+
 PLG_FN int plg_parse_ipv4(const char *host, struct in_addr *out) {
     return host && inet_pton(AF_INET, host, out) == 1 ? 0 : -1;
 }
@@ -327,6 +383,34 @@ PLG_FN int plg_resolve_ipv4_text(const char *host, char out[16]) {
     out[0] = '\0';
     if (plg_resolve_ipv4(host, &a) != 0) return -1;
     return inet_ntop(AF_INET, &a, out, 16) ? 0 : -1;
+}
+
+/* plg_resolve_ipv4_text for a poll() loop: a name is looked up in a child process and given up
+ * after timeout_ms. The C library can wait many seconds for a DNS server that does not answer. */
+#ifndef PLG_RESOLVE
+#define PLG_RESOLVE plg_resolve_ipv4_text /* a test puts a slow one here */
+#endif
+PLG_FN int plg_lookup(const char *host, char out[16], int timeout_ms) {
+    struct in_addr a;
+    out[0] = '\0';
+    if (plg_parse_ipv4(host, &a) == 0) return inet_ntop(AF_INET, &a, out, 16) ? 0 : -1;
+    int p[2];
+    if (!plg_host_name_ok(host) || pipe(p) != 0) return -1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        char ip[16] = "";
+        _exit(PLG_RESOLVE(host, ip) == 0 && write(p[1], ip, sizeof(ip)) == (ssize_t)sizeof(ip) ? 0 : 1);
+    }
+    close(p[1]); /* a child that fails closes the pipe: read() then gives 0 */
+    struct pollfd pfd = { .fd = p[0], .events = POLLIN };
+    int ok = pid > 0 && poll(&pfd, 1, timeout_ms) == 1 && read(p[0], out, 16) == 16;
+    close(p[0]);
+    if (pid > 0) {
+        kill(pid, SIGKILL);
+        while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+    }
+    if (!ok) out[0] = '\0';
+    return ok ? 0 : -1;
 }
 
 /* TCP connection to host:port (IPv4 address or host name), connect bounded by timeout_ms, then reads and

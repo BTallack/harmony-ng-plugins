@@ -28,17 +28,29 @@ LG's signed app manifest and, when newer firmware refuses it, the unsigned one.
 | `channel:<number>` | open a channel |
 | `toast:<text>` | show a notification on the TV |
 | `ssap:<uri> [<json>]` | any SSAP request, e.g. `ssap:audio/setMute {"mute":true}` |
-| `PowerOn` | the TV answers (screen off): screen on; off the network: Wake-on-LAN |
+| `PowerOn` | on: nothing; screen off: screen on; standby or off the network: Wake-on-LAN |
 | `PowerOff` | `system/turnOff` |
-| `PowerToggle` | on: turn off; off the network: Wake-on-LAN |
+| `PowerToggle` | on: turn off; screen off: screen on; standby or off the network: Wake-on-LAN |
 | `Connect` / `Disconnect` | open or close the connection, nothing sent |
 | `WakeOnLan` | the magic packet only |
+
+## Switching inputs while the TV starts
+
+A TV that is still starting drops or ignores an input change. `HDMI 1`-`HDMI 4` therefore read
+the TV's current input, switch, and read it again until it shows that input (60 s at most,
+checked once more after 4 s). `PowerOff`, `PowerToggle`, `Disconnect`, pairing, app and channel
+commands, and remote buttons other than volume and mute end the wait. A short Power-On Delay
+on the device is enough.
 
 ## Wake-on-LAN
 
 Turn on **Settings > General > Devices > TV Management > Turn on via Wi-Fi** (or **Mobile TV
 On**; the name varies by year). The plugin learns the TV's MAC while it is on; or set **MAC
 Address** on the device. Most models wake from Ethernet; some from Wi-Fi.
+
+With these settings (or Quick Start+) a TV in standby still accepts the plugin's connection.
+`PowerOn` and `PowerToggle` therefore ask the TV for its power state (`getPowerState`) and send
+Wake-on-LAN when it reports standby. A TV too old to report it is taken as on.
 
 ## Notes
 

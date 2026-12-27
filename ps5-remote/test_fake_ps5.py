@@ -203,7 +203,7 @@ class GKCrypt:
         if idx == 0:
             gkey = self.key_gmac0
         else:
-            md = hashlib.sha256(self.key_base + counter_add(self.iv, idx * 44910)).digest()
+            md = hashlib.sha256(self.key_gmac0 + counter_add(self.iv, idx * 44910)).digest()
             gkey = bytes(a ^ b for a, b in zip(md[:16], md[16:32]))
         return aes128_gmac4(gkey, counter_add(self.iv, key_pos // 16), data)
 
@@ -282,11 +282,12 @@ class FakePS5:
         self.awake = True
 
         self.events = []
-        self.button_seq_seen = 0
+        self.button_seq_seen = None
         self.buttons_history = []
         self.ctrl_conn = None
         self.probe_enabled = False
         self.probe_sock = None
+        self.ctrl_delay_s = 0.0  # slows the handshake so commands arrive while it runs
         self.stop_flag = False
         self.lock = threading.Lock()
 
@@ -308,7 +309,8 @@ class FakePS5:
         self.udp_tak.bind(('127.0.0.1', self.stream_port))
 
         self.pending_rc = None
-        self.pending_session_id = b'TEST_SESSION_ID_1234567890'
+        # 64-byte session ID pushes Takion BIG over 1400 bytes (must stay unfragmented <= mtu 1454)
+        self.pending_session_id = b'TEST_SESSION_ID_1234567890_LONG_PS5_SESSION_ID_0123456789ABCDEFG'
         self.tak_gk_remote = None  # key index 2 (client -> console)
         self.tak_gk_local = None   # key index 3 (console -> client)
         self.tak_tag_local = 0xAABBCCDD
@@ -511,6 +513,8 @@ class FakePS5:
         conn.sendall(struct.pack('>IHH', len(enc), msg_type, 0) + enc)
 
     def _handle_ctrl(self, conn, hdrs):
+        if self.ctrl_delay_s:
+            time.sleep(self.ctrl_delay_s)
         rc = self.pending_rc
         ctr_in = [0]
         ctr_out = [0]
@@ -658,7 +662,7 @@ class FakePS5:
                         self.tak_gk_remote = None
                         self.tak_gk_local = None
             elif ptype == 1 and self.tak_gk_remote is not None and len(pkt) > 12:
-                # FEEDBACK_HISTORY
+                # FEEDBACK_HISTORY: Sony wire format puts newest event at offset 0.
                 seq = int.from_bytes(pkt[1:3], 'big')
                 ev_count = pkt[3] + 1
                 kpos = int.from_bytes(pkt[4:8], 'big')
@@ -667,8 +671,8 @@ class FakePS5:
                 chk[8:12] = b'\x00' * 4
                 assert got_mac == self.tak_gk_remote.gmac(kpos, bytes(chk)), 'feedback history GMAC mismatch'
                 plain = self.tak_gk_remote.crypt(kpos + 16, pkt[12:])
-                if seq > self.button_seq_seen:
-                    # Parse last event (or newly arrived delta)
+                delta = (seq + 1) if self.button_seq_seen is None else ((seq - self.button_seq_seen) & 0xFFFF)
+                if 0 < delta < 0x8000:
                     evs = []
                     pos = 0
                     while pos < len(plain):
@@ -682,8 +686,8 @@ class FakePS5:
                             pos += 2
                         else:
                             pos += 2
-                    delta = seq - self.button_seq_seen
-                    newly = evs[-delta:] if delta <= len(evs) else evs
+                    assert len(evs) == ev_count, f'event count {len(evs)} != header {ev_count}'
+                    newly = list(reversed(evs[:delta])) if delta <= len(evs) else list(reversed(evs))
                     self.button_seq_seen = seq
                     with self.lock:
                         self.buttons_history.extend(newly)
@@ -701,34 +705,63 @@ def main():
     binary, work = sys.argv[1], sys.argv[2]
     ps5 = FakePS5()
     ps5.start()
-    plg = fake_ws.Plugin(binary, work, 'ps5-remote')
+    dev_file = os.path.join(work, 'devices.json')
+    os.makedirs(work, exist_ok=True)
+    with open(dev_file, 'w', encoding='utf-8') as f:
+        json.dump({'devices': []}, f)
+    hub_sock_path = os.path.join(work, 'hub.sock')
+    if os.path.exists(hub_sock_path):
+        os.unlink(hub_sock_path)
+    hub_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    hub_sock.bind(hub_sock_path)
+    hub_sock.settimeout(3.0)
+    plg = fake_ws.Plugin(binary, work, 'ps5-remote',
+                         env_extra={'HARMONY_DEVICES_FILE': dev_file, 'HARMONY_HUB_SOCKET': hub_sock_path})
     base_cfg = {
         'host': '127.0.0.1',
         'login_pin': ps5.login_pin,
         'idle_timeout_s': 2,
         'probe_port': ps5.probe_port,
-        'settle_wait_s': 0,
     }
 
     try:
-        print('[*] 1. PIN pairing (wrong PIN rejection + valid pairing)')
+        print('[*] 1. PIN pairing (wrong PIN rejection, stale acct override & valid pairing)')
+        # Seed stale wrong acct file + bad trailing-bit base64 in devices.json
+        with open(os.path.join(plg.data, 'acct-127.0.0.1.txt'), 'w', encoding='utf-8') as f:
+            f.write('AQIDBAUGBwg=\n')
+        with open(dev_file, 'w', encoding='utf-8') as f:
+            json.dump({'devices': [{'plugin': 'ps5-remote', 'config': {'host': '127.0.0.1', 'account_id': '83zKJVnNfxl='}}]}, f)
+        plg.clear_status()
+        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='12345678')
+        st = plg.status(timeout=5)
+        fake_ws.check('non-canonical base64 account_id rejected before network call',
+                      st and not st.get('ok') and 'Account ID' in st.get('message', ''))
+
+        # Update devices.json without touching stale acct-127.0.0.1.txt -> devices.json wins
+        with open(dev_file, 'w', encoding='utf-8') as f:
+            json.dump({'devices': [{'plugin': 'ps5-remote', 'config': {'host': '127.0.0.1', 'account_id': 'CAcGBQQDAgE='}}]}, f)
+
         plg.clear_status()
         plg.send('pair', action='start_pair', host='127.0.0.1')
         st = plg.status(timeout=4)
-        fake_ws.check('start_pair reports pin stage', st and st.get('ok') and st.get('stage') == 'pin')
+        fake_ws.check('start_pair reports pin stage with devices.json account_id',
+                      st and st.get('ok') and st.get('stage') == 'pin' and
+                      '<PSN Account ID>' not in st.get('message', ''))
 
         plg.clear_status()
-        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='CAcGBQQDAgE=:99999999')
+        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='99999999')
         st = plg.status(timeout=5)
-        fake_ws.check('wrong PIN rejected (0x80108b09)', st and not st.get('ok') and '0x80108b09' in st.get('message', ''))
+        fake_ws.check('wrong PIN rejected (0x80108b09) using devices.json account_id',
+                      st and not st.get('ok') and '0x80108b09' in st.get('message', ''))
 
         plg.clear_status()
-        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='CAcGBQQDAgE=:12345678')
+        plg.send('pair', action='finish_pair', host='127.0.0.1', pin='12345678')
         st = plg.status(timeout=5)
-        fake_ws.check('pairing succeeds & returns config keys',
+        fake_ws.check('pairing succeeds via devices.json & syncs acct file',
                       st and st.get('ok') and st.get('stage') == 'done' and
                       st.get('config', {}).get('regist_key') == ps5.regist_key and
-                      st.get('config', {}).get('morning') == ps5.morning.hex())
+                      st.get('config', {}).get('morning') == ps5.morning.hex() and
+                      open(os.path.join(plg.data, 'acct-127.0.0.1.txt'), encoding='utf-8').read().strip() == 'CAcGBQQDAgE=')
 
         print('[*] 2. PowerOn (standby -> awake) + login PIN + DualSense Connect')
         ps5.awake = False
@@ -736,42 +769,105 @@ def main():
         ok_wake = fake_ws.wait_for(lambda: ps5.awake and ps5.ctrl_conn == (1, 6), timeout=6)
         fake_ws.check('PowerOn wakes PS5, answers login PIN, connects DualSense(6)', bool(ok_wake))
 
-        print('[*] 3. Hold press / repeat / 600ms release + GoHome + text')
+        print('[*] 3. Hold press / repeat / release, GoHome once on hold, and text')
         plg.send('Cross', action='press', **base_cfg)
         fake_ws.check('hold press received', fake_ws.wait_for(lambda: ('Cross', True) in ps5.buttons_history, 3))
         time.sleep(0.35)
         plg.send('Cross', action='repeat', **base_cfg)
-        time.sleep(0.35)
-        fake_ws.check('repeat keeps button held past 600ms', ('Cross', False) not in ps5.buttons_history)
-        fake_ws.check('auto-release fires after 600ms without repeat',
+        time.sleep(0.45)
+        fake_ws.check('repeat keeps button held past 750ms window', ('Cross', False) not in ps5.buttons_history)
+        fake_ws.check('auto-release fires after hold deadline without repeat',
                       fake_ws.wait_for(lambda: ('Cross', False) in ps5.buttons_history, 2))
 
-        plg.send('GoHome', **base_cfg)
-        fake_ws.check('GoHome ctrl 0x14 received',
-                      fake_ws.wait_for(lambda: any(e[0] == 'CTRL' and e[1] == 0x14 for e in ps5.events), 3))
+        # Explicit press -> short release (<40ms) still holds >=40ms and releases cleanly
+        ps5.buttons_history.clear()
+        plg.send('Right', action='press', **base_cfg)
+        time.sleep(0.01)
+        plg.send('Right', action='release', **base_cfg)
+        fake_ws.check('short press+release produces paired Down then Up in newest-first order',
+                      fake_ws.wait_for(lambda: ps5.buttons_history == [('Right', True), ('Right', False)], 2))
+
+        gohome_before = sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14)
+        plg.send('GoHome', action='press', **base_cfg)
+        time.sleep(0.05)
+        plg.send('GoHome', action='repeat', **base_cfg)
+        plg.send('GoHome', action='release', **base_cfg)
+        fake_ws.check('GoHome ctrl 0x14 received once even on press/repeat/release',
+                      fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14) == gohome_before + 1, 3))
 
         plg.send('text:hello ps5', **base_cfg)
         fake_ws.check('OSK text + accept ctrl 0x23/0x24 received',
                       fake_ws.wait_for(lambda: any(e[0] == 'CTRL' and e[1] == 0x23 and e[2] == b'hello ps5' for e in ps5.events)
                                        and any(e[0] == 'CTRL' and e[1] == 0x24 for e in ps5.events), 3))
 
-        print('[*] 4. Liberate port probe skip vs macro execution')
+        print('[*] 4. PortCheck reply')
         ps5.set_probe_open(True)
-        before_cnt = len(ps5.buttons_history)
-        plg.send('Liberate', **base_cfg, liberation_macro='home:50,right*2:50,cross:50')
-        fake_ws.check('Liberate skipped when probe_port open',
-                      fake_ws.wait_for(lambda: plg.logged('liberate skipped'), 3))
-        fake_ws.check('No extra buttons pressed when skipped', len(ps5.buttons_history) == before_cnt)
+        plg.send('PortCheck', id='pc-open', **base_cfg)
+        reply_open = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('PortCheck replies ok:false when probe_port open',
+                      reply_open == {'id': 'pc-open', 'ok': False, 'reason': 'already_liberated'} and
+                      fake_ws.wait_for(lambda: plg.logged('already open on 127.0.0.1'), 3))
 
         ps5.set_probe_open(False)
+        plg.send('PortCheck', id='pc-closed', **base_cfg)
+        reply_closed = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('PortCheck replies ok:true when probe_port closed',
+                      reply_closed == {'id': 'pc-closed', 'ok': True})
+
+        print('[*] 4b. Connect reply and FIFO queue during handshake')
+        plg.send('Connect', id='conn-already', **base_cfg)
+        reply_conn_already = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('Connect replies ok:true immediately when already connected',
+                      reply_conn_already == {'id': 'conn-already', 'ok': True})
+
+        disc_before_q = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
+        plg.send('Disconnect', **base_cfg)
+        fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before_q, 3)
+
         ps5.buttons_history.clear()
-        plg.send('Liberate', **base_cfg, liberation_macro='home:30,right*2:30,cross:30')
-        fake_ws.check('Liberate runs macro when probe_port closed',
-                      fake_ws.wait_for(lambda: plg.logged('liberation macro finished'), 5))
-        fake_ws.check('Macro sent Right*2 + Cross presses & releases',
-                      ps5.buttons_history.count(('Right', True)) == 2 and
-                      ps5.buttons_history.count(('Cross', True)) == 1 and
-                      ps5.buttons_history.count(('Cross', False)) == 1)
+        ps5.button_seq_seen = None
+        gohome_q_before = sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14)
+        plg.send('Connect', id='conn-fresh', **base_cfg)
+        plg.send('GoHome', **base_cfg)
+        plg.send('Up', **base_cfg)
+        time.sleep(0.08)
+        plg.send('Right', **base_cfg)
+        time.sleep(0.08)
+        plg.send('Cross', **base_cfg)
+        reply_conn_fresh = json.loads(hub_sock.recv(1024).decode())
+        fake_ws.check('Connect replies ok:true after async handshake completes',
+                      reply_conn_fresh == {'id': 'conn-fresh', 'ok': True})
+        fake_ws.check('FIFO queue delivers GoHome and all queued taps in order',
+                      fake_ws.wait_for(
+                          lambda: sum(1 for e in ps5.events if e[0] == 'CTRL' and e[1] == 0x14) == gohome_q_before + 1
+                          and [b for b, down in ps5.buttons_history if down] == ['Up', 'Right', 'Cross'],
+                          timeout=5))
+
+        print('[*] 4c. A hold during the handshake keeps the queue and goes after it')
+        disc_before_h = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
+        plg.send('Disconnect', **base_cfg)
+        fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before_h, 3)
+        ps5.buttons_history.clear()
+        ps5.button_seq_seen = None
+        ps5.ctrl_delay_s = 0.4
+        plg.send('Connect', id='conn-hold', **base_cfg)
+        plg.send('Up', **base_cfg)
+        time.sleep(0.05)
+        plg.send('Left', **base_cfg)
+        plg.send('Right', action='press', **base_cfg)
+        reply_conn_hold = json.loads(hub_sock.recv(1024).decode())
+        ps5.ctrl_delay_s = 0.0
+        fake_ws.check('Connect replies ok:true with a hold pending',
+                      reply_conn_hold == {'id': 'conn-hold', 'ok': True})
+        for _ in range(4):
+            time.sleep(0.15)
+            plg.send('Right', action='repeat', **base_cfg)
+        plg.send('Right', action='release', **base_cfg)
+        fake_ws.check('queued taps survive a press during the handshake and the hold follows them',
+                      fake_ws.wait_for(
+                          lambda: [b for b, down in ps5.buttons_history if down] == ['Up', 'Left', 'Right']
+                          and ('Right', False) in ps5.buttons_history,
+                          timeout=5))
 
         print('[*] 5. Idle timeout disconnect & PowerOff goto_bed')
         fake_ws.check('Idle timeout disconnects Takion cleanly',
@@ -796,6 +892,11 @@ def main():
         disc_before = sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT')
         plg.send('Disconnect', **base_cfg)
         fake_ws.wait_for(lambda: sum(1 for e in ps5.events if e[0] == 'TAK_DISCONNECT') > disc_before, 3)
+        # Releasing a button while disconnected must not open a session
+        ps5.ctrl_conn = None
+        plg.send('Cross', action='release', **base_cfg)
+        time.sleep(0.15)
+        fake_ws.check('release while disconnected does not open session', ps5.ctrl_conn is None)
         # Subsequent command with wrong stale link_pin uses cached cred file instead of re-pairing
         ps5.ctrl_conn = None
         plg.send('Connect', **base_cfg, account_id='CAcGBQQDAgE=', link_pin='99999999')
@@ -820,8 +921,13 @@ def main():
                       st and st.get('ok') and st.get('stage') == 'done' and
                       st.get('config', {}).get('regist_key') == ps5.regist_key)
 
+        print('[*] 8. SIGTERM stops the plugin')
+        fake_ws.check('plugin exits cleanly on SIGTERM', plg.stop() == 0)
+
     finally:
-        plg.stop()
+        hub_sock.close()
+        if plg.proc.poll() is None:
+            plg.stop()
         ps5.stop()
 
     if fake_ws.failures:

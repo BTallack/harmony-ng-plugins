@@ -6,11 +6,19 @@
   "model": "Sonos (S1 and S2)",
   "category": "speaker",
   "icon": "sonos",
-  "description": "Sonos speakers over their local UPnP control (HTTP, port 1400).",
+  "description": "Sonos speakers (S1 and S2) over their local UPnP control: the sonos-upnp plugin, or plain HTTP commands.",
   "transports": {
-    "http": {
-      "label": "UPnP (HTTP, port 1400)",
+    "plugin": {
+      "label": "sonos-upnp plugin (volume that ramps while held, groups, favourites, sound)",
+      "id": "sonos-upnp",
       "default": true,
+      "config": {
+        "host": "{{host}}"
+      },
+      "default_commands": true
+    },
+    "http": {
+      "label": "HTTP commands only (no plugin: no held volume, no groups or favourites)",
       "connection": {
         "netHost": "{{host}}",
         "netPort": 1400
@@ -18,14 +26,14 @@
     }
   },
   "setup": {
-    "message": "Enter the speaker's IP address (Sonos app: Settings > System > About My System). For a group, use the group's coordinator.",
+    "message": "Enter the room's name as the Sonos app shows it (the plugin finds the speaker and its group), or the speaker's IP address (Sonos app: Settings > System > About My System). Use the IP address when the speakers are on another network or VLAN than the Hub, and for HTTP commands without the plugin: then, for a group, the group's coordinator.",
     "fields": [
       {
         "key": "host",
-        "label": "IP address",
+        "label": "Room name or IP address",
         "type": "string",
         "required": true,
-        "placeholder": "192.168.1.50"
+        "placeholder": "Living Room or 192.168.1.50"
       }
     ]
   },

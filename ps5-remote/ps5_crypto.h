@@ -114,6 +114,8 @@ PLG_FN int ps5_base64_decode(const char *in, uint8_t *out, size_t out_max) {
             if (pad && c != '=') return -1;
         }
         if (pad && i + 4 != len) return -1;
+        if (pad == 1 && (v[2] & 0x03) != 0) return -1;
+        if (pad == 2 && (v[1] & 0x0f) != 0) return -1;
         uint32_t n = ((uint32_t)v[0] << 18) | ((uint32_t)v[1] << 12) |
                      ((uint32_t)v[2] << 6) | (uint32_t)v[3];
         if (o >= out_max) return -1;
@@ -794,13 +796,13 @@ PLG_FN void ps5_gkcrypt_gmac(ps5_gkcrypt_t *gk, uint64_t key_pos,
     const uint8_t *gmac_key = gk->key_gmac_cur;
     uint64_t idx = (key_pos > 0 ? key_pos - 1 : 0) / PS5_GKCRYPT_KEY_REFRESH_POS;
     if (idx > gk->gmac_idx_cur) {
-        ps5_gkcrypt_gen_gmac_key(idx, gk->key_base, gk->iv, gk->key_gmac_cur);
+        ps5_gkcrypt_gen_gmac_key(idx, gk->key_gmac_base, gk->iv, gk->key_gmac_cur);
         gk->gmac_idx_cur = idx;
         gmac_key = gk->key_gmac_cur;
     } else if (idx < gk->gmac_idx_cur) {
         if (idx == 0) gmac_key = gk->key_gmac_base;
         else {
-            ps5_gkcrypt_gen_gmac_key(idx, gk->key_base, gk->iv, tmp_key);
+            ps5_gkcrypt_gen_gmac_key(idx, gk->key_gmac_base, gk->iv, tmp_key);
             gmac_key = tmp_key;
         }
     }

@@ -1,0 +1,83 @@
+{
+  "id": "wiim",
+  "name": "WiiM / LinkPlay",
+  "version": "0.1.3",
+  "min_harmony_version": "4.0.0",
+  "author": "derFrink",
+  "description": "WiiM streamers and speakers (Mini, Pro, Amp, Ultra, Sound, ...) and other LinkPlay devices over their local HTTP API: play, pause, skip, volume that steps while a key is held, mute, presets 1-12, inputs, and the device's state (playing, volume, mute, source).",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wiim",
+  "entrypoint": "bin/wiim",
+  "files": [
+    "manifest.json",
+    "bin/wiim"
+  ],
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": true,
+    "timeout_s": 10,
+    "title": "Check the WiiM device",
+    "button_label": "Check",
+    "host_label": "WiiM IP Address",
+    "instructions": "Enter the device's IP address (WiiM Home app: device settings, Device Information), then press Check."
+  },
+  "device_definition": {
+    "device_type": "wiim",
+    "display_name": "WiiM / LinkPlay Streamer",
+    "config_fields": [
+      { "key": "host", "label": "IP Address", "type": "string", "placeholder": "192.168.1.75" },
+      { "key": "https", "label": "HTTPS (WiiM; off for older LinkPlay devices on port 80)", "type": "boolean", "default": true },
+      { "key": "port", "label": "Port (empty: 443 with HTTPS, 80 without)", "type": "number" },
+      { "key": "max_volume", "label": "Maximum volume (100: no limit)", "type": "number", "default": 100 },
+      { "key": "volume_step", "label": "Volume step per press", "type": "number", "default": 2 },
+      { "key": "hold_step", "label": "Volume step per repeat while held", "type": "number", "default": 2 },
+      { "key": "pause_on_power_off", "label": "PowerOff pauses playback", "type": "boolean", "default": true }
+    ],
+    "default_commands": [
+      { "name": "PowerOn", "keyCode": "PLUGIN:wiim:PowerOn" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:wiim:PowerOff" },
+      { "name": "VolumeUp", "keyCode": "PLUGIN:wiim:VolumeUp" },
+      { "name": "VolumeDown", "keyCode": "PLUGIN:wiim:VolumeDown" },
+      { "name": "SetVolume", "keyCode": "PLUGIN:wiim:SetVolume", "range": [0, 100] },
+      { "name": "MuteToggle", "keyCode": "PLUGIN:wiim:MuteToggle" },
+      { "name": "MuteOn", "keyCode": "PLUGIN:wiim:MuteOn" },
+      { "name": "MuteOff", "keyCode": "PLUGIN:wiim:MuteOff" },
+      { "name": "PlayPause", "keyCode": "PLUGIN:wiim:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:wiim:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:wiim:Pause" },
+      { "name": "Stop", "keyCode": "PLUGIN:wiim:Stop" },
+      { "name": "Next", "keyCode": "PLUGIN:wiim:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:wiim:Previous" },
+      { "name": "Preset", "keyCode": "PLUGIN:wiim:Preset", "range": [1, 12] },
+      { "name": "Preset1", "keyCode": "PLUGIN:wiim:Preset1" },
+      { "name": "Preset2", "keyCode": "PLUGIN:wiim:Preset2" },
+      { "name": "Preset3", "keyCode": "PLUGIN:wiim:Preset3" },
+      { "name": "Preset4", "keyCode": "PLUGIN:wiim:Preset4" },
+      { "name": "Preset5", "keyCode": "PLUGIN:wiim:Preset5" },
+      { "name": "Preset6", "keyCode": "PLUGIN:wiim:Preset6" },
+      { "name": "InputNetwork", "keyCode": "PLUGIN:wiim:InputNetwork" },
+      { "name": "InputBluetooth", "keyCode": "PLUGIN:wiim:InputBluetooth" },
+      { "name": "InputLineIn", "keyCode": "PLUGIN:wiim:InputLineIn" },
+      { "name": "InputOptical", "keyCode": "PLUGIN:wiim:InputOptical" }
+    ],
+    "optional_commands": [
+      { "name": "Preset7", "keyCode": "PLUGIN:wiim:Preset7" },
+      { "name": "Preset8", "keyCode": "PLUGIN:wiim:Preset8" },
+      { "name": "Preset9", "keyCode": "PLUGIN:wiim:Preset9" },
+      { "name": "Preset10", "keyCode": "PLUGIN:wiim:Preset10" },
+      { "name": "Preset11", "keyCode": "PLUGIN:wiim:Preset11" },
+      { "name": "Preset12", "keyCode": "PLUGIN:wiim:Preset12" },
+      { "name": "InputAux", "keyCode": "PLUGIN:wiim:InputAux" },
+      { "name": "InputCoaxial", "keyCode": "PLUGIN:wiim:InputCoaxial" },
+      { "name": "InputHdmi", "keyCode": "PLUGIN:wiim:InputHdmi" },
+      { "name": "InputPhono", "keyCode": "PLUGIN:wiim:InputPhono" },
+      { "name": "InputUsb", "keyCode": "PLUGIN:wiim:InputUsb" },
+      { "name": "InputUsbDac", "keyCode": "PLUGIN:wiim:InputUsbDac" },
+      { "name": "InputLineIn2", "keyCode": "PLUGIN:wiim:InputLineIn2" },
+      { "name": "Reboot", "keyCode": "PLUGIN:wiim:Reboot" }
+    ]
+  }
+}

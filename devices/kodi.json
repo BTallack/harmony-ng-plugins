@@ -62,7 +62,7 @@
       "httpMethod": "POST",
       "httpPath": "/jsonrpc",
       "httpContentType": "application/json",
-      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.Up\"}"
+      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.ButtonEvent\",\"params\":{\"button\":\"up\",\"keymap\":\"R1\"}}"
     },
     {
       "name": "DirectionDown",
@@ -70,7 +70,7 @@
       "httpMethod": "POST",
       "httpPath": "/jsonrpc",
       "httpContentType": "application/json",
-      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.Down\"}"
+      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.ButtonEvent\",\"params\":{\"button\":\"down\",\"keymap\":\"R1\"}}"
     },
     {
       "name": "DirectionLeft",
@@ -78,7 +78,7 @@
       "httpMethod": "POST",
       "httpPath": "/jsonrpc",
       "httpContentType": "application/json",
-      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.Left\"}"
+      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.ButtonEvent\",\"params\":{\"button\":\"left\",\"keymap\":\"R1\"}}"
     },
     {
       "name": "DirectionRight",
@@ -86,7 +86,7 @@
       "httpMethod": "POST",
       "httpPath": "/jsonrpc",
       "httpContentType": "application/json",
-      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.Right\"}"
+      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.ButtonEvent\",\"params\":{\"button\":\"right\",\"keymap\":\"R1\"}}"
     },
     {
       "name": "Select",
@@ -94,7 +94,7 @@
       "httpMethod": "POST",
       "httpPath": "/jsonrpc",
       "httpContentType": "application/json",
-      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.Select\"}"
+      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.ButtonEvent\",\"params\":{\"button\":\"select\",\"keymap\":\"R1\"}}"
     },
     {
       "name": "Back",
@@ -102,7 +102,7 @@
       "httpMethod": "POST",
       "httpPath": "/jsonrpc",
       "httpContentType": "application/json",
-      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.Back\"}"
+      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Input.ButtonEvent\",\"params\":{\"button\":\"back\",\"keymap\":\"R1\"}}"
     },
     {
       "name": "Home",
@@ -223,6 +223,14 @@
       "httpPath": "/jsonrpc",
       "httpContentType": "application/json",
       "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Application.SetMute\",\"params\":{\"mute\":\"toggle\"}}"
+    },
+    {
+      "name": "UpdateLibrary",
+      "transport": "http",
+      "httpMethod": "POST",
+      "httpPath": "/jsonrpc",
+      "httpContentType": "application/json",
+      "httpBody": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"VideoLibrary.Scan\"}"
     }
   ]
 }

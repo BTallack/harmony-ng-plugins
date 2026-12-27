@@ -1,0 +1,142 @@
+{
+  "id": "mantelmount-udp",
+  "name": "MantelMount MM860 (UDP)",
+  "version": "1.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Move a MantelMount MM860 TV mount to its saved positions (Home, M1-M9), jog it and save positions, over the local network (UDP port 81).",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/mantelmount-udp",
+  "min_harmony_version": "4.0.0",
+  "entrypoint": "bin/mantelmount_udp",
+  "files": [
+    "manifest.json",
+    "bin/mantelmount_udp"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": true,
+    "timeout_s": 5,
+    "title": "Check the mount",
+    "button_label": "Check",
+    "host_label": "Mount IP Address",
+    "instructions": "Turn the mount on, then press Check."
+  },
+  "device_definition": {
+    "device_type": "mantelmount",
+    "display_name": "MantelMount MM860",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Hostname / IP Address",
+        "type": "string",
+        "placeholder": "192.168.1.53"
+      },
+      {
+        "key": "port",
+        "label": "UDP Port",
+        "type": "number",
+        "default": 81
+      }
+    ],
+    "default_commands": [
+      {
+        "name": "Home",
+        "keyCode": "PLUGIN:mantelmount-udp:Home"
+      },
+      {
+        "name": "M1",
+        "keyCode": "PLUGIN:mantelmount-udp:M1"
+      },
+      {
+        "name": "M2",
+        "keyCode": "PLUGIN:mantelmount-udp:M2"
+      },
+      {
+        "name": "M3",
+        "keyCode": "PLUGIN:mantelmount-udp:M3"
+      },
+      {
+        "name": "M4",
+        "keyCode": "PLUGIN:mantelmount-udp:M4"
+      },
+      {
+        "name": "M5",
+        "keyCode": "PLUGIN:mantelmount-udp:M5"
+      },
+      {
+        "name": "M6",
+        "keyCode": "PLUGIN:mantelmount-udp:M6"
+      },
+      {
+        "name": "M7",
+        "keyCode": "PLUGIN:mantelmount-udp:M7"
+      },
+      {
+        "name": "M8",
+        "keyCode": "PLUGIN:mantelmount-udp:M8"
+      },
+      {
+        "name": "M9",
+        "keyCode": "PLUGIN:mantelmount-udp:M9"
+      },
+      {
+        "name": "Stop",
+        "keyCode": "PLUGIN:mantelmount-udp:Stop"
+      }
+    ],
+    "optional_commands": [
+      {
+        "name": "JogUp",
+        "keyCode": "PLUGIN:mantelmount-udp:JogUp"
+      },
+      {
+        "name": "JogDown",
+        "keyCode": "PLUGIN:mantelmount-udp:JogDown"
+      },
+      {
+        "name": "JogLeft",
+        "keyCode": "PLUGIN:mantelmount-udp:JogLeft"
+      },
+      {
+        "name": "JogRight",
+        "keyCode": "PLUGIN:mantelmount-udp:JogRight"
+      },
+      {
+        "name": "SaveM1",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM1"
+      },
+      {
+        "name": "SaveM2",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM2"
+      },
+      {
+        "name": "SaveM3",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM3"
+      },
+      {
+        "name": "SaveM4",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM4"
+      },
+      {
+        "name": "SaveM5",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM5"
+      },
+      {
+        "name": "SaveM6",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM6"
+      },
+      {
+        "name": "SaveM7",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM7"
+      },
+      {
+        "name": "SaveM8",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM8"
+      },
+      {
+        "name": "SaveM9",
+        "keyCode": "PLUGIN:mantelmount-udp:SaveM9"
+      }
+    ]
+  }
+}

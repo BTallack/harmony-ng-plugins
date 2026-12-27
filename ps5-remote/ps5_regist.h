@@ -261,13 +261,17 @@ PLG_FN int ps5_parse_creds_values(const char *regist_key, const char *morning_he
 PLG_FN void ps5_cred_path(const char *host, char *out, size_t sz) {
     char safe[128];
     ps5_sanitize_host(host, safe, sizeof(safe));
-    snprintf(out, sz, "%s/cred-%s.json", plg_data_dir(PS5_PLUGIN_ID), safe);
+    const char *dir = plg_data_dir(PS5_PLUGIN_ID);
+    int n = snprintf(out, sz, "%s/cred-%s.json", dir, safe);
+    if (n < 0 || (size_t)n >= sz) out[0] = '\0';
 }
 
 PLG_FN void ps5_acct_path(const char *host, char *out, size_t sz) {
     char safe[128];
     ps5_sanitize_host(host, safe, sizeof(safe));
-    snprintf(out, sz, "%s/acct-%s.txt", plg_data_dir(PS5_PLUGIN_ID), safe);
+    const char *dir = plg_data_dir(PS5_PLUGIN_ID);
+    int n = snprintf(out, sz, "%s/acct-%s.txt", dir, safe);
+    if (n < 0 || (size_t)n >= sz) out[0] = '\0';
 }
 
 PLG_FN int ps5_load_creds(const char *host, ps5_creds_t *out) {
@@ -319,8 +323,161 @@ PLG_FN int ps5_save_account_id(const char *host, const char *acct) {
     if (!acct || !acct[0]) return -1;
     char path[256], line[80];
     ps5_acct_path(host, path, sizeof(path));
+    if (!path[0]) return -1;
     snprintf(line, sizeof(line), "%s\n", acct);
     return plg_write_file(path, line, 0600);
+}
+
+PLG_FN void ps5_copy_str(char *dst, size_t dst_sz, const char *src) {
+    if (!dst || dst_sz == 0) return;
+    if (!src) { dst[0] = '\0'; return; }
+    size_t len = strlen(src);
+    if (len >= dst_sz) len = dst_sz - 1;
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
+PLG_FN void ps5_json_skip_ws(const char **p) {
+    while (**p == ' ' || **p == '\t' || **p == '\r' || **p == '\n') (*p)++;
+}
+
+PLG_FN int ps5_json_read_str(const char **p, char *out, size_t out_sz) {
+    ps5_json_skip_ws(p);
+    if (**p != '"') return -1;
+    (*p)++;
+    size_t i = 0;
+    while (**p && **p != '"') {
+        char c = *(*p)++;
+        if (c == '\\' && **p) {
+            char esc = *(*p)++;
+            switch (esc) {
+                case 'n': c = '\n'; break;
+                case 'r': c = '\r'; break;
+                case 't': c = '\t'; break;
+                default: c = esc; break;
+            }
+        }
+        if (out && i + 1 < out_sz) out[i++] = c;
+    }
+    if (out && out_sz > 0) out[i] = '\0';
+    if (**p != '"') return -1;
+    (*p)++;
+    return 0;
+}
+
+/* Look up account_id for a ps5-remote device matching `host` in Hub devices.json.
+ * Hub's /api/plugins/pair does not forward device config fields in pair datagrams,
+ * so reading devices.json keeps pairing in sync when account_id is configured or fixed. */
+PLG_FN int ps5_lookup_hub_account_id(const char *host, char *out, size_t out_sz) {
+    if (!host || !host[0] || !out || out_sz == 0) return -1;
+    out[0] = '\0';
+    const char *env_path = getenv("HARMONY_DEVICES_FILE");
+    const char *path = (env_path && env_path[0]) ? env_path : "/data/harmony/config/devices.json";
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return -1;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return -1; }
+    long fsz = ftell(fp);
+    if (fsz <= 0 || fsz > 1024 * 1024 || fseek(fp, 0, SEEK_SET) != 0) {
+        fclose(fp);
+        return -1;
+    }
+    char *json = (char *)malloc((size_t)fsz + 1);
+    if (!json) { fclose(fp); return -1; }
+    size_t nread = fread(json, 1, (size_t)fsz, fp);
+    fclose(fp);
+    json[nread] = '\0';
+
+    typedef struct {
+        int is_ps5;
+        int is_config;
+        int expect_val;
+        char key[32];
+        char host[64];
+        char acct[96];
+    } ps5_jframe_t;
+
+    ps5_jframe_t stk[10];
+    int sp = -1;
+    int overflow_depth = 0;
+    const char *p = json;
+    int found = -1;
+
+    while (*p) {
+        ps5_json_skip_ws(&p);
+        char c = *p;
+        if (!c) break;
+        if (overflow_depth > 0) {
+            if (c == '"') {
+                if (ps5_json_read_str(&p, NULL, 0) != 0) break;
+            } else {
+                if (c == '{') overflow_depth++;
+                else if (c == '}') overflow_depth--;
+                p++;
+            }
+            continue;
+        }
+        if (c == '{') {
+            int in_cfg = (sp >= 0 && stk[sp].expect_val && strcmp(stk[sp].key, "config") == 0);
+            if (sp >= 0) stk[sp].expect_val = 0;
+            if (sp + 1 < 10) {
+                sp++;
+                memset(&stk[sp], 0, sizeof(stk[sp]));
+                stk[sp].is_config = in_cfg;
+            } else {
+                overflow_depth = 1;
+            }
+            p++;
+        } else if (c == '}') {
+            if (sp >= 0) {
+                if (stk[sp].is_config && sp > 0) {
+                    if (stk[sp].host[0]) ps5_copy_str(stk[sp - 1].host, sizeof(stk[sp - 1].host), stk[sp].host);
+                    if (stk[sp].acct[0]) ps5_copy_str(stk[sp - 1].acct, sizeof(stk[sp - 1].acct), stk[sp].acct);
+                } else if (stk[sp].is_ps5 && stk[sp].host[0] && stk[sp].acct[0] &&
+                           ps5_strcasecmp(stk[sp].host, host) == 0) {
+                    ps5_copy_str(out, out_sz, stk[sp].acct);
+                    found = 0;
+                    break;
+                }
+                sp--;
+            }
+            p++;
+        } else if (c == '"') {
+            char str[128];
+            if (ps5_json_read_str(&p, str, sizeof(str)) != 0) break;
+            ps5_json_skip_ws(&p);
+            if (*p == ':') {
+                p++;
+                if (sp >= 0) {
+                    ps5_copy_str(stk[sp].key, sizeof(stk[sp].key), str);
+                    stk[sp].expect_val = 1;
+                }
+            } else if (sp >= 0 && stk[sp].expect_val) {
+                if (strcmp(stk[sp].key, "plugin") == 0 && strcmp(str, PS5_PLUGIN_ID) == 0) {
+                    stk[sp].is_ps5 = 1;
+                } else if (strcmp(stk[sp].key, "type") == 0 && strcmp(str, "plugin:" PS5_PLUGIN_ID) == 0) {
+                    stk[sp].is_ps5 = 1;
+                } else if (stk[sp].is_config && strcmp(stk[sp].key, "host") == 0) {
+                    ps5_copy_str(stk[sp].host, sizeof(stk[sp].host), str);
+                } else if (stk[sp].is_config && strcmp(stk[sp].key, "account_id") == 0) {
+                    ps5_copy_str(stk[sp].acct, sizeof(stk[sp].acct), str);
+                }
+                stk[sp].expect_val = 0;
+            }
+        } else {
+            if (c != '[' && c != ']' && c != ',' && sp >= 0 && stk[sp].expect_val) {
+                /* Primitive JSON token (number, bool, null) ends key:value expectation */
+                while (*p && *p != ',' && *p != '}' && *p != ']' &&
+                       *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') p++;
+                stk[sp].expect_val = 0;
+            } else {
+                if (c == ']' && sp >= 0) stk[sp].expect_val = 0;
+                p++;
+            }
+        }
+    }
+
+    free(json);
+    return found;
 }
 
 /* =========================================================================
