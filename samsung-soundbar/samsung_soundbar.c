@@ -322,6 +322,11 @@ static int bar_go(bar_t *b, uint64_t now) {
         ask_end(b);
     }
     if (b->asking) return 0;
+    if (b->hold && !b->wake_until && !b->njobs) { /* it is awake: the input that waited */
+        b->hold = 0;
+        b->jobs[b->njobs++] = b->held;
+        b->job_at = 0;
+    }
     /* a command does not wait for the rest of a check once there is a way */
     if (b->njobs && (!b->detect || (b->detect > D_WAM_2 && b->wam) || (b->detect > D_IPC && b->ipc) || b->detect == D_READ)) {
         return now >= b->job_at ? job_run(b) : 0;
@@ -357,7 +362,7 @@ static uint64_t bar_due(const bar_t *b) {
     if (b->njobs && b->job_at > plg_mono_ms()) return b->job_at;
     if (token_wait(b)) return b->token_at;
     if (b->njobs || b->detect || b->want) return at;
-    if (b->wake_until) return b->wake_next < b->wake_until ? b->wake_next : b->wake_until;
+    if (b->wake_until) return wake_due(b);
     if (!b->dev) return at;
     return b->look_until && b->look_next < b->read_at ? b->look_next : b->read_at;
 }
@@ -735,7 +740,7 @@ int main(int argc, char **argv) {
     const char *hub = getenv("HARMONY_HUB_SOCKET"); /* older firmware takes no reports: nothing to follow */
     int reports = !s_probe && hub && hub[0];
     if (s_probe) find_start(argv[2]);
-    char buf[4096];
+    static char buf[8192]; /* a command brings the settings of its device, the infrared code too */
     static char msg[WAM_MSG];
     enum { P_SOCK, P_INV, P_UPNP, P_DESC, P_IPC, P_KEY, P_SSDP, P_BARS = P_SSDP + 2, N_BARS = sizeof(s_bars) / sizeof(s_bars[0]), P_NAMES = P_BARS + 3 * N_BARS, P_COUNT = P_NAMES + N_BARS };
     while (plg_running) {

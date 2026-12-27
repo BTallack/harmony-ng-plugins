@@ -8,6 +8,7 @@ would, with an event. Every request is in .calls as (time, method, {parameter: v
   feature  what GetFeature says of each input: '111' yes, '000' no, '' an empty entry
   limits   {'eqbass': (-6, 6), ...}: a value outside changes nothing
   modes    the sound modes that the SOUND MODE key of its remote goes through: key()
+  wifi_is  the name of the Wi-Fi input when it tells its input
   same_silent  SetFunc with the input it is on already gets no answer (seen on a HW-Q900T)
   asleep   so many presses only wake the display; held: an app on the TV holds the sound mode"""
 import re, socket, threading, time, urllib.parse
@@ -24,7 +25,7 @@ class FakeWam:
         self.feature, self.hdmis = dict(avsource='111', wifidlna='111', bt='111', aux='000', hdmi='111', optical='111', coaxial='000', usb='000'), '2'
         self.arc_is = 'optical'      # what the soundbar calls the input when "arc" is set
         self.silent, self.ng, self.limits = {'SetSoundMode'}, set(), {}
-        self.same_silent = False
+        self.same_silent, self.wifi_is = False, 'wifi'
         self.other = None            # a message of another client, sent before the answer to a command
         self.delay, self.calls, self.events, self.open, self.conns, self.srv = 0, [], [], [], 0, None
         self.heads, self.tv_wait = [], 0.5
@@ -201,7 +202,7 @@ class FakeWam:
                 return
             if f == self.function and self.same_silent:
                 return
-            self.function = self.arc_is if f == 'arc' else f
+            self.function = {'arc': self.arc_is, 'wifi': self.wifi_is}.get(f, f)
             back, self.mode = self.mode != 'normal', 'normal'
             self.send(s, self.state('Func'), *([self.state('SpeakerStatus')] if back else []))
         elif method == 'Set7bandEQMode':
@@ -225,7 +226,7 @@ class FakeWam:
         elif method == 'SetAudioUI':
             self.audioui = p['audioui'] == 'on'
             self.send(s, self.state('AudioUI'))
-        elif method == 'SetSoundMode':
+        elif method == 'SetSoundMode' and not self.held:
             self.soundMode = p['soundmode']
             self.send(s, self.state('SoundMode'))
         elif method in ('SetPlaybackControl', 'SetAutoUpdate', 'SetSpkName'):

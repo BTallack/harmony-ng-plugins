@@ -85,7 +85,7 @@ static int input_is(const bar_t *b, const char *cmd, int tv_speakers) {
     const act_t *a = input_act(cmd);
     if ((a && a->kind == K_TVSPEAKERS) || plg_streq(cmd, "input:avsource")) return tv_speakers;
     if (tv_speakers || !now[0]) return 0;
-    if (plg_prefix(cmd, "input:")) return plg_streq(cmd + 6, now);
+    if (plg_prefix(cmd, "input:")) return same_input(cmd + 6, now);
     if (!a) return 0;
     if (strcmp(a->cmd, "InputTV") == 0) return b->tv_in[0] ? plg_streq(now, b->tv_in) || in_list("earc|E_ARC|ARC", now) : in_list("arc|earc|optical|E_ARC", now);
     return in_list(a->wam, now) || in_list(a->ipc, now);
@@ -116,6 +116,7 @@ static void job_end(bar_t *b, int ok, const char *why) {
 }
 
 static job_t *job_add(bar_t *b, const char *id, int kind, int fn, const char *val, const char *what) {
+    if (fn == F_INPUT) b->hold = 0; /* the last one counts */
     if (b->njobs == (int)(sizeof(b->jobs) / sizeof(b->jobs[0]))) {
         reply(id, 0, "Too many commands at once");
         return NULL;
@@ -178,7 +179,8 @@ static void job_value_no(bar_t *b, const char *value) {
         no_name(b->way, value, name, sizeof(name));
         /* stored when it said so, when its own list has no such input, else when it did nothing twice. Never
          * when its list has it, or when it was just switched on. */
-        int wam = b->way == W_WAM, maybe = just_on(b) || (wam && in_list(b->has, value));
+        if (just_on(b)) j->early = 1;
+        int wam = b->way == W_WAM, maybe = j->early || (wam && in_list(b->has, value));
         int certain = !maybe && ((b->sure && strcmp(b->cur[F_POWER], "1") == 0) || (wam && in_list(b->hasnt, value)));
         if (!certain && !maybe) {
             certain = strcmp(b->missed_in, name) == 0;
@@ -230,6 +232,11 @@ static int run_set(bar_t *b, job_t *j) {
         no_name(w, v, name, sizeof(name));
         if (j->fn != F_INPUT || !in_list(b->no, name)) return ask(b, FOR_JOB, w, j->fn, v);
         j->alt++;
+    }
+    if (j->early && just_on(b)) { /* it was not listening yet: all of them again */
+        j->alt = 0;
+        b->job_at = plg_mono_ms() + 300;
+        return 1;
     }
     job_next_way(b, j->fn == F_INPUT ? j->unsure ? "The soundbar did not switch the input" : "This soundbar does not have this input" : no_way(b, j->fn));
     return 1;
@@ -289,14 +296,15 @@ static void set_answer(bar_t *b, job_t *j, int r) {
         b->job_at = now + 400;
         return;
     }
-    if (r != A_OK) {
+    if (r != A_OK && (j->fn != F_INPUT || !just_on(b))) {
         job_next_way(b, "The soundbar did not confirm the command");
         return;
     }
-    /* it did nothing. Twice with different values: the function can only be read. */
+    /* it did nothing. Twice with different values: the function can only be read. Not so for a sound mode, which
+     * the TV can hold: see sound_answer(). */
     if (b->way == W_WAM && j->fn != F_INPUT) {
         if (just_on(b)) b->missed_fn = 0;
-        else if (b->missed_fn == j->fn + 1 && !plg_streq(b->missed, v)) {
+        else if (j->fn != F_SOUND && b->missed_fn == j->fn + 1 && !plg_streq(b->missed, v)) {
             caps_set(b, W_WAM, j->fn, CAN_NOT_SET);
             j->way--;
         }
@@ -528,15 +536,24 @@ static void power_answer(bar_t *b, job_t *j, int r) {
 /* A soundbar that is being woken: another packet, and is it there? */
 static void detect_start(bar_t *b);
 
+static uint64_t wake_due(const bar_t *b) {
+    uint64_t at = b->hold && b->wake_look < b->wake_next ? b->wake_look : b->wake_next;
+    return at < b->wake_until ? at : b->wake_until;
+}
+
 static int wake_step(bar_t *b, uint64_t now) {
     if (now >= b->wake_until) {
         b->wake_until = 0;
+        b->hold = 0;
         printf("[-] " ID ": %s did not wake up within %d s\n", bar_name(b), WAKE_FOR_MS / 1000);
         return 0;
     }
-    if (now < b->wake_next) return 0;
-    b->wake_next = now + WAKE_AGAIN_MS;
-    bar_wake(b);
+    if (now < wake_due(b)) return 0;
+    b->wake_look = now + 1000;
+    if (now >= b->wake_next) {
+        b->wake_next = now + WAKE_AGAIN_MS;
+        bar_wake(b);
+    }
     int w = way_of(b, F_POWER, 1, 0);
     if (w >= 0) return ask(b, FOR_WAKE, w, F_POWER, NULL);
     detect_start(b);
@@ -546,6 +563,7 @@ static int wake_step(bar_t *b, uint64_t now) {
 static void wake_answer(bar_t *b, int r) {
     if (r == A_GONE || r == A_SILENT || r == A_TOKEN || !b->wake_until) return;
     b->wake_until = 0;
+    b->on_at = plg_mono_ms(); /* it may not listen to everything yet */
     if (strcmp(b->cur[F_POWER], "0") == 0) job_add(b, "", K_SET, F_POWER, "1", "to switch on");
 }
 
@@ -621,6 +639,12 @@ static int run_sound(bar_t *b, job_t *j) {
         job_end(b, 0, "This soundbar changes its sound mode only by infrared: enter the code of its SOUND MODE key in the device's settings");
         return 1;
     }
+    if (strlen(b->sound_ir) == sizeof(b->sound_ir) - 1) { /* cut */
+        char why[100];
+        snprintf(why, sizeof(why), "The infrared code of the SOUND MODE key is too long: at most %d characters", IR_MAX - 2);
+        job_end(b, 0, why);
+        return 1;
+    }
     if (s_key_bar) return 0; /* the key of another soundbar is on its way */
     b->asking = FOR_JOB;
     b->way = W_COUNT;
@@ -661,6 +685,12 @@ static void sound_answer(bar_t *b, job_t *j, int r) {
     if (!j->last[0]) snprintf(j->first, sizeof(j->first), "%.23s", is);
     snprintf(j->last, sizeof(j->last), "%.23s", is);
     if (changed) {
+        /* the key works where the network did nothing, so nothing held the mode. Not when it is the wanted one:
+         * that may be the network, late. */
+        if (j->sent && b->missed_fn == F_SOUND + 1 && !plg_streq(is, j->val)) {
+            b->missed_fn = 0;
+            caps_set(b, W_WAM, F_SOUND, CAN_NOT_SET);
+        }
         if (j->delta > 1 && j->left) j->unsure = 1; /* a mode may have passed unseen */
         if (j->check) { /* it was there, but a press worked later than expected */
             j->gap *= 2;
@@ -787,6 +817,15 @@ static void tvspeakers_sent(bar_t *b) {
 /* The first job goes on. 0: it waits for a connection that another soundbar uses. */
 static int job_run(bar_t *b) {
     job_t *j = &b->jobs[0];
+    /* it is being woken: an input waits for it, and is answered now, like PowerOn */
+    if (b->wake_until && j->fn == F_INPUT && (way_of(b, F_INPUT, 1, 0) >= 0 || !b->upnp.port)) {
+        b->held = *j;
+        b->held.id[0] = '\0';
+        b->hold = 1;
+        b->wake_look = plg_mono_ms();
+        job_end(b, 1, "");
+        return 1;
+    }
     switch (j->kind) {
     case K_SET: return run_set(b, j);
     case K_STEP: return run_step(b, j);
@@ -835,7 +874,8 @@ static void command(bar_t *b, const plg_msg_t *m, const char *buf) {
     b->max_volume = (int)plg_json_num(buf, "max_volume", 100, 1, 100);
     plg_json_str(buf, "mac", b->mac, sizeof(b->mac));
     plg_json_str(buf, "sound_ir", b->sound_ir, sizeof(b->sound_ir));
-    /* a device from before this setting, or from a template. An empty one: no infrared */
+    if (plg_streq(b->sound_ir, "none")) b->sound_ir[0] = '\0'; /* the app puts the default in an empty field */
+    /* a device from before this setting, or from a template */
     if (!strstr(buf, "\"sound_ir\"")) snprintf(b->sound_ir, sizeof(b->sound_ir), "%s", SOUND_IR);
     if (up || down) {
         int step = (int)plg_json_num(buf, m->is_repeat ? "hold_step" : "volume_step", m->is_repeat ? 2 : 1, 1, 20);
@@ -902,6 +942,7 @@ static void command(bar_t *b, const plg_msg_t *m, const char *buf) {
     for (const act_t *a = s_acts; a->cmd; a++) {
         if (!plg_streq(a->cmd, cmd)) continue;
         if (a->kind == K_POWER) b->wake_until = 0; /* PowerOff ends it, PowerOn begins again */
+        if (a->kind == K_POWER && a->wam[0] != '1') b->hold = 0;
         int tv = strcmp(a->cmd, "InputTV") == 0;
         const char *val = tv && b->tv_in[0] ? b->tv_in : a->wam;
         job_t *j = job_add(b, m->id, a->kind, a->fn, val, a->what);

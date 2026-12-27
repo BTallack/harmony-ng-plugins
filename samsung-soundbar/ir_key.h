@@ -1,11 +1,13 @@
 /* A key of the soundbar's own remote, sent by the Hub's infrared blasters: POST /api/ir-send on loopback, which
  * needs no token there. One at a time, nothing waits for it. Part of samsung_soundbar.c, needs hub_devices.h. */
 
+#define IR_MAX 3000 /* a learned key can hold many frames: 1249 characters were seen */
+
 static struct {
     int fd, sent;
     size_t len, got;
     uint64_t deadline;
-    char out[1300], in[16];
+    char out[IR_MAX + 300], in[16];
 } s_key = {.fd = -1};
 
 static void key_stop(void) {
@@ -16,7 +18,7 @@ static void key_stop(void) {
 /* code: Harmony's (G:... or a learned F...) or Pronto hex. 0, or an HTTP status when it cannot begin */
 static int key_start(const char *code) {
     struct sockaddr_in sin;
-    char body[1100];
+    char body[IR_MAX + 100];
     for (const char *p = code; *p; p++) if (!isalnum((unsigned char)*p) && !strchr(" :()_.,-", *p)) return 400;
     int n = snprintf(body, sizeof(body), "{\"pronto\":\"%s\"}", code);
     if (n >= (int)sizeof(body)) return 400;

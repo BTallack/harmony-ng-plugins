@@ -98,14 +98,16 @@ mode, whatever the command says.
 
 ### Sound mode
 
-Some soundbars of the older kind have no command for the sound mode: it can only be read. The HW-Q90R is one.
+Some soundbars of the older kind have no command for the sound mode: it can only be read. The HW-Q90R and the
+HW-Q900T are two of them.
 The plugin tries the network first. When that does nothing, the Hub sends the SOUND MODE key of the soundbar's
 remote by infrared, and the plugin reads the mode over the network after each press until it is the right one.
 This takes about 4 to 9 s on a HW-Q90R, and the soundbar passes through the modes between. Other commands do not wait for it. It
 needs an infrared blaster of the Hub that reaches the soundbar.
 
 The code of that key is in the device's settings. The one there works with the HW-Q90R. If yours needs another
-one, learn the key on an infrared device and copy its code. An empty field turns the infrared off.
+one, learn the key on an infrared device and copy its code. Enter `none` to turn the infrared off: an empty field
+gets the default again.
 
 **While an app plays on the TV, the TV can hold the sound mode** (seen with a 2019 TV: the entry in the TV's
 menu is grey). Then nothing changes it, the soundbar's own remote neither, and the command says so. Pause and
@@ -116,7 +118,8 @@ try again.
 The plugin answers each command when the soundbar confirmed it, or when the value read back is the new one. For
 a `uic:`, `cpm:` or `ip:` command, an answer of the soundbar that is no refusal is enough.
 So a step of an activity can use `"complete": "acked"` and `"stopOnError"`. `PowerOn` over Wake-on-LAN and
-`InputTVSpeakers` are answered when they went out, and a sound mode by infrared that takes longer than 3.5 s as
+`InputTVSpeakers` are answered when they went out, an input command during Wake-on-LAN at once (the last one is
+sent when the soundbar answers), and a sound mode by infrared that takes longer than 3.5 s as
 soon as the mode moves.
 
 ## State
@@ -131,6 +134,8 @@ something plays.
 
 - The input is reported under the name it has in the device's list of inputs on the Hub, by the command of
   that input. Without a list it is the plugin's own name, such as `InputHDMI1`.
+- A HW-Q900T goes to the TV speakers by itself, about 10 s after a change to HDMI (seen with the TV off). When
+  TV speakers are not in the device's list of inputs, the plugin reports the input the soundbar is on.
 - A soundbar that was seen before and does not answer 3 times in a row, or closes its port, is `off`. One
   that lost its Wi-Fi looks the same.
 - Only a device whose state comes from the plugin is followed.
@@ -151,16 +156,18 @@ change with its usual reads.
 | | |
 |---|---|
 | On a real HW-Q90R (2019, firmware 1012.6), with the plugin on a Hub | finding it, power, volume with held buttons, mute, the inputs TV, HDMI 1, HDMI 2, Bluetooth and Wi-Fi, the four sound modes by infrared, equalizer presets, bass, treble, woofer, live state, also after its own remote and with the TV switching it on and off |
-| Its API, by hand on the same soundbar | rear level, sleep timer, voice feedback, TV speakers |
-| The same API, by hand, by their owners | HW-Q900T (2020): power, volume, mute, inputs, live state, bass, treble, woofer. HW-Q950A (2021): reading, volume, inputs. On the HW-Q900T too the network can only read the sound mode |
+| On a HW-Q900T (2020, firmware 1022.0), by its owner, with a test build | finding it, power, volume, mute, the input TV, Bluetooth, the sound mode by infrared (8 s), equalizer presets, bass, treble, woofer, live state. Wi-Fi did not switch, also not by hand |
+| Its API, by hand on the HW-Q90R | rear level, sleep timer, voice feedback, TV speakers |
+| The same API, by hand, by its owner | HW-Q950A (2021): reading, volume, inputs |
 | Against a simulated soundbar only | everything else, and all of IP control |
-| Needs a tester | IP control on a 2024 or later model; the older API on port 55001; the plugin itself on any model but the HW-Q90R, above all the sound modes; which models without the two APIs answer over UPnP |
+| Needs a tester | IP control on a 2024 or later model; the older API on port 55001; the plugin itself on other models than these two, above all the sound modes; which models without the two APIs answer over UPnP |
 
 ### Confirmed models
 
 | Model | Connections | By |
 |---|---|---|
 | HW-Q90R | older API on port 56001, UPnP | us |
+| HW-Q900T | older API on port 56001 | BTallack |
 
 To add yours, run this on the Hub over SSH and post what it prints in an issue. It only reads, and it prints no
 address, name or number of your device:
@@ -179,7 +186,8 @@ LD_LIBRARY_PATH=/data/harmony/lib \
   trusts a new one.
 - A soundbar with the older API has a list of its inputs, and **Find and check** shows it. An input of that
   list never counts as missing. One that the list says no to does after one try without a reaction, any other
-  one when the soundbar refuses it or does nothing twice. The first 5 s after power on do not count. **Find and
+  one when the soundbar refuses it or does nothing twice. The first 5 s after power on do not count, and an
+  input command is repeated during them. **Find and
   check** asks again.
 - What a soundbar has is kept in `caps-<address>` in `/data/harmony/plugin-data/samsung-soundbar`, the token in
   `ipc-token-<address>`, readable only by the plugins.

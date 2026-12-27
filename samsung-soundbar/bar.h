@@ -62,6 +62,7 @@ typedef struct {
     char raw[400], ep[4];    /* K_RAW: the XML and its address. IP Control: "IP", and the method in val */
     int delta, left, tries, unsure; /* unsure: an input did nothing, but it may be there */
     char first[24], last[24]; /* K_SOUND: the sound mode at the beginning, and the last one read, */
+    int early;               /* an input: it was tried right after power on */
     int gap, check;          /* the time from a press to reading it, and: it is only looked at whether the mode stays */
     uint64_t until, since;   /* a new value is read again until then */
 } job_t;
@@ -109,8 +110,10 @@ typedef struct {
     int njobs;
     uint64_t job_at;       /* the first one goes on then */
     int vol_want, vol_delta, max_volume; /* vol_want: -1 none */
-    char mac[32], sound_ir[1000]; /* sound_ir: the infrared code of its SOUND MODE key */
-    uint64_t wake_until, wake_next;
+    char mac[32], sound_ir[IR_MAX]; /* sound_ir: the infrared code of its SOUND MODE key */
+    uint64_t wake_until, wake_next, wake_look; /* the end, the next packet, and with a held input the next look */
+    job_t held;            /* the last input command that came while it was being woken */
+    int hold;
     /* an event of the Hub: it is read often until then, or until it goes on or off */
     uint64_t look_until, look_next, still_at; /* still_at: its state is reported then also when it stayed the same */
     int look_was;
@@ -134,7 +137,7 @@ static bar_t *s_key_bar;  /* whose infrared key the Hub sends now (ir_key.h) */
 #define SET_MS 3000 /* another input 1 s. The Hub waits 5 s for the reply, and the value is read back after it */
 #endif
 
-#define SOUND_MS 1500 /* a sound mode: soon there, and some models never answer */
+#define SOUND_MS 1500 /* a sound mode: soon there, and some models never answer. An input right after power on: it is sent again */
 
 /* Right after it was switched on a soundbar can stay silent, or do nothing: that says nothing about what it has */
 #ifndef JUST_ON_MS
@@ -312,6 +315,16 @@ static int list_item(const char *list, int nth, char *out, size_t sz) {
 
 /* ---- State ---- */
 
+/* The name of a Wi-Fi input: "wifidlna" and "wifiidle" were seen */
+static int has_wifi(const char *name) {
+    for (; *name; name++) if (plg_prefix(name, "wifi")) return 1;
+    return 0;
+}
+
+static int same_input(const char *a, const char *b) {
+    return plg_streq(a, b) || (has_wifi(a) && has_wifi(b));
+}
+
 static void learn(bar_t *b, int f, const char *value) {
     if (f == F_POWER && strcmp(value, "0") == 0 && !b->wam) b->want = 0; /* nothing else to read */
     if (strcmp(b->cur[f], value) == 0) return;
@@ -410,12 +423,6 @@ static void list_add(char *list, size_t sz, const char *value) {
     if (n + strlen(value) + 2 < sz) snprintf(list + n, sz - n, "%s%s", n ? "|" : "", value);
 }
 
-/* The name of a Wi-Fi input: "wifidlna" and "wifiidle" were seen */
-static int has_wifi(const char *name) {
-    for (; *name; name++) if (plg_prefix(name, "wifi")) return 1;
-    return 0;
-}
-
 /* GetFeature: <input func="hdmi"><notav>111</notav><av>111</av></input>. A 1 is yes, only 0 is no. Some
  * soundbars leave entries empty: that says nothing. */
 static void learn_inputs(bar_t *b, const char *msg) {
@@ -448,7 +455,7 @@ static void learn_inputs(bar_t *b, const char *msg) {
 /* The value a request sets is the one that b->cur has now */
 static int value_is(const bar_t *b, int f, const char *want) {
     if (f == F_SLEEP) return plg_streq(b->cur[f], strcmp(want, "0") == 0 ? "off" : "start");
-    return b->cur[f][0] && plg_streq(b->cur[f], want);
+    return b->cur[f][0] && (f == F_INPUT ? same_input(b->cur[f], want) : plg_streq(b->cur[f], want));
 }
 
 /* The name of a message is one of function f */
@@ -490,6 +497,7 @@ static void wam_message(bar_t *b, const char *msg, int from_cmd) {
             }
         }
         if (f == F_FEATURE) learn_inputs(b, msg);
+        if (f == F_INPUT && has_wifi(v)) snprintf(v, sizeof(v), "wifi");
         if (f == F_REAR && wam_get(msg, "connection", method, sizeof(method))) b->rear_off = plg_streq(method, "off");
         /* the function of a play status is the one of Wi-Fi also on another input */
         if (from_cmd && b->asking == FOR_READ && BIT(f) & READ_STATE && b->ev.stage == WAM_OPEN && b->cur[f][0] && !plg_streq(b->cur[f], v)) {
@@ -557,7 +565,7 @@ static void cmd_step(bar_t *b, short revents) {
     int was = c->stage;
     if (was == WAM_CONNECT) net_seen(b, NET_UP(c->fd));
     if (wam_step(c, revents)) {
-        c->deadline = plg_mono_ms() + (b->set && b->fn == F_SOUND ? SOUND_MS : b->set || b->fn < 0 ? SET_MS : GET_MS);
+        c->deadline = plg_mono_ms() + (b->set && (b->fn == F_SOUND || (b->fn == F_INPUT && just_on(b))) ? SOUND_MS : b->set || b->fn < 0 ? SET_MS : GET_MS);
         if (b->asking == FOR_JOB && b->jobs[0].kind == K_TVSPEAKERS) {
             tvspeakers_sent(b);
             return;

@@ -128,6 +128,8 @@ def commands():
     check('its own list says no: stored, refused at once', says(send('InputAux'), 'does not have this input') and send.took < 0.2 and bar.methods(t) == [] and 'aux' in missing())
     check('input:earc while it is on already: no answer, but it is there', send('input:optical') is True)
     check('InputWiFi', send('InputWiFi') is True and bar.function == 'wifi' and send.took < 0.5 and send('InputTV') is True)
+    bar.wifi_is = 'wifiidle'
+    check('Wi-Fi by another name', send('InputWiFi') is True and send.took < 0.5 and send('input:wifiidle') is True and send('InputTV') is True)
     check('InputTVSpeakers: answered when it went out', send('InputTVSpeakers') is True and send.took < 0.3)
     check('and the next command does not wait', send('Volume', value=21) is True and send.took < 0.3)
     check('it changes later', wait_for(lambda: bar.mode == 'hdmitvspeaker', 3))
@@ -163,15 +165,36 @@ def commands():
     check('PowerOn while on: nothing', send('PowerOn') is True and bar.sets(t) == [])
     check('PowerOff, PowerToggle, PowerToggle', send('PowerOff') is True and bar.powerStatus == 0 and send('PowerToggle') is True and bar.powerStatus == 1
           and send('PowerToggle') is True and bar.powerStatus == 0)
+    send('PowerOn')
+    bar.silent.add('SetFunc')
+    threading.Timer(1, bar.silent.remove, ['SetFunc']).start()
+    t = time.time()
+    r = send('InputHDMI2')
+    check('PowerOn, then an input that it ignores for 1 s: sent again (%.1f s)' % send.took, r is True and bar.function == 'hdmi2'
+          and len(bar.sets(t)) == 2 and send.took < 3)
+    bar.silent |= {'SetFunc', 'GetFunc'}
+    send('PowerOff'), send('PowerOn')
+    threading.Timer(1, bar.silent.difference_update, [{'SetFunc', 'GetFunc'}]).start()
+    check('it does not even tell its input: the same', send('InputHDMI1') is True and bar.function == 'hdmi1')
     bar.stop()
     check('off the network: a command is refused', says(send('InputHDMI1'), 'does not answer'))
     check('PowerOff then: ok, it is off', send('PowerOff') is True)
     check('PowerOn without a MAC address: said', says(send('PowerOn'), 'MAC address'))
     send.cfg['mac'] = 'AA:BB:CC:00:11:33'
     check('PowerOn with one: ok with the first packet', send('PowerOn') is True and send.took < 2)
-    bar.powerStatus = 0
+    r = send('InputBluetooth')
+    check('an input while it is being woken: ok at once', r is True and send.took < 0.3 and send('InputHDMI2') is True and send.took < 1.5)
+    bar.powerStatus, t = 0, time.time()
     bar.start()
     check('it answers, but is in standby: switched on', wait_for(lambda: bar.powerStatus == 1, 7))
+    check('then the last input, once (%.1f s)' % (time.time() - t), wait_for(lambda: bar.function == 'hdmi2', 2) and time.time() - t < 2.5
+          and [m for m, _ in bar.sets(t)] == ['SetPowerStatus', 'SetFunc'])
+    bar.stop()
+    send('PowerOn'), send('InputHDMI1'), send('PowerOff')
+    t = time.time()
+    bar.start()
+    time.sleep(2)
+    check('PowerOff: the input is forgotten', bar.sets(t) == [] and bar.function == 'hdmi2')
     bar.stop()
     send('PowerOn')
     n = open(p.log_path).read().count('Wake-on-LAN sent')
@@ -234,10 +257,11 @@ def sound():
     check('sound mode that can only be read: the network first, then the key (%.1f s)' % send.took, r is True and bar.soundMode == 'surround'
           and ('SetSoundMode', {'soundmode': 'surround'}) in bar.sets() and send.took < 4.8)
     check('as infrared, by the Hub', sent[0] == {'pronto': code} and pressed() == 4)
-    check('the second value', send('SoundGame') is True and bar.soundMode == 'game' and wait_for(lambda: 'wam.sound rx' in caps(), 8))
+    check('the key changed the mode: the network cannot', wait_for(lambda: 'wam.sound rx' in caps(), 8))
+    check('the second value', send('SoundGame') is True and bar.soundMode == 'game')
     t = time.time()
     pressed()
-    check('after two values: the network is not tried again', send('SoundAdaptive') is True and 'SetSoundMode' not in bar.methods(t) and pressed() == 1)
+    check('the network is not tried again', send('SoundAdaptive') is True and 'SetSoundMode' not in bar.methods(t) and pressed() == 1)
     t = time.time()
     check('it is in that mode already: nothing goes out', send('SoundAdaptive') is True and pressed() == 0 and bar.sets(t) == [] and send.took < 0.2)
     check('SoundStandard: the same way, the equalizer is not touched', send('SoundStandard') is True and bar.soundMode == 'standard' and pressed() == 1 and bar.sets(t) == [])
@@ -273,8 +297,16 @@ def sound():
     send.cfg = {'host': HOST, 'sound_ir': '0000 006D 0001 0000 0015 0015'}
     check('a code of the user', send('SoundGame') is True and sent[0] == {'pronto': '0000 006D 0001 0000 0015 0015'})
     pressed()
-    send.cfg = {'host': HOST, 'sound_ir': ''}
-    check('no code: said', says(send('SoundSurround'), 'only by infrared', 'settings') and pressed() == 0)
+    for none in ('', 'none', 'None'):
+        send.cfg = {'host': HOST, 'sound_ir': none}
+        check('no code (%r): said' % none, says(send('SoundSurround'), 'only by infrared', 'settings') and pressed() == 0)
+    long = '0000 006D ' + '0015 ' * 597 + '001'
+    send.cfg = {'host': HOST, 'sound_ir': long}
+    check('a learned code of %d characters: whole' % len(long), len(long) == 2998 and send('SoundStandard') is True and sent[0] == {'pronto': long})
+    pressed()
+    for more in ('5 ', '5 ' * 1500):
+        send.cfg = {'host': HOST, 'sound_ir': long + more}
+        check('one of %d: said, never sent' % len(long + more), says(send('SoundSurround'), 'too long', '2998') and pressed() == 0)
     send.cfg = {'host': HOST, 'sound_ir': 'G:"x'}
     check('a code that is none: said, never sent', says(send('SoundSurround'), 'does not understand') and pressed() == 0)
     send.cfg = {'host': HOST}
@@ -296,6 +328,11 @@ def sound():
     bar.silent = set()
     pressed()
     start('m2')
+    time.sleep(1.2)     # it is on for a while
+    bar.held = True
+    r = [send(c) for c in ('SoundSurround', 'SoundGame')]
+    bar.held = False
+    check('held by the TV, two modes: said, and nothing is stored', all(says(x, 'pause') for x in r) and pressed() == 10 and 'wam.sound rx' not in caps())
     check('where the network can set it: no infrared', send('SoundGame') is True and bar.soundMode == 'game' and send('SoundStandard') is True
           and pressed() == 0 and 'Set7bandEQMode' not in bar.methods())
     bar.stop()
@@ -327,6 +364,10 @@ def state():
     bar.playstatus = 'play'
     bar.set('function', 'wifi', 'Func')
     check('Wi-Fi: playing', now(playing='playing') and now('2', input='InputWiFi'))
+    bar.set('function', 'optical', 'Func')
+    ok = now(input='eARC', playing=None)
+    bar.set('function', 'wifiidle', 'Func')
+    check('Wi-Fi by another name: the same', ok and now(playing='playing') and now('2', input='InputWiFi'))
     bar.set('mode', 'hdmitvspeaker', 'SpeakerStatus')
     check('TV speakers: that counts, not the input', now(input='TV speakers') and now('2', input='InputTVSpeakers'))
     send('InputTV')

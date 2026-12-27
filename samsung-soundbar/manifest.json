@@ -66,7 +66,7 @@
       },
       {
         "key": "sound_ir",
-        "label": "Infrared code of the SOUND MODE key (for soundbars that change the sound mode only by infrared, empty: none)",
+        "label": "Infrared code of the SOUND MODE key (for soundbars that change the sound mode only by infrared; none: no infrared)",
         "type": "string",
         "default": "G:Samsung 16 and 20 Bit:()(0x0CF0_1x0DE21)():3"
       }
