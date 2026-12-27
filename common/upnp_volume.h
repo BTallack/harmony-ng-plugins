@@ -258,7 +258,7 @@ PLG_FN int upnp_end(upnp_t *u, int how) {
 PLG_FN int upnp_whole(const upnp_t *u) {
     const char *b = strstr(u->in, "\r\n\r\n");
     for (const char *p = u->in; b && p < b; p++) {
-        if (*p == '\n' && plg_prefix(p + 1, "content-length:")) return u->in_len >= (size_t)(b + 4 - u->in) + strtoul(p + 16, NULL, 10);
+        if (*p == '\n' && plg_prefix(p + 1, "content-length:")) return u->in_len - (size_t)(b + 4 - u->in) >= strtoul(p + 16, NULL, 10); /* no sum: it could wrap */
     }
     return 0;
 }

@@ -43,6 +43,8 @@ PLG_FN void lookup_start(lookup_t *l) {
     pid_t pid = fork();
     if (pid == 0) {
         char ip[16] = "";
+        /* not the plugin's connections: one it closes meanwhile has to end */
+        for (int fd = 3; fd < 256; fd++) if (fd != p[1]) close(fd);
         _exit(PLG_RESOLVE(l->host, ip) == 0 && write(p[1], ip, sizeof(ip)) == (ssize_t)sizeof(ip) ? 0 : 1);
     }
     close(p[1]); /* a child that fails closes the pipe: read() then gives 0 */
