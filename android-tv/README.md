@@ -10,7 +10,7 @@ Designed for **100% protocol and feature parity** with [`androidtvremote2`](http
 
 - **Zero ADB Dependency**: Connects directly to Google's official Android TV Remote Service on TLS ports `6466` and `6467`. No ADB debugging, no developer options, and no ADB server background processes.
 - **Direct Wire Protobufs**: Nanosecond C-level Protocol Buffer packet serialization for immediate tactile response on Harmony remotes.
-- **The Hub's BearSSL**: TLS 1.2 through the firmware's shared `/data/harmony/lib/libbearssl.so.0` (`requires_libs`: the Hub refuses the install on firmware without it, update the Hub first). The plugin is 34 KB instead of 100 KB with its own copy. Each Hub makes its own RSA key and certificate on the plugin's first start (one time, can take a few minutes on the Hub) and keeps them in `/data/harmony/plugin-data/android-tv/`.
+- **The Hub's BearSSL**: TLS 1.2 through the firmware's shared `/data/harmony/lib/libbearssl.so.0` (`requires_libs`: the Hub refuses the install on firmware without it, update the Hub first). The plugin is about 54 KB without a copy of its own. Each Hub makes its own RSA key and certificate on the plugin's first start (one time, can take a few minutes on the Hub) and keeps them in `/data/harmony/plugin-data/android-tv/`.
 - **Bi-Directional Pairing**: Interactive pairing flow with on-screen 6-character PIN code exchange.
 
 ---
@@ -108,7 +108,7 @@ You can bind any custom app launcher to a Harmony Activity (such as a "Watch App
 
 ### 4. Connection (`Connect`, `Disconnect`)
 - `Connect` opens the control session and sends no key: the next key goes out at once, without a TLS handshake first. Already connected: nothing changes.
-- `Disconnect` closes the session (a key down on the TV goes up first). Nothing reconnects until the next command.
+- `Disconnect` closes the session (a key down on the TV goes up first). Nothing reconnects until the next command, so the device's state (below) is not known until then.
 
 ### 5. Wake-on-LAN (`PowerOn`, `WakeOnLan`)
 - `PowerOn` sends the wake key when the TV answers. When it does not (switched off, or a standby that turns its network off), the plugin sends a Wake-on-LAN packet instead.
@@ -118,6 +118,32 @@ You can bind any custom app launcher to a Harmony Activity (such as a "Watch App
 
 ### 6. Sequential Channel Switching (`channel:<digits>`)
 - `channel:104` — Automatically sends `1`, `0`, `4` keycodes sequentially with a 100ms inter-digit delay.
+
+---
+
+## Device State (on / standby)
+
+The plugin tells the Hub whether the TV is on, for a device whose state source is the plugin. The Hub then does not send a power toggle that would turn the TV the wrong way, and an activity step can wait until the TV is really on.
+
+**What it needs**
+- Harmony-NG firmware that takes plugin reports (capability `plugin_state`). On older firmware the plugin works as before.
+- The device's **State source** set to **Plugin** (API: `"stateSource": "plugin"` in `device-save`). The plugin reads the Hub's device list every minute, so the change takes up to a minute.
+- The TV paired with this Hub, and one session kept open to it: the TV tells its power on the session, when it opens and at each change.
+
+**What is known**
+
+| State | When |
+|---|---|
+| on | the TV said so on the session that is open now |
+| off | the TV said on that session that it is in standby |
+| not known | no session, or the TV has not said anything on it |
+
+- A TV that cannot be reached is **not known**, never off: it may be off, unplugged, or only without network. A Shield in standby is expected to keep its session. A TV that turns its network off in standby is off for a moment (if it says so in time), then not known until it is on again.
+- Without a key press: the plugin opens a session that ended again by itself. A TV that does not answer is tried every 15 s (every 3 s in the first minute after a command). One that refuses the session (not paired), or ends each one within a minute, is tried after 5, 10, 20 s and so on, up to every 10 minutes. A session that is back within 3 s is not reported as lost.
+- A change reaches the Hub within about a second, and the state is repeated every 5 s.
+- The plugin has **one session for all TVs**. With several, only the state of the TV that has the session is known: the one used last. A TV whose state is not reported keeps the session for 10 minutes after its last command, then a TV whose state is reported gets it.
+- `Disconnect` closes the session until the next command: the state is not known meanwhile.
+- The input, the volume and the running app are not reported.
 
 ---
 

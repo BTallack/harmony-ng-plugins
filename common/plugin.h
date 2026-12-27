@@ -25,6 +25,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -59,8 +60,8 @@ PLG_FN int plg_hex_nibble(char c) {
 }
 
 /* Value of the first "key": in buf, as text (a string with its escapes undone, else the bare
- * token). Empty when the key is missing. The Hub's datagrams have unique keys, a "config" key
- * included, so the first match is the one meant. */
+ * token). Empty when the key is missing. The Hub's commands have unique keys, a "config" key
+ * included, so the first match is the one meant (events: see events.h). */
 PLG_FN void plg_json_str(const char *buf, const char *key, char *out, size_t out_sz) {
     out[0] = '\0';
     char search[72];
@@ -182,6 +183,12 @@ PLG_FN void plg_parse(const char *buf, plg_msg_t *m) {
  * repeats and a release */
 PLG_FN int plg_once(const plg_msg_t *m) {
     return m->is_tap || m->is_press;
+}
+
+/* 1 when the Hub started this plugin on demand for a single command or pairing session */
+PLG_FN int plg_is_on_demand(void) {
+    const char *v = getenv("HARMONY_ON_DEMAND");
+    return v && strcmp(v, "1") == 0;
 }
 
 /* Signals, line-buffered stdout, and the bound datagram socket (argv[1], else HARMONY_SOCKET,
@@ -376,6 +383,34 @@ PLG_FN int plg_resolve_ipv4_text(const char *host, char out[16]) {
     out[0] = '\0';
     if (plg_resolve_ipv4(host, &a) != 0) return -1;
     return inet_ntop(AF_INET, &a, out, 16) ? 0 : -1;
+}
+
+/* plg_resolve_ipv4_text for a poll() loop: a name is looked up in a child process and given up
+ * after timeout_ms. The C library can wait many seconds for a DNS server that does not answer. */
+#ifndef PLG_RESOLVE
+#define PLG_RESOLVE plg_resolve_ipv4_text /* a test puts a slow one here */
+#endif
+PLG_FN int plg_lookup(const char *host, char out[16], int timeout_ms) {
+    struct in_addr a;
+    out[0] = '\0';
+    if (plg_parse_ipv4(host, &a) == 0) return inet_ntop(AF_INET, &a, out, 16) ? 0 : -1;
+    int p[2];
+    if (!plg_host_name_ok(host) || pipe(p) != 0) return -1;
+    pid_t pid = fork();
+    if (pid == 0) {
+        char ip[16] = "";
+        _exit(PLG_RESOLVE(host, ip) == 0 && write(p[1], ip, sizeof(ip)) == (ssize_t)sizeof(ip) ? 0 : 1);
+    }
+    close(p[1]); /* a child that fails closes the pipe: read() then gives 0 */
+    struct pollfd pfd = { .fd = p[0], .events = POLLIN };
+    int ok = pid > 0 && poll(&pfd, 1, timeout_ms) == 1 && read(p[0], out, 16) == 16;
+    close(p[0]);
+    if (pid > 0) {
+        kill(pid, SIGKILL);
+        while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+    }
+    if (!ok) out[0] = '\0';
+    return ok ? 0 : -1;
 }
 
 /* TCP connection to host:port (IPv4 address or host name), connect bounded by timeout_ms, then reads and

@@ -1,0 +1,42 @@
+{
+  "id": "xbox",
+  "name": "Xbox",
+  "version": "0.1.0",
+  "min_harmony_version": "4.0.0",
+  "author": "Harmony-NG Community",
+  "description": "Xbox consoles over the local network, without a Microsoft account: whether the console is on, the running app, and media keys. Power and the controller buttons stay on infrared: a sleeping console takes no command over the network.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/xbox",
+  "entrypoint": "bin/xbox",
+  "files": [
+    "manifest.json",
+    "bin/xbox"
+  ],
+  "requires_libs": ["libbearssl.so.0"],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 6,
+    "title": "Find my Xbox",
+    "button_label": "Find my Xbox",
+    "description": "Turn the Xbox on first: a sleeping console does not answer. The Hub lists the consoles on its network and fills in the first one.",
+    "instructions": "An Xbox on another network or VLAN is not found: enter its IP address (Xbox: Settings > General > Network settings > Advanced settings)."
+  },
+  "device_definition": {
+    "device_type": "xbox",
+    "display_name": "Xbox",
+    "config_fields": [
+      { "key": "host", "label": "IP Address or Host Name", "type": "string", "placeholder": "192.168.1.50" }
+    ],
+    "default_commands": [
+      { "name": "PlayPause", "keyCode": "PLUGIN:xbox:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:xbox:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:xbox:Pause" },
+      { "name": "Stop", "keyCode": "PLUGIN:xbox:Stop" },
+      { "name": "Next", "keyCode": "PLUGIN:xbox:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:xbox:Previous" },
+      { "name": "FastForward", "keyCode": "PLUGIN:xbox:FastForward" },
+      { "name": "Rewind", "keyCode": "PLUGIN:xbox:Rewind" }
+    ]
+  }
+}

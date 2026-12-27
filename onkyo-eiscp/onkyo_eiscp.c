@@ -14,6 +14,7 @@
 #define DEFAULT_PORT 60128
 #define MAX_DEVS 8
 #define MAX_INPUTS 32
+#define MAX_NAMES 24              /* inputs the receiver names itself */
 #define RX_BUF 2048
 #define TX_BUF 1024               /* packets the receiver has not taken yet (about 40) */
 #define SEND_STALL_MS 2000        /* a receiver that takes none of them for this long is dropped */
@@ -28,7 +29,12 @@
 #define REPORT_SETTLE_MS 400
 #define REPORT_COALESCE_MS 2000
 #define RELOAD_MS 60000
+#define NRI_MAX 65536             /* the receiver's description of itself, about 8 KB */
+#define NRI_WAIT_MS 5000          /* one that is not complete by then is given up */
+#define NAMES_MS 600000           /* asked again, for an input renamed on the receiver */
 #define TOGGLE_WAIT_MS 3000
+#define STATES_SIZE 3900          /* MAX_DEVS receivers with the longest texts; plg_state_send() adds its own part and takes 4096 */
+#define SIGNAL_SETTLE_MS 1500     /* the receiver takes a moment to detect the new format */
 #define POWER_SETTLE_MS 1000
 /* MVL: 00-64 on 1 dB-step models, 00-C8 on 0.5 dB-step ones */
 #define VOLUME_SCALE 100
@@ -39,7 +45,15 @@ typedef struct {
     char host[128];
     int port;
     char inputs[MAX_INPUTS][64];
+    int input_sel[MAX_INPUTS];  /* the SLI code its command selects + 1, 0 not known */
     int ninputs;
+    struct { int code; char name[64]; } names[MAX_NAMES]; /* the receiver's own input names */
+    int nnames;
+    uint64_t last_names_ms;
+    uint32_t nri_left;        /* bytes to come of the description being read, 0 none */
+    uint64_t nri_until_ms;
+    char tag[256];            /* its XML tag being read */
+    int tag_len;              /* -1 outside a tag */
     int from_file;
     int seen_in_file;
     int state_plugin;         /* devices.json "stateSource": "plugin": its state is reported */
@@ -57,6 +71,9 @@ typedef struct {
     int volume_scale_cfg;     /* config "volume_scale": 200 for 0.5 dB steps, 0 or 100 otherwise */
     int volume_max_seen;      /* highest MVL read since start (kept across reconnects) */
     int selector;             /* -1 unknown, 0..127 (SLI code) */
+    char signal[24];          /* the incoming audio format from IFA, "" unknown */
+    char mode[24];            /* the listening mode from IFA, "" unknown */
+    uint64_t ask_signal_ms;   /* the input, the power or the mode changed: ask IFA then, 0 not */
     uint64_t toggle_until_ms; /* PowerToggle waiting for the PWRQSTN answer until then, 0 none */
     int toggles;              /* PowerToggles waiting for that answer */
     uint64_t power_hold_until_ms; /* power set from a PWR sent: answers until then only settle it */
@@ -88,17 +105,27 @@ PLG_FN void mark_dirty(void) {
     s_report_dirty = 1;
 }
 
+/* A receiver that is off has no signal and no listening mode. Those of before are not kept: the
+ * report at the next power-on would tell them until the receiver answers IFA. */
+PLG_FN void dev_audio_off(onkyo_dev_t *d) {
+    d->signal[0] = d->mode[0] = '\0';
+    d->ask_signal_ms = 0;
+}
+
 PLG_FN void dev_reset_state(onkyo_dev_t *d) {
     d->power = -1;
     d->muted = -1;
     d->volume = -1;
     d->selector = -1;
+    d->signal[0] = d->mode[0] = '\0';
+    d->ask_signal_ms = 0;
     d->toggle_until_ms = 0;
     d->toggles = 0;
     d->power_hold_until_ms = 0;
     d->power_seen = -1;
     d->rx_len = 0;
     d->tx_len = 0;
+    d->nri_left = 0;
 }
 
 static int s_hub_fd = -1;
@@ -203,6 +230,7 @@ PLG_FN int dev_send(onkyo_dev_t *d, const char *msg) {
         int p = msg[4] == '1';
         if (d->power != p) mark_dirty();
         d->power = d->power_seen = p;
+        if (!p) dev_audio_off(d);
         d->power_hold_until_ms = plg_mono_ms() + POWER_SETTLE_MS;
         d->toggle_until_ms = 0;
         d->toggles = 0;
@@ -211,7 +239,7 @@ PLG_FN int dev_send(onkyo_dev_t *d, const char *msg) {
 }
 
 PLG_FN void dev_queries(onkyo_dev_t *d) {
-    static const char *const q[] = {"PWRQSTN", "AMTQSTN", "MVLQSTN", "SLIQSTN"};
+    static const char *const q[] = {"PWRQSTN", "AMTQSTN", "MVLQSTN", "SLIQSTN", "IFAQSTN"};
     for (size_t i = 0; i < sizeof(q) / sizeof(q[0]); i++) {
         if (dev_send(d, q[i]) != 0) return;
     }
@@ -255,6 +283,8 @@ PLG_FN void dev_connected(onkyo_dev_t *d, int fd) {
     d->flushing = 1;
     for (int i = 0; i < n; i++) dev_command(d, s_hub_fd, &run[i]);
     d->flushing = 0;
+    d->last_names_ms = now;
+    dev_send(d, "NRIQSTN");
 }
 
 /* Start a connection without waiting for it: the poll loop finishes it (dev_connect_done)
@@ -357,39 +387,125 @@ PLG_FN const input_map_t *input_by_code(int code) {
     return NULL;
 }
 
-/* The input name to report for an SLI code: the device's own spelling when its
- * configured input list has a matching entry (the Hub drops any other name),
- * else the canonical eISCP name when the device has no list. -1 to omit. */
+/* The entry of the configured input list with this name, NULL when none. One whose command
+ * selects another input is not it, whatever its name. */
+PLG_FN const char *input_listed(const onkyo_dev_t *d, int code, const char *name) {
+    char want[64], got[64];
+    norm_name(name, want, sizeof(want));
+    for (int i = 0; i < d->ninputs; i++) {
+        if (d->input_sel[i] && d->input_sel[i] != code + 1) continue;
+        norm_name(d->inputs[i], got, sizeof(got));
+        /* a name with no ASCII letter or digit is compared as it is */
+        if (want[0] ? strcmp(got, want) == 0 : strcmp(d->inputs[i], name) == 0) return d->inputs[i];
+    }
+    return NULL;
+}
+
+/* The input name to report for an SLI code. A device with an input list: its entry whose
+ * command selects this input, else the one with the receiver's own name, the eISCP name or
+ * an alias of it (the Hub drops a name that is not in the list). Without a list: the
+ * receiver's own name, else the eISCP name. -1 to omit. */
 PLG_FN int input_name_for(const onkyo_dev_t *d, int code, char *out, size_t out_sz) {
     const input_map_t *m = input_by_code(code);
-    if (!m) return -1;
+    const char *own = NULL, *name = NULL;
+    for (int i = 0; i < d->nnames; i++) if (d->names[i].code == code) own = d->names[i].name;
     if (d->ninputs <= 0) {
-        snprintf(out, out_sz, "%s", m->name);
-        return 0;
+        name = own ? own : m ? m->name : NULL;
+    } else {
+        for (int i = 0; i < d->ninputs && !name; i++) if (d->input_sel[i] == code + 1) name = d->inputs[i];
+        if (!name && own) name = input_listed(d, code, own);
+        if (!name && m) name = input_listed(d, code, m->name);
+        char list[160];
+        snprintf(list, sizeof(list), "%s", m && !name ? m->aliases : "");
+        for (char *tok = strtok(list, ","); tok && !name; tok = strtok(NULL, ",")) name = input_listed(d, code, tok);
     }
-    char canon[64], got[64];
-    norm_name(m->name, canon, sizeof(canon));
-    for (int i = 0; i < d->ninputs; i++) {
-        norm_name(d->inputs[i], got, sizeof(got));
-        if (strcmp(got, canon) == 0) {
-            snprintf(out, out_sz, "%s", d->inputs[i]);
-            return 0;
+    if (!name) return -1;
+    snprintf(out, out_sz, "%s", name);
+    return 0;
+}
+
+/* The Hub refuses a whole report entry over text that is not UTF-8, or has control characters */
+PLG_FN int text_ok(const char *s) {
+    static const unsigned min[4] = {0, 0x80, 0x800, 0x10000};
+    const unsigned char *p = (const unsigned char *)s;
+    while (*p) {
+        unsigned c = *p++;
+        int more = c < 0x80 ? 0 : c >= 0xc0 && c < 0xe0 ? 1 : c >= 0xe0 && c < 0xf0 ? 2 : c >= 0xf0 && c < 0xf8 ? 3 : -1;
+        if (more < 0) return 0;
+        unsigned cp = more ? c & (0x3fu >> more) : c;
+        for (int i = 0; i < more; i++, p++) {
+            if ((*p & 0xc0) != 0x80) return 0;
+            cp = cp << 6 | (*p & 0x3fu);
+        }
+        if (cp < min[more] || cp < 0x20 || (cp >= 0x7f && cp < 0xa0) || (cp >= 0xd800 && cp < 0xe000) || cp > 0x10ffff) return 0;
+    }
+    return 1;
+}
+
+/* The value of an attribute of an XML tag, its entities undone. 0, or -1 when it is missing
+ * or does not fit. */
+PLG_FN int tag_attr(const char *tag, const char *key, char *out, size_t out_sz) {
+    static const char *const ent[][2] = {{"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}};
+    char find[32];
+    snprintf(find, sizeof(find), " %s=\"", key);
+    const char *p = strstr(tag, find);
+    if (!p) return -1;
+    p += strlen(find);
+    size_t o = 0;
+    while (*p && *p != '"') {
+        char c = *p;
+        size_t len = 1;
+        for (size_t i = 0; c == '&' && i < sizeof(ent) / sizeof(ent[0]); i++) {
+            if (strncmp(p, ent[i][0], strlen(ent[i][0])) != 0) continue;
+            c = ent[i][1][0];
+            len = strlen(ent[i][0]);
+            break;
+        }
+        if (o + 1 >= out_sz) return -1;
+        out[o++] = c;
+        p += len;
+    }
+    out[o] = '\0';
+    return *p == '"' ? 0 : -1;
+}
+
+/* <selector id="11" value="1" name="Apple TV" .../>: the receiver's name of an input */
+PLG_FN void names_tag(onkyo_dev_t *d) {
+    char id[8], raw[64], *name = raw, *end = NULL;
+    if (strncmp(d->tag, "selector ", 9) != 0 || tag_attr(d->tag, "id", id, sizeof(id)) != 0) return;
+    long code = strtol(id, &end, 16);
+    if (end == id || *end || code < 0 || code > 127) return; /* 80 is "Source", no input */
+    if (tag_attr(d->tag, "name", raw, sizeof(raw)) != 0 || !text_ok(raw)) return;
+    while (*name == ' ') name++;
+    for (size_t n = strlen(name); n && name[n - 1] == ' '; n--) name[n - 1] = '\0';
+    if (!name[0]) return;
+    int i = 0;
+    while (i < d->nnames && d->names[i].code != code) i++;
+    if (i == MAX_NAMES) return;
+    if (i == d->nnames) {
+        d->nnames++;
+        d->names[i].code = (int)code;
+        d->names[i].name[0] = '\0';
+    }
+    if (strcmp(d->names[i].name, name) == 0) return;
+    snprintf(d->names[i].name, sizeof(d->names[i].name), "%s", name);
+    mark_dirty();
+}
+
+/* The next bytes of the description (NRI, an XML text too long to keep): its tags one by one */
+PLG_FN void names_feed(onkyo_dev_t *d, const char *p, size_t n) {
+    for (; n; p++, n--) {
+        if (*p == '<') {
+            d->tag_len = 0;
+        } else if (d->tag_len >= 0 && *p == '>') {
+            d->tag[d->tag_len] = '\0';
+            d->tag_len = -1;
+            names_tag(d);
+        } else if (d->tag_len >= 0) {
+            if (d->tag_len + 1 < (int)sizeof(d->tag)) d->tag[d->tag_len++] = *p;
+            else d->tag_len = -1; /* too long for a selector */
         }
     }
-    char list[160];
-    snprintf(list, sizeof(list), "%s", m->aliases ? m->aliases : "");
-    for (char *tok = strtok(list, ","); tok; tok = strtok(NULL, ",")) {
-        char alias[64];
-        norm_name(tok, alias, sizeof(alias));
-        for (int i = 0; i < d->ninputs; i++) {
-            norm_name(d->inputs[i], got, sizeof(got));
-            if (strcmp(got, alias) == 0) {
-                snprintf(out, out_sz, "%s", d->inputs[i]);
-                return 0;
-            }
-        }
-    }
-    return -1;
 }
 
 /* ---------------------------------------------------------------- state */
@@ -454,12 +570,38 @@ PLG_FN void dev_settle_power(onkyo_dev_t *d, uint64_t now) {
         d->power = d->power_seen;
         mark_dirty();
     }
+    if (d->power == 0) dev_audio_off(d);
+    else if (d->power == 1) d->ask_signal_ms = now + SIGNAL_SETTLE_MS;
+}
+
+/* IFA<input>,<format>,<rate>,<channels>,<listening mode>,<channels out>,... The signal is a short
+ * text, "Dolby D+ 5.1" or "PCM 2.0"; without a digital format the input's name ("Analog"). "" for
+ * "N/A". Both have at most 23 characters, as the Hub takes them. */
+PLG_FN void parse_audio_info(const char *arg, char signal[24], char mode[24]) {
+    char f[5][32];
+    memset(f, 0, sizeof(f));
+    for (int i = 0; i < 5 && *arg; i++) {
+        size_t n = strcspn(arg, ","), s = 0, e = n;
+        while (s < e && arg[s] == ' ') s++;
+        while (e > s && arg[e - 1] == ' ') e--;
+        for (size_t k = s; k < e; k++) if ((unsigned char)arg[k] < 0x20 || (unsigned char)arg[k] >= 0x7f) e = s; /* printable ASCII only */
+        if (e - s < sizeof(f[i]) && !(e - s == 3 && strncasecmp(arg + s, "N/A", 3) == 0)) memcpy(f[i], arg + s, e - s);
+        arg += n;
+        if (*arg == ',') arg++;
+    }
+    size_t cl = strlen(f[3]);
+    if (cl > 3 && strcmp(f[3] + cl - 3, " ch") == 0) f[3][cl - 3] = '\0';
+    if (!f[1][0]) snprintf(signal, 24, "%.23s", f[0]);
+    else if (!f[3][0]) snprintf(signal, 24, "%.23s", f[1]);
+    else snprintf(signal, 24, "%.15s %.7s", f[1], f[3]);
+    snprintf(mode, 24, "%.23s", f[4]);
 }
 
 PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
     if (strlen(msg) < 3) return;
     const char *arg = msg + 3;
     int old_power = d->power, old_muted = d->muted, old_vol = d->volume, old_sel = d->selector;
+    int audio_changed = 0;
     if (strncasecmp(msg, "PWR", 3) == 0) {
         int p = strncmp(arg, "01", 2) == 0 ? 1 : strncmp(arg, "00", 2) == 0 ? 0 : -1;
         uint64_t now = plg_mono_ms();
@@ -507,15 +649,35 @@ PLG_FN void apply_message(onkyo_dev_t *d, const char *msg) {
             long v = strtol(arg, &end, 16);
             if (end && end != arg && *end == '\0' && v >= 0 && v <= 127) d->selector = (int)v;
         }
+    } else if (strncasecmp(msg, "IFA", 3) == 0 && d->power != 0) { /* off: nothing to tell, a late answer is not kept */
+        char sig[sizeof(d->signal)], mode[sizeof(d->mode)];
+        parse_audio_info(arg, sig, mode);
+        audio_changed = strcmp(sig, d->signal) != 0 || strcmp(mode, d->mode) != 0;
+        memcpy(d->signal, sig, sizeof(sig));
+        memcpy(d->mode, mode, sizeof(mode));
     }
-    if (d->power != old_power || d->muted != old_muted || d->volume != old_vol || d->selector != old_sel) {
+    /* not every model tells a new format by itself: asked when the input or the power changes,
+     * not while the receiver is off */
+    if (d->power == 0) dev_audio_off(d);
+    else if (d->selector != old_sel || d->power != old_power || strncasecmp(msg, "LMD", 3) == 0)
+        d->ask_signal_ms = plg_mono_ms() + SIGNAL_SETTLE_MS;
+    if (d->power != old_power || d->muted != old_muted || d->volume != old_vol || d->selector != old_sel || audio_changed) {
         mark_dirty();
     }
 }
 
 /* Parse complete packets from d->rx, keeping an incomplete tail for the next read. */
 PLG_FN void process_rx(onkyo_dev_t *d) {
+    if (d->nri_left && plg_mono_ms() > d->nri_until_ms) d->nri_left = 0; /* the rest never came */
     for (;;) {
+        if (d->nri_left) {
+            size_t n = d->rx_len < d->nri_left ? d->rx_len : d->nri_left;
+            names_feed(d, d->rx, n);
+            memmove(d->rx, d->rx + n, d->rx_len - n);
+            d->rx_len -= n;
+            d->nri_left -= (uint32_t)n;
+            if (d->nri_left) return;
+        }
         size_t start = 0;
         while (start + 4 <= d->rx_len && memcmp(d->rx + start, "ISCP", 4) != 0) start++;
         if (start + 4 > d->rx_len) {
@@ -532,6 +694,17 @@ PLG_FN void process_rx(onkyo_dev_t *d) {
         const unsigned char *h = (const unsigned char *)d->rx;
         uint32_t hdr = ((uint32_t)h[4] << 24) | ((uint32_t)h[5] << 16) | ((uint32_t)h[6] << 8) | h[7];
         uint32_t size = ((uint32_t)h[8] << 24) | ((uint32_t)h[9] << 16) | ((uint32_t)h[10] << 8) | h[11];
+        if (hdr >= 16 && hdr <= 256 && size > 5 && size <= NRI_MAX) {
+            if (d->rx_len < (size_t)hdr + 5) return;
+            if (memcmp(d->rx + hdr, "!1NRI", 5) == 0) { /* read as it comes, whatever its length */
+                memmove(d->rx, d->rx + hdr, d->rx_len - hdr);
+                d->rx_len -= hdr;
+                d->nri_left = size;
+                d->nri_until_ms = plg_mono_ms() + NRI_WAIT_MS;
+                d->tag_len = -1;
+                continue;
+            }
+        }
         if (hdr < 16 || hdr > 256 || size == 0 || size > 1024) {
             memmove(d->rx, d->rx + 4, d->rx_len - 4);
             d->rx_len -= 4;
@@ -753,6 +926,8 @@ PLG_FN int parse_config_obj(jcur *j, char *host, size_t host_sz, int *port, int 
     }
 }
 
+PLG_FN const char *cmd_to_eiscp(const char *cmd);
+
 PLG_FN int parse_inputs_arr(jcur *j, onkyo_dev_t *d) {
     j_ws(j);
     if (*j->p != '[') return -1;
@@ -763,7 +938,7 @@ PLG_FN int parse_inputs_arr(jcur *j, onkyo_dev_t *d) {
         return 0;
     }
     for (;;) {
-        char name[64] = "";
+        char name[64] = "", command[64] = "";
         if (!j_null(j)) {
             if (*j->p != '{') return -1;
             j->p++;
@@ -779,6 +954,8 @@ PLG_FN int parse_inputs_arr(jcur *j, onkyo_dev_t *d) {
                     j->p++;
                     if (strcmp(key, "name") == 0) {
                         if (!j_null(j) && j_str(j, name, sizeof(name)) != 0) return -1;
+                    } else if (strcmp(key, "command") == 0 && (j_ws(j), *j->p == '"')) {
+                        if (j_str(j, command, sizeof(command)) != 0) return -1;
                     } else if (j_skip_value(j) != 0) {
                         return -1;
                     }
@@ -795,7 +972,11 @@ PLG_FN int parse_inputs_arr(jcur *j, onkyo_dev_t *d) {
                 }
             }
         }
-        if (name[0] && d->ninputs < MAX_INPUTS) snprintf(d->inputs[d->ninputs++], 64, "%s", name);
+        if (name[0] && d->ninputs < MAX_INPUTS) {
+            const char *msg = cmd_to_eiscp(command);
+            d->input_sel[d->ninputs] = msg && plg_prefix(msg, "SLI") ? (int)strtol(msg + 3, NULL, 16) + 1 : 0;
+            snprintf(d->inputs[d->ninputs++], 64, "%s", name);
+        }
         j_ws(j);
         if (*j->p == ',') {
             j->p++;
@@ -1029,12 +1210,14 @@ PLG_FN void load_devices_file(void) {
         d->state_plugin = t->state_plugin;
         d->volume_scale_cfg = t->volume_scale_cfg;
         memcpy(d->inputs, t->inputs, sizeof(d->inputs));
+        memcpy(d->input_sel, t->input_sel, sizeof(d->input_sel));
         d->from_file = 1;
         d->seen_in_file = 1;
         if (changed) {
             /* reported even if it never connects: a receiver offline from the start is
              * announced as unavailable, not left out until another one connects */
             dev_close(d, 1);
+            d->nnames = 0; /* another receiver has its own */
             d->last_connect_try_ms = 0;
             d->connect_fails = 0;
             mark_dirty();
@@ -1072,6 +1255,7 @@ PLG_FN onkyo_dev_t *dev_upsert(const char *id, const char *host, int port) {
         int newport = port > 0 && port <= 65535 ? port : (d->port > 0 ? d->port : DEFAULT_PORT);
         if (!d->host[0] || strcmp(d->host, host) != 0 || d->port != newport) {
             dev_close(d, 1);
+            d->nnames = 0;
             snprintf(d->host, sizeof(d->host), "%s", host);
             d->port = newport;
             d->last_connect_try_ms = 0;
@@ -1123,9 +1307,22 @@ PLG_FN int build_states(char *states, size_t states_sz) {
         if (d->volume >= 0) {
             int milli = volume_milli(d);
             sb_add(states, states_sz, &pos, ",\"volume\":%d.%03d", milli / 1000, milli % 1000);
+            /* the number on the receiver's display: MVL counts halves on a 0.5 dB-step one */
+            if (dev_volume_scale(d) == VOLUME_SCALE) sb_add(states, states_sz, &pos, ",\"volumeText\":\"%d\"", d->volume);
+            else sb_add(states, states_sz, &pos, ",\"volumeText\":\"%d%s\"", d->volume / 2, d->volume % 2 ? ".5" : "");
         }
         if (d->muted >= 0) {
             sb_add(states, states_sz, &pos, ",\"muted\":%s", d->muted ? "true" : "false");
+        }
+        if (d->signal[0]) {
+            char esc[80];
+            plg_json_escape(d->signal, esc, sizeof(esc));
+            sb_add(states, states_sz, &pos, ",\"signal\":\"%s\"", esc);
+        }
+        if (d->mode[0]) {
+            char esc[80];
+            plg_json_escape(d->mode, esc, sizeof(esc));
+            sb_add(states, states_sz, &pos, ",\"soundMode\":\"%s\"", esc);
         }
         if (d->selector >= 0) {
             char name[64];
@@ -1142,7 +1339,7 @@ PLG_FN int build_states(char *states, size_t states_sz) {
 }
 
 PLG_FN void send_state_report(int hub_fd, uint64_t now) {
-    char states[3072];
+    char states[STATES_SIZE];
     if (build_states(states, sizeof(states)) == 0) {
         /* no receiver reports its state through this plugin: nothing to send */
         s_last_report_ms = now;
@@ -1195,6 +1392,43 @@ static const struct { const char *cmd; const char *msg; } s_cmd_map[] = {
     {"InputNetwork", "SLI2B"},
     {"InputPort", "SLI2C"},
     {"InputBluetooth", "SLI2E"},
+    /* on-screen menu */
+    {"Setup", "OSDMENU"},
+    {"Menu", "OSDMENU"},
+    {"QuickMenu", "OSDQUICK"},
+    {"DirectionUp", "OSDUP"},
+    {"DirectionDown", "OSDDOWN"},
+    {"DirectionLeft", "OSDLEFT"},
+    {"DirectionRight", "OSDRIGHT"},
+    {"Enter", "OSDENTER"},
+    {"Select", "OSDENTER"},
+    {"Return", "OSDEXIT"},
+    {"Back", "OSDEXIT"},
+    {"Exit", "OSDEXIT"},
+    /* listening modes */
+    {"ListenModeUp", "LMDUP"},
+    {"ListenModeDown", "LMDDOWN"},
+    {"ModeMovie", "LMDMOVIE"},
+    {"ModeMusic", "LMDMUSIC"},
+    {"ModeGame", "LMDGAME"},
+    {"ModeStereo", "LMD00"},
+    {"ModeDirect", "LMD01"},
+    {"ModeSurround", "LMD02"},
+    {"ModeAllChStereo", "LMD0C"},
+    {"ListenModeStraight", "LMD40"},
+    {"ListenModeDolbyPLIIxMovie", "LMD80"},
+    {"ListenModeDTSNeo6Cinema", "LMD82"},
+    {"ListenModeTheaterDimensional", "LMD0D"},
+    {"ListenModeMono", "LMD0F"},
+    {"ListeningModeFullMono", "LMD13"},
+    {"ListeningModeOrchestra", "LMD08"},
+    {"ListeningModeUnplugged", "LMD09"},
+    {"ListeningModeStudioMix", "LMD0A"},
+    {"ListeningModeTVLogic", "LMD0B"},
+    {"ListeningModeGameRPG", "LMD03"},
+    {"ListeningModeGameAction", "LMD05"},
+    {"ListeningModeGameRock", "LMD06"},
+    {"ListeningModeGameSports", "LMD0E"},
 };
 
 PLG_FN const char *cmd_to_eiscp(const char *cmd) {
@@ -1262,7 +1496,8 @@ PLG_FN void dev_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m) {
         plg_reply(hub_fd, m, rc == 0, rc == 0 ? NULL : "receiver did not accept the command");
         return;
     }
-    if (!plg_once(m)) return;
+    /* the arrows of the on-screen menu repeat too, everything else acts once per button */
+    if (!plg_once(m) && (!m->is_repeat || m->stale || !plg_prefix(cmd, "Direction"))) return;
 
     char local[64];
     const char *msg = NULL;
@@ -1284,7 +1519,7 @@ PLG_FN void dev_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m) {
         snprintf(local, sizeof(local), "MVL%02X", volume_to_mvl(d, m->value));
         msg = local;
     } else if ((msg = cmd_to_eiscp(cmd)) != NULL) {
-        /* input selector */
+        /* input selector, menu key or listening mode */
     } else if (plg_prefix(cmd, "eiscp:")) {
         const char *raw = cmd + 6;
         if (!raw_eiscp_ok(raw)) {
@@ -1345,10 +1580,18 @@ PLG_FN void tick_devices(void) {
                 continue;
             }
             dev_settle_power(d, now);
+            if (d->ask_signal_ms && now >= d->ask_signal_ms) {
+                d->ask_signal_ms = 0;
+                if (dev_send(d, "IFAQSTN") != 0) continue;
+            }
             if (now - d->last_poll_ms >= POLL_MS) {
                 d->last_poll_ms = now;
                 dev_queries(d);
                 if (d->sock < 0) continue;
+            }
+            if (now - d->last_names_ms >= NAMES_MS) {
+                d->last_names_ms = now;
+                if (dev_send(d, "NRIQSTN") != 0) continue;
             }
             if (now - d->last_rx_ms >= SILENCE_MS) {
                 printf("[-] " ID ": %s:%d stopped answering\n", d->host, d->port);

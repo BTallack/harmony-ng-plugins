@@ -20,6 +20,8 @@ With both a Sonos S1 and an S2 system at home, use IP addresses: each system lis
 rooms, so a room name may be looked for in the wrong one.
 
 A host name the Hub can resolve also works; it is used as it is, without the group layout.
+Its lookup gets half a second. When that fails, the last known address is used; with none, the next
+command after 5 s looks it up again.
 
 | Field | Default | What |
 |---|---|---|
@@ -27,6 +29,7 @@ A host name the Hub can resolve also works; it is used as it is, without the gro
 | `port` | 1400 | |
 | `group_volume` | off | Volume and mute act on the whole group (as the group slider in the Sonos app) instead of this room |
 | `max_volume` | 100 | Volume up and `SetVolume` stop at this volume (100: no limit) |
+| `default_volume` | 20 | The volume `DefaultVolume` sets (0 to 100) |
 | `volume_step` | 2 | Volume change per tap or press |
 | `hold_step` | 2 | Volume change per repeat while the key is held (about 3 per second) |
 | `seek_step` | 10 | Seconds per seek: `SeekBack`/`SeekForward`, and each repeat of a held `Rewind`/`FastForward` |
@@ -37,6 +40,7 @@ A host name the Hub can resolve also works; it is used as it is, without the gro
 |---|---|
 | `VolumeUp` `VolumeDown` | Volume up or down: on tap or press, then on every repeat while held |
 | `SetVolume` | Volume to the command's value (0 to 100) |
+| `DefaultVolume` | Volume to the device's `default_volume` setting, for a button or an activity that cannot send a value (stops at `max_volume`) |
 | `MuteToggle` `MuteOn` `MuteOff` | Mute |
 | `PlayPause` | Pauses when playing, else plays |
 | `Play` `Pause` `Stop` `Next` | Transport. `Pause` on a source that cannot pause (most radio) stops it instead |
@@ -82,11 +86,17 @@ speaker does not have (night mode on a Connect) is logged and skipped.
   summed and sent as one request, so a slow speaker lags but never overshoots. Seeks are summed
   the same way, and stop 1 s before the end of the track. A radio stream has no position:
   seeks are logged and skipped.
+- A newer command overrides steps that still wait: `SetVolume` drops the volume steps pressed before
+  it, and a skip, `Stop`, a favourite, an input, `Join:` or `Leave` drops the seeks.
 - A playlist can take a few seconds to add to the queue. Keys wait for it; volume and seek steps that
   waited more than 3 s are dropped.
 - A repeat that waited more than 1 s in the Hub's queue is dropped.
 - A request with no answer within 2 s is logged, and the commands and volume steps waiting for
   that speaker are dropped (no burst when it comes back). Other speakers' commands go on.
+- **Sequences.** The plugin answers every command, so a sequence step with `stopOnError` stops when
+  the speaker's address is missing, the command is unknown, too many commands wait, or the speaker
+  was away the last time it was asked and still does not answer. Otherwise the answer is that the
+  command was accepted, before the speaker has carried it out.
 - `max_volume` is checked against the volume the plugin last saw; a volume raised past it
   elsewhere is set back to it on the next volume up.
 - Nothing is stored on the Hub. Log: `/tmp/plugins/sonos-upnp.log`, one line per command.
@@ -117,10 +127,11 @@ to the first release that includes `harmony-ng#944`.
 
 ## Test
 
-`scripts/run_host_tests.sh` runs `test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks,
-timeouts), `test_household.py` (a fake household of four speakers in two groups with a stereo
-pair: discovery, room names, coordinator routing, favourites, grouping, play modes, sound, a
-coordinator that changed, a speaker that moved, and Find speakers), `test_state.py` (a fake Hub
-and two speakers: the state reports, and keys during a slow read), and `test_now_playing.py`
-(media metadata on `device_state`, large >12 KB DIDL-Lite parsing, UTF-8/control sanitising, radio
-streams, offline clearing, and multi-speaker rate limiting).
+`scripts/run_host_tests.sh` runs `test_sonos_upnp.c` (a host name whose lookup fails),
+`test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks, timeouts, replies),
+`test_household.py` (a fake household of four speakers in two groups with a stereo pair: discovery,
+room names, coordinator routing, favourites, grouping, play modes, sound, a coordinator that
+changed, a speaker that moved, and Find speakers), `test_state.py` (a fake Hub and two speakers:
+the state reports, and keys during a slow read), and `test_now_playing.py` (media metadata on
+`device_state`, large >12 KB DIDL-Lite parsing, UTF-8/control sanitising, radio streams, offline
+clearing, and multi-speaker rate limiting).

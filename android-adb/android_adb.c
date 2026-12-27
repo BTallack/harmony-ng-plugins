@@ -1,6 +1,13 @@
 /* Android ADB plugin: Android TV, Google TV, Fire TV and other Android devices over ADB on TCP
  * (port 5555), with the Hub's BearSSL for the RSA authentication. One connection is kept open;
- * each command is one "shell:" stream. A command the device has taken is never sent again. */
+ * each command is one "shell:" stream. A command the device has taken is never sent again.
+ *
+ * Keys go through a virtual remote when the device has Android's "hid" tool (Android 7 and
+ * later): one long-lived "shell:hid -" stream registers a consumer-control HID device over
+ * /dev/uhid, and each key is then a small report with a real key-down and key-up. "input keyevent"
+ * starts a Java VM for every key (about 0.3 s before the key lands, 0.7 s busy); a report lands in
+ * about 20 ms, and a held button repeats on the device as a real remote does. A device without the
+ * tool, or where it fails, gets "input keyevent", and the remote is tried again later. */
 #include "plugin.h"
 #include "wol.h"
 #include "adb_proto.h"
@@ -21,6 +28,29 @@
 #endif
 /* Printed after the command with its exit status */
 #define EXIT_MARK "HNG_EXIT="
+/* A key held down on the virtual remote with no repeat or release from the Hub for this long is
+ * released (a lost release must not leave it repeating on the device) */
+#ifndef HOLD_MS
+#define HOLD_MS 600
+#endif
+/* A device where the virtual remote failed gets "input keyevent" for this long */
+#ifndef HID_RETRY_MS
+#define HID_RETRY_MS 600000
+#endif
+
+/* The virtual remote: one Consumer Control collection with a single 16-bit usage, so the device
+ * sees a remote (a keyboard without letters: the on-screen keyboard stays). vid 0x1209 has no key
+ * layout file on Android, so Generic.kl maps the keys. 0x1209:0x0001 is the pid.codes test ID:
+ * no product of its own, chosen for having no key layout file (see the README). */
+#define HID_NAME "Harmony-NG Remote"
+#define HID_SVC "shell:hid -"
+#define HID_REGISTER_FMT "{\"id\":1,\"command\":\"register\",\"name\":\"%s\",\"vid\":4617,\"pid\":1," \
+    "\"bus\":\"usb\",\"descriptor\":[5,12,9,1,161,1,21,0,38,255,3,25,0,42,255,3,117,16,149,1,129,0,192]}\n"
+#define HID_REPORT "{\"id\":1,\"command\":\"report\",\"report\":[%d,%d]}\n"
+/* The remote is usable once Android's input reader lists it (0.3-0.9 s after registering).
+ * The last test sets the exit status. */
+#define HID_LISTED_FMT "n=0; until dumpsys input | grep -q '%s'; do n=$((n+1)); " \
+    "[ $n -lt 10 ] || break; sleep 0.2; done; [ $n -lt 10 ]"
 
 static const char *data_dir;
 static adb_key_t g_key;
@@ -31,14 +61,43 @@ static int g_port;
 static uint32_t g_next_id = 1;
 static const char *g_err = ""; /* why the last call failed */
 
+/* The virtual remote on the kept connection. local 0: none. */
+static struct {
+    uint32_t local, remote;
+    int ready;        /* registered and listed on the device */
+    int await_okay;   /* a packet went out on the stream, the device has not taken it yet */
+    int down;         /* the usage held down, 0 none */
+    uint64_t held_ms; /* the last press or repeat of it */
+} g_hid;
+/* Devices where the virtual remote failed, until when they get "input keyevent" */
+static struct { char host[64]; int port; uint64_t until; } g_nohid[8];
+
 static int fail(const char *why) {
     g_err = why;
     return -1;
 }
 
+/* Closing the connection ends the hid tool on the device, which releases a held key */
 static void adb_close_conn(void) {
     if (g_fd >= 0) close(g_fd);
     g_fd = -1;
+    memset(&g_hid, 0, sizeof(g_hid));
+}
+
+/* A packet of the virtual remote's stream: handled here, 1. Its output is taken and dropped. */
+static int hid_packet(const adb_hdr_t *h) {
+    if (!g_hid.local || h->arg1 != g_hid.local) return 0;
+    if (h->command == A_OKAY) {
+        if (!g_hid.remote) g_hid.remote = h->arg0;
+        g_hid.await_okay = 0;
+    } else if (h->command == A_WRTE && g_hid.remote) {
+        adb_send_msg(g_fd, A_OKAY, g_hid.local, g_hid.remote, NULL, 0);
+    } else if (h->command == A_CLSE) {
+        if (g_hid.remote) adb_send_msg(g_fd, A_CLSE, g_hid.local, g_hid.remote, NULL, 0);
+        if (g_hid.ready) printf("[-] " ID ": the virtual remote ended on the device\n");
+        memset(&g_hid, 0, sizeof(g_hid));
+    }
+    return 1;
 }
 
 static int adb_ensure_key(void) {
@@ -153,7 +212,7 @@ static int adb_run(const char *host, int port, const char *service, char *tail, 
             adb_close_conn();
             return fail("connection lost");
         }
-        if (h.arg1 != id) continue; /* the end of an earlier stream */
+        if (hid_packet(&h) || h.arg1 != id) continue; /* the remote, or the end of an earlier stream */
         if (h.command == A_OKAY && !taken) {
             taken = 1;
             remote = h.arg0;
@@ -252,6 +311,161 @@ static int adb_map_keycode(const char *cmd, int *repeat) {
     return cmd[0] >= '0' && cmd[0] <= '9' && !cmd[1] ? 7 + (cmd[0] - '0') : -1;
 }
 
+/* The Consumer page usage of a key on the virtual remote, 0 for none. Pause stays on input
+ * keyevent: Linux maps Consumer Pause (0xB1) to KEY_PAUSE, which is BREAK in Generic.kl, and no
+ * usage gives KEY_PAUSECD. Digits have no usage; the power keys stay on input keyevent, so that
+ * PowerOn can tell a device that did not answer (Wake-on-LAN) from one that did. */
+static int adb_map_usage(const char *cmd) {
+    static const struct { const char *name; int usage; } usages[] = {
+        {"Menu", 0x40},        {"Select", 0x41},      {"Enter", 0x41},       {"OK", 0x41},
+        {"Up", 0x42},          {"DirectionUp", 0x42}, {"Down", 0x43},        {"DirectionDown", 0x43},
+        {"Left", 0x44},        {"DirectionLeft", 0x44}, {"Right", 0x45},     {"DirectionRight", 0x45},
+        {"Play", 0xB0},        {"FastForward", 0xB3}, {"Rewind", 0xB4},      {"Next", 0xB5},
+        {"Previous", 0xB6},    {"Stop", 0xB7},        {"PlayPause", 0xCD},   {"Mute", 0xE2},
+        {"VolumeUp", 0xE9},    {"VolumeDown", 0xEA},  {"Home", 0x223},       {"Back", 0x224},
+    };
+    for (size_t i = 0; i < sizeof(usages) / sizeof(usages[0]); i++)
+        if (plg_streq(cmd, usages[i].name)) return usages[i].usage;
+    return 0;
+}
+
+/* Waits until the device took what went out on the remote's stream. -1 when the stream or the
+ * connection ended. */
+static int hid_await(void) {
+    unsigned char buf[ADB_MAXDATA];
+    adb_hdr_t h;
+    uint32_t id = g_hid.local;
+    uint64_t until = plg_mono_ms() + REPLY_MS;
+    while (g_hid.local == id && g_hid.await_okay) {
+        if (!adb_wait(g_fd, until)) {
+            adb_close_conn();
+            return fail("no answer from the device");
+        }
+        if (adb_recv_msg(g_fd, &h, buf, sizeof(buf)) != 0) {
+            adb_close_conn();
+            return fail("connection lost");
+        }
+        hid_packet(&h);
+    }
+    return g_hid.local == id && id ? 0 : fail("the virtual remote ended on the device");
+}
+
+static int hid_write(const char *json) {
+    if (!g_hid.local || !g_hid.remote) return fail("the virtual remote ended on the device");
+    if (adb_send_msg(g_fd, A_WRTE, g_hid.local, g_hid.remote, json, (uint32_t)strlen(json)) != 0) {
+        adb_close_conn();
+        return fail("connection lost");
+    }
+    g_hid.await_okay = 1;
+    return hid_await();
+}
+
+/* A key-down of usage (0: none), then a key-up (all keys up) when up */
+static int hid_send(int usage, int up) {
+    char js[160];
+    size_t o = 0;
+    if (usage) o += (size_t)snprintf(js, sizeof(js), HID_REPORT, usage & 0xFF, usage >> 8);
+    if (up) snprintf(js + o, sizeof(js) - o, HID_REPORT, 0, 0);
+    int rc = hid_write(js);
+    g_hid.down = up || rc != 0 ? 0 : usage;
+    g_hid.held_ms = plg_mono_ms();
+    return rc;
+}
+
+static uint64_t *hid_retry_at(const char *host, int port, int add) {
+    size_t pick = 0;
+    for (size_t i = 0; i < sizeof(g_nohid) / sizeof(g_nohid[0]); i++) {
+        if (g_nohid[i].port == port && strcmp(g_nohid[i].host, host) == 0) return &g_nohid[i].until;
+        if (g_nohid[i].until < g_nohid[pick].until) pick = i;
+    }
+    if (!add) return NULL;
+    snprintf(g_nohid[pick].host, sizeof(g_nohid[pick].host), "%s", host);
+    g_nohid[pick].port = port;
+    return &g_nohid[pick].until;
+}
+
+static int hid_unusable(const char *host, int port, const char *why) {
+    printf("[-] " ID ": no virtual remote on the device (%s): keys go through input keyevent\n", why);
+    *hid_retry_at(host, port, 1) = plg_mono_ms() + HID_RETRY_MS;
+    if (g_hid.local && g_hid.remote && g_fd >= 0) adb_send_msg(g_fd, A_CLSE, g_hid.local, g_hid.remote, NULL, 0);
+    memset(&g_hid, 0, sizeof(g_hid));
+    return 0;
+}
+
+/* A name of its own for each registration: a remote an earlier connection left listed on the
+ * device (it has not noticed yet that the connection is gone) must not pass for this one */
+static void hid_name_new(uint32_t id, char *out, size_t sz) {
+    unsigned char r[2] = {0, 0};
+    plg_random(r, sizeof(r));
+    snprintf(out, sz, HID_NAME " %04x", (unsigned)((r[0] << 8 | r[1]) ^ (id & 0xFFFF)));
+}
+
+/* The virtual remote on the device: 1 ready, 0 not usable there (keys go through input keyevent),
+ * -1 no connection to the device (g_err says why) */
+static int hid_start(const char *host, int port) {
+    uint64_t *retry = hid_retry_at(host, port, 0);
+    if (adb_connect(host, port, 0) != 0) return -1;
+    if (g_hid.ready) return 1;
+    if (retry && plg_mono_ms() < *retry) return 0;
+    uint32_t id = g_next_id++;
+    if (!g_next_id) g_next_id = 1;
+    memset(&g_hid, 0, sizeof(g_hid));
+    g_hid.local = id;
+    g_hid.await_okay = 1;
+    if (adb_send_msg(g_fd, A_OPEN, id, 0, HID_SVC, sizeof(HID_SVC)) != 0) {
+        adb_close_conn();
+        return fail("connection lost");
+    }
+    if (hid_await() != 0) return g_fd < 0 ? -1 : hid_unusable(host, port, "refused");
+    char name[40], reg[256], listed[160];
+    hid_name_new(id, name, sizeof(name));
+    snprintf(reg, sizeof(reg), HID_REGISTER_FMT, name);
+    snprintf(listed, sizeof(listed), HID_LISTED_FMT, name);
+    if (hid_write(reg) != 0) return g_fd < 0 ? -1 : hid_unusable(host, port, "no hid tool");
+    if (adb_shell(host, port, listed) != 0) {
+        /* a check that ran too long closed the connection: input keyevent opens a new one */
+        int slow = plg_streq(g_err, "still running: stopped");
+        if (g_fd < 0 && !slow) return -1;
+        return hid_unusable(host, port, slow ? "dumpsys input too slow" :
+                            g_hid.local == id ? "not listed in time" : "no hid tool");
+    }
+    if (g_hid.local != id) return hid_unusable(host, port, "no hid tool");
+    g_hid.ready = 1;
+    printf("[+] " ID ": virtual remote ready on %s\n", host);
+    return 1;
+}
+
+/* A key on the virtual remote: 1 sent, 0 for input keyevent instead, -1 failed (g_err).
+ * tap: down and up. press: down, until the release, the next key or the hold deadline. */
+static int hid_key(const plg_msg_t *m, int port, int usage) {
+    int r = hid_start(m->host, port);
+    if (r <= 0) return r;
+    if (m->is_press && g_hid.down == usage) {
+        g_hid.held_ms = plg_mono_ms();
+        return 1;
+    }
+    return hid_send(usage, !m->is_press) == 0 ? 1 : -1;
+}
+
+/* The key held on the virtual remote has had no repeat or release in time */
+static void hid_hold_check(void) {
+    if (!g_hid.down || plg_mono_ms() - g_hid.held_ms <= HOLD_MS) return;
+    int rc = hid_send(0, 1);
+    printf("[-] " ID ": key had no repeat or release for %d ms, released it%s\n", HOLD_MS, rc ? ": key-up lost" : "");
+}
+
+/* Data on the kept connection between commands: the remote's stream, or the end of the connection */
+static void adb_idle_read(void) {
+    unsigned char buf[ADB_MAXDATA];
+    adb_hdr_t h;
+    if (adb_recv_msg(g_fd, &h, buf, sizeof(buf)) != 0) {
+        if (g_hid.ready) printf("[-] " ID ": connection to the device lost\n");
+        adb_close_conn();
+        return;
+    }
+    hid_packet(&h);
+}
+
 #ifndef ADB_NO_MAIN
 static void adb_pair(const plg_msg_t *m, int port) {
     /* The Hub shows this while it polls for "done" or "error" */
@@ -328,12 +542,19 @@ static void handle(int sock, const char *buf) {
         adb_pair(&m, port);
         return;
     }
-    int repeat;
+    int repeat, usage = adb_map_usage(m.command), rc = 0;
+    /* A key held on the virtual remote: the device repeats it, the Hub's repeats keep it down */
+    if (usage && g_hid.down == usage && g_fd >= 0 && strcmp(g_host, m.host) == 0 && g_port == port) {
+        if (m.is_release) hid_send(0, 1);
+        else if (m.is_repeat) g_hid.held_ms = plg_mono_ms();
+        if (m.is_release || m.is_repeat) return;
+    }
     if (m.is_release || m.stale) return;
     if (m.is_repeat && (adb_map_keycode(m.command, &repeat) < 0 || !repeat)) return;
+    if (usage) rc = hid_key(&m, port, usage);
     char mac[32];
     plg_json_str(buf, "mac", mac, sizeof(mac));
-    int ok = adb_command(&m, port, mac) == 0;
+    int ok = rc ? rc > 0 : adb_command(&m, port, mac) == 0;
     /* text and shell commands may hold a secret: only their kind goes to the log */
     if (!ok) printf("[-] " ID ": %.*s: %s\n", (int)strcspn(m.command, ":"), m.command, g_err);
     plg_reply(sock, &m, ok, ok ? NULL : g_err);
@@ -347,9 +568,18 @@ int main(int argc, char **argv) {
     /* Slow on the Hub's CPU: made at the first start, not while a pairing waits */
     adb_ensure_key();
     while (plg_running) {
-        int r = plg_recv(sock, buf, sizeof(buf), 500);
-        if (r < 0) break;
-        if (r > 0) handle(sock, buf);
+        struct pollfd pfd[2] = { { .fd = sock, .events = POLLIN }, { .fd = g_fd, .events = POLLIN } };
+        int conn = g_fd >= 0;
+        int pr = poll(pfd, conn ? 2 : 1, g_hid.down ? 100 : 500);
+        if (pr < 0 && errno != EINTR) break;
+        if (pr > 0 && conn && g_fd == pfd[1].fd && (pfd[1].revents & (POLLIN | POLLERR | POLLHUP))) adb_idle_read();
+        if (pr > 0 && (pfd[0].revents & POLLIN)) {
+            int r = plg_recv(sock, buf, sizeof(buf), 0);
+            if (r < 0) break;
+            if (r > 0) handle(sock, buf);
+        }
+        /* after the datagram: a repeat that came right at the deadline keeps the key down */
+        hid_hold_check();
     }
     adb_close_conn();
     close(sock);

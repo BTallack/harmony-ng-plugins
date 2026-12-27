@@ -1,7 +1,7 @@
 {
   "id": "onkyo-eiscp",
   "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP port 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state.",
@@ -61,7 +61,24 @@
       { "name": "InputInternetRadio", "keyCode": "PLUGIN:onkyo-eiscp:InputInternetRadio" },
       { "name": "InputUsb", "keyCode": "PLUGIN:onkyo-eiscp:InputUsb" },
       { "name": "InputNet", "keyCode": "PLUGIN:onkyo-eiscp:InputNet" },
-      { "name": "InputPort", "keyCode": "PLUGIN:onkyo-eiscp:InputPort" }
+      { "name": "InputPort", "keyCode": "PLUGIN:onkyo-eiscp:InputPort" },
+      { "name": "Setup", "keyCode": "PLUGIN:onkyo-eiscp:Setup" },
+      { "name": "QuickMenu", "keyCode": "PLUGIN:onkyo-eiscp:QuickMenu" },
+      { "name": "DirectionUp", "keyCode": "PLUGIN:onkyo-eiscp:DirectionUp" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:onkyo-eiscp:DirectionDown" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:onkyo-eiscp:DirectionLeft" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:onkyo-eiscp:DirectionRight" },
+      { "name": "Enter", "keyCode": "PLUGIN:onkyo-eiscp:Enter" },
+      { "name": "Return", "keyCode": "PLUGIN:onkyo-eiscp:Return" },
+      { "name": "ListenModeUp", "keyCode": "PLUGIN:onkyo-eiscp:ListenModeUp" },
+      { "name": "ListenModeDown", "keyCode": "PLUGIN:onkyo-eiscp:ListenModeDown" },
+      { "name": "ModeMovie", "keyCode": "PLUGIN:onkyo-eiscp:ModeMovie" },
+      { "name": "ModeMusic", "keyCode": "PLUGIN:onkyo-eiscp:ModeMusic" },
+      { "name": "ModeGame", "keyCode": "PLUGIN:onkyo-eiscp:ModeGame" },
+      { "name": "ModeStereo", "keyCode": "PLUGIN:onkyo-eiscp:ModeStereo" },
+      { "name": "ModeDirect", "keyCode": "PLUGIN:onkyo-eiscp:ModeDirect" },
+      { "name": "ModeSurround", "keyCode": "PLUGIN:onkyo-eiscp:ModeSurround" },
+      { "name": "ModeAllChStereo", "keyCode": "PLUGIN:onkyo-eiscp:ModeAllChStereo" }
     ],
     "optional_commands": [
       { "name": "InputBluRay", "keyCode": "PLUGIN:onkyo-eiscp:InputBluRay" },
@@ -71,7 +88,25 @@
       { "name": "InputBluetooth", "keyCode": "PLUGIN:onkyo-eiscp:InputBluetooth" },
       { "name": "InputAux2", "keyCode": "PLUGIN:onkyo-eiscp:InputAux2" },
       { "name": "InputTape", "keyCode": "PLUGIN:onkyo-eiscp:InputTape" },
-      { "name": "InputPhono", "keyCode": "PLUGIN:onkyo-eiscp:InputPhono" }
+      { "name": "InputPhono", "keyCode": "PLUGIN:onkyo-eiscp:InputPhono" },
+      { "name": "Menu", "keyCode": "PLUGIN:onkyo-eiscp:Menu" },
+      { "name": "Select", "keyCode": "PLUGIN:onkyo-eiscp:Select" },
+      { "name": "Back", "keyCode": "PLUGIN:onkyo-eiscp:Back" },
+      { "name": "Exit", "keyCode": "PLUGIN:onkyo-eiscp:Exit" },
+      { "name": "ListenModeStraight", "keyCode": "PLUGIN:onkyo-eiscp:ListenModeStraight" },
+      { "name": "ListenModeDolbyPLIIxMovie", "keyCode": "PLUGIN:onkyo-eiscp:ListenModeDolbyPLIIxMovie" },
+      { "name": "ListenModeDTSNeo6Cinema", "keyCode": "PLUGIN:onkyo-eiscp:ListenModeDTSNeo6Cinema" },
+      { "name": "ListenModeTheaterDimensional", "keyCode": "PLUGIN:onkyo-eiscp:ListenModeTheaterDimensional" },
+      { "name": "ListenModeMono", "keyCode": "PLUGIN:onkyo-eiscp:ListenModeMono" },
+      { "name": "ListeningModeFullMono", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeFullMono" },
+      { "name": "ListeningModeOrchestra", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeOrchestra" },
+      { "name": "ListeningModeUnplugged", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeUnplugged" },
+      { "name": "ListeningModeStudioMix", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeStudioMix" },
+      { "name": "ListeningModeTVLogic", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeTVLogic" },
+      { "name": "ListeningModeGameRPG", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeGameRPG" },
+      { "name": "ListeningModeGameAction", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeGameAction" },
+      { "name": "ListeningModeGameRock", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeGameRock" },
+      { "name": "ListeningModeGameSports", "keyCode": "PLUGIN:onkyo-eiscp:ListeningModeGameSports" }
     ]
   }
 }

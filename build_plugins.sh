@@ -207,8 +207,12 @@ build_c() {
 }
 build_c wol wol.c wol
 build_c sony-bravia sony_bravia.c sony_bravia
+build_c sony-audio sony_audio.c sony_audio
 build_c onkyo-eiscp onkyo_eiscp.c onkyo_eiscp
+build_c yamaha-musiccast yamaha_musiccast.c yamaha_musiccast
+build_c denon-avr denon_avr.c denon_avr
 build_c samsung-tv samsung_tv.c samsung_tv "$BEARSSL_LINK"
+build_c samsung-soundbar samsung_soundbar.c samsung_soundbar "$BEARSSL_LINK"
 build_c lg-webos lg_webos.c lg_webos "$BEARSSL_LINK"
 build_c fire-tv fire_tv.c fire_tv "$BEARSSL_LINK"
 build_c android-adb android_adb.c android_adb "$BEARSSL_LINK"
@@ -217,6 +221,50 @@ build_c ps5-ava ps5_ava.c ps5_ava "$PLUGINS_ROOT/ps5-ava/third_party/monocypher/
 build_c apple-tv apple_tv.c apple_tv "$BEARSSL_LINK"
 build_c sonos-upnp sonos_upnp.c sonos_upnp
 build_c sky-q skyq_plugin.c skyq "$PLUGINS_ROOT/sky-q/skyq_protocol.c"
+build_c wiim wiim.c wiim "$BEARSSL_LINK"
+build_c eversolo eversolo.c eversolo
+build_c weather weather.c weather
+build_c music-assistant music_assistant.c music_assistant "$BEARSSL_LINK"
+build_c mantelmount-udp mantelmount_udp.c mantelmount_udp
+build_c xbox xbox.c xbox "$BEARSSL_LINK"
+
+# The template and events.h: only compiled, so that they build for every platform
+$CC $CFLAGS -Werror -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/template/my_plugin.c" -o "$PLUGINS_ROOT/build/$PLATFORM/my_plugin"
+
+# Plugins for some platforms only: their manifest's "platforms" lists them (none: every platform)
+for_platform() {
+    python3 -c 'import json,sys; m = json.load(open(sys.argv[1], encoding="utf-8-sig")); sys.exit(sys.argv[2] not in m.get("platforms", [sys.argv[2]]))' \
+        "$PLUGINS_ROOT/$1/manifest.json" "$PLATFORM"
+}
+ONLY_SOME=""
+# hdmi-cec: the Linux HDMI-CEC adapter (/dev/cec0, e.g. a Raspberry Pi's HDMI port); a Hub has none
+if for_platform hdmi-cec; then
+    build_c hdmi-cec hdmi_cec.c hdmi_cec
+    ONLY_SOME="$ONLY_SOME hdmi-cec"
+fi
+
+# harmony-matter: Rust (rs-matter), so it needs more than the C toolchain (harmony-matter/build.sh).
+# A local build without that leaves it out, and says so; in CI (CI is set there) it must build.
+can_build_matter() {
+    [ -z "${CI:-}" ] || return 0
+    command -v cargo >/dev/null 2>&1 || return 1
+    case "$PLATFORM" in
+        v4|v4-time64) [ -n "${MATTER_TOOLCHAIN_BIN:-}" ] ;;
+        *) command -v rustup >/dev/null 2>&1 ;;
+    esac
+}
+export SKIPPED_PLUGINS=""
+if can_build_matter; then
+    echo "[*] Compiling harmony-matter (Rust)..."
+    mkdir -p "$OUT/harmony-matter/bin"
+    PLATFORM="$PLATFORM" sh "$PLUGINS_ROOT/harmony-matter/build.sh" "$OUT/harmony-matter/bin/harmony-matter"
+    [ "$OUT" = "$PLUGINS_ROOT" ] || cp "$PLUGINS_ROOT/harmony-matter/bin/run" "$OUT/harmony-matter/bin/run"
+    chmod +x "$OUT/harmony-matter/bin/run"
+    ONLY_SOME="$ONLY_SOME harmony-matter"
+else
+    echo "[-] harmony-matter left out: it needs Rust, and MATTER_TOOLCHAIN_BIN for a Hub (harmony-matter/README.md)"
+    SKIPPED_PLUGINS="harmony-matter"
+fi
 
 # 6. android-tv
 echo "[*] Compiling android-tv with the Hub's BearSSL..."
@@ -226,10 +274,12 @@ $STRIP "$OUT/android-tv/bin/android_tv"
 echo "[+] android_tv binary built: $(ls -lh "$OUT/android-tv/bin/android_tv" | awk '{print $5}')"
 
 # The plugins run on the Linux 6.18 Hub system (shared uClibc-ng, the toolchain's own C library):
-# the stock uClibc 0.9.30 limits (no <ctype.h>, __ctype_*_loc) are gone
+# the stock uClibc 0.9.30 limits (no <ctype.h>, __ctype_*_loc) are gone. (harmony-matter is static
+# and needs no library.)
 for b in openwebif/bin/openwebif roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5-wake/bin/ps5_page switch2-wake/bin/switch2_wake wol/bin/wol \
-         sony-bravia/bin/sony_bravia onkyo-eiscp/bin/onkyo_eiscp fire-tv/bin/fire_tv android-adb/bin/android_adb samsung-tv/bin/samsung_tv lg-webos/bin/lg_webos ps5-remote/bin/ps5_remote \
-         ps5-ava/bin/ps5_ava android-tv/bin/android_tv apple-tv/bin/apple_tv sonos-upnp/bin/sonos_upnp sky-q/bin/skyq; do
+         sony-bravia/bin/sony_bravia sony-audio/bin/sony_audio onkyo-eiscp/bin/onkyo_eiscp yamaha-musiccast/bin/yamaha_musiccast denon-avr/bin/denon_avr fire-tv/bin/fire_tv android-adb/bin/android_adb samsung-tv/bin/samsung_tv samsung-soundbar/bin/samsung_soundbar lg-webos/bin/lg_webos ps5-remote/bin/ps5_remote \
+         ps5-ava/bin/ps5_ava android-tv/bin/android_tv apple-tv/bin/apple_tv sonos-upnp/bin/sonos_upnp sky-q/bin/skyq wiim/bin/wiim eversolo/bin/eversolo weather/bin/weather music-assistant/bin/music_assistant mantelmount-udp/bin/mantelmount_udp xbox/bin/xbox \
+         $(for p in ${ONLY_SOME/harmony-matter/}; do ls "$OUT/$p/bin/" | sed "s|^|$p/bin/|"; done); do
     # A library other than libc must be in the manifest's requires_libs: the Hub then refuses
     # the install on firmware without it, instead of a plugin that cannot start
     for lib in $($READELF -d "$OUT/$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
@@ -250,7 +300,7 @@ done
 # 7. Package into dist/. The archives are reproducible (sorted names, no times or owners, modes
 # not taken from the umask: 0644/0755), so the same binaries always give the same SHA-256.
 mkdir -p "$PLUGINS_ROOT/dist"
-for p in openwebif roku-ecp ps5-wake switch2-wake wol sony-bravia onkyo-eiscp fire-tv android-adb samsung-tv lg-webos ps5-remote ps5-ava android-tv apple-tv sonos-upnp sky-q; do
+for p in openwebif roku-ecp ps5-wake switch2-wake wol sony-bravia sony-audio onkyo-eiscp yamaha-musiccast denon-avr fire-tv android-adb samsung-tv samsung-soundbar lg-webos ps5-remote ps5-ava android-tv apple-tv sonos-upnp sky-q wiim eversolo weather music-assistant mantelmount-udp xbox $ONLY_SOME; do
     echo "[*] Packaging $p..."
     if [ "$PLATFORM" != v4 ]; then
         # the manifest names the platform: the Hub refuses a plugin of another platform.
@@ -259,6 +309,7 @@ for p in openwebif roku-ecp ps5-wake switch2-wake wol sony-bravia onkyo-eiscp fi
 import json, sys
 m = json.load(open(sys.argv[1], encoding="utf-8-sig"))
 m["platform"] = sys.argv[3]
+m.pop("platforms", None)  # which platforms it is built for: of no use to the Hub
 if sys.argv[4] == "1":
     m.pop("requires_libs", None)
 open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(json.dumps(m, indent=2, ensure_ascii=False) + "\n")

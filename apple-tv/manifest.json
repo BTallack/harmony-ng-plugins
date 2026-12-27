@@ -2,7 +2,7 @@
   "id": "apple-tv",
   "name": "Apple TV (Companion Link)",
   "kind": "device",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control Apple TV HD and 4K (tvOS 13+) over local network via Companion Link (4-digit PIN pairing, mDNS port discovery, remote holds, apps, power, Wake-on-LAN). Protocol based on pyatv documentation (pyatv.dev/documentation/, MIT).",
@@ -196,6 +196,10 @@
         "keyCode": "PLUGIN:apple-tv:AppSwitcher"
       },
       {
+        "name": "ControlCenter",
+        "keyCode": "PLUGIN:apple-tv:ControlCenter"
+      },
+      {
         "name": "SkipForward",
         "keyCode": "PLUGIN:apple-tv:SkipForward"
       },
@@ -218,6 +222,10 @@
       {
         "name": "VolumeDown",
         "keyCode": "PLUGIN:apple-tv:VolumeDown"
+      },
+      {
+        "name": "Mute",
+        "keyCode": "PLUGIN:apple-tv:Mute"
       },
       {
         "name": "ChannelUp",

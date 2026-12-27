@@ -56,9 +56,22 @@ including changes made from the receiver's own remote or front panel).
 | `InputNet`, `InputNetwork` | `SLI2B` | |
 | `InputPort` | `SLI2C` | |
 | `InputBluetooth` | `SLI2E` | |
-| `eiscp:<MSG>` | `<MSG>` | Raw eISCP message, e.g. `eiscp:LMD0B` (listening mode TV Logic). Printable ASCII, 3–48 chars. Add such a command in the device editor with keyCode `PLUGIN:onkyo-eiscp:eiscp:LMD0B`. |
+| `Setup` (`Menu`), `QuickMenu` | `OSDMENU`, `OSDQUICK` | The receiver's own on-screen menus |
+| `DirectionUp` / `DirectionDown` / `DirectionLeft` / `DirectionRight` | `OSDUP` / `OSDDOWN` / `OSDLEFT` / `OSDRIGHT` | Repeat while a key is held |
+| `Enter` (`Select`), `Return` (`Back`, `Exit`) | `OSDENTER`, `OSDEXIT` | |
+| `ListenModeUp` / `ListenModeDown` | `LMDUP` / `LMDDOWN` | Next or previous listening mode |
+| `ModeMovie` / `ModeMusic` / `ModeGame` | `LMDMOVIE` / `LMDMUSIC` / `LMDGAME` | Again: the next mode of that group |
+| `ModeStereo`, `ModeDirect`, `ModeSurround`, `ModeAllChStereo` | `LMD00`, `LMD01`, `LMD02`, `LMD0C` | |
+| `ListenModeStraight`, `ListenModeDolbyPLIIxMovie`, `ListenModeDTSNeo6Cinema`, `ListenModeTheaterDimensional`, `ListenModeMono`, `ListeningModeFullMono` | `LMD40`, `LMD80`, `LMD82`, `LMD0D`, `LMD0F`, `LMD13` | On newer models `LMD80` is Dolby Atmos / Dolby Surround and `LMD82` DTS:X / Neural:X |
+| `ListeningModeOrchestra`, `ListeningModeUnplugged`, `ListeningModeStudioMix`, `ListeningModeTVLogic` | `LMD08`, `LMD09`, `LMD0A`, `LMD0B` | |
+| `ListeningModeGameRPG`, `ListeningModeGameAction`, `ListeningModeGameRock`, `ListeningModeGameSports` | `LMD03`, `LMD05`, `LMD06`, `LMD0E` | |
+| `eiscp:<MSG>` | `<MSG>` | Raw eISCP message, e.g. `eiscp:DIMDIM` (display dimmer). Printable ASCII, 3–48 chars. Add such a command in the device editor with keyCode `PLUGIN:onkyo-eiscp:eiscp:DIMDIM`. |
 
-The input commands keep the stock Harmony names (`InputBd/Dvd`, `InputTv/Cd`, ...), so activities
+Which listening modes are there depends on the model, the speakers and the sound that plays: the
+receiver ignores one it cannot use, and the plugin still answers ok. The menu, the arrows and the
+modes are not part of the reported state.
+
+The commands keep the stock Harmony names (`InputBd/Dvd`, `InputTv/Cd`, `Setup`, ...), so activities
 migrated from the stock Hub find the same commands.
 
 ## State reporting
@@ -71,11 +84,23 @@ but left out of the reports, as the Hub would refuse their entries), the plugin 
 - `volume`: 0–1 from `MVL` (the receiver's scale: hex `00`–`64` divided by 100, or `00`–`C8`
   divided by 200 on 0.5 dB-step receivers);
 - `muted`: from `AMT`;
-- `input`: the receiver's `SLI` selector mapped to a name of the device's configured input list
-  (matched without case and punctuation, e.g. `TV/CD`, `Game`); omitted when the list has no
-  matching name.
+- `volumeText`: the number on the receiver's display (`35`, `45.5` on 0.5 dB-step receivers);
+- `signal`: the incoming audio format from `IFA`, such as `Dolby D+ 5.1` or `PCM 2.0`; the input's
+  name (`Analog`) without a digital format;
+- `soundMode`: the listening mode from `IFA`, such as `Stereo` or `TV Logic`. These three are left
+  out when the receiver does not tell them, and a Hub without the capability `device_state_audio`
+  ignores them;
+- `input`: the input under the name it has on the receiver (renamed there to `Apple TV`, it is
+  reported so), or its eISCP name (`STRM BOX`) when the receiver does not tell. When the device has
+  an input list on the Hub, the name is the one of the list instead: the entry whose command
+  selects the input, whatever you call it, else an entry with the receiver's name or the eISCP
+  name (without case and punctuation, e.g. `TV/CD`, `Game`); omitted when there is none.
 
-It queries `PWR`, `AMT`, `MVL` and `SLI` on connect and every 15 s, follows the receiver's own
+The receiver's names come from its description of itself (`NRIQSTN`), asked on connect and every
+10 minutes. The names of the commands (`InputStrmBox`) do not change.
+
+It queries `PWR`, `AMT`, `MVL`, `SLI` and `IFA` on connect and every 15 s (`IFA` also 1.5 s after the
+input, the power or the listening mode changes), follows the receiver's own
 notifications, sends a report at least every 25 s, and coalesces changes (at most one report a
 second). All state is kept in RAM only; nothing is written to flash. Up to 8 receivers are
 supported by one plugin process.

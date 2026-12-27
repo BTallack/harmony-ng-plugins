@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """sony-bravia against a fake Bravia (HTTP on 127.0.0.1:18080, X-Auth-PSK). The plugin is built
 with -DBRAVIA_PORT=18080. Usage: test_fake_bravia.py <bin> <work>"""
-import http.server, json, os, queue, re, sys, threading, time
+import http.server, json, os, queue, re, socket, sys, threading, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'scripts'))
 from fake_ws import Plugin, check, failures, wait_for  # noqa: E402
 
@@ -11,11 +11,13 @@ PSK = '0000'
 KNOWN = {'Home': 'AAAAAQAAAAEAAABgAw==', 'Back': 'AAAAAgAAAJcAAAAjAw==', 'Up': 'AAAAAQAAAAEAAAB0Aw==',
          'Select': 'AAAAAQAAAAEAAABlAw==', 'VolumeUp': 'AAAAAQAAAAEAAAASAw==', 'Netflix': 'AAAAAgAAABoAAAB8Aw==',
          'Guide': 'AAAAAgAAAKQAAABbAw==', 'ActionMenu': 'AAAAAgAAAMQAAABLAw==', 'Blue': 'AAAAAgAAAJcAAAAkAw==',
-         '0': 'AAAAAQAAAAEAAAAJAw==', 'Pause': 'AAAAAgAAAJcAAAAZAw=='}
+         'TV': 'AAAAAQAAAAEAAAAkAw==', '0': 'AAAAAQAAAAEAAAAJAw==', 'Pause': 'AAAAAgAAAJcAAAAZAw=='}
 
 
 class TV:
     power = 'active'
+    offline = False  # answers nothing but 503
+    polls = 0        # getPowerStatus requests
     ircc = queue.Queue()
     rpc = queue.Queue()
 
@@ -34,12 +36,20 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(403)
             self.end_headers()
             return
+        if TV.offline:
+            if 'getPowerStatus' in body:
+                TV.polls += 1
+            self.send_response(503)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         out = b''
         if self.path == '/sony/IRCC':
             TV.ircc.put(re.search('<IRCCCode>(.*)</IRCCCode>', body).group(1))
         else:
             m = json.loads(body)
             if m['method'] == 'getPowerStatus':
+                TV.polls += 1
                 out = json.dumps({'result': [{'status': TV.power}], 'id': 1}).encode()
             else:
                 TV.rpc.put((self.path, m['method'], m['params'][0] if m['params'] else None))
@@ -57,8 +67,47 @@ class H(http.server.BaseHTTPRequestHandler):
 
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 18080), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-p = Plugin(BIN, WORK, 'sony-bravia')
 cfg = {'host': '127.0.0.1', 'psk': PSK, 'mac': '00:11:22:33:44:66'}
+# the Hub: its device list, and the socket the state reports go to
+hub_devices = [{'id': '1', 'name': 'TV', 'plugin': 'sony-bravia', 'config': cfg}]
+
+
+class Hub(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        out = json.dumps({'devices': hub_devices}).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+threading.Thread(target=http.server.ThreadingHTTPServer(('127.0.0.1', 18089), Hub).serve_forever, daemon=True).start()
+os.makedirs(WORK, exist_ok=True)
+hub_path = os.path.join(WORK, 'hub.sock')
+if os.path.exists(hub_path):
+    os.unlink(hub_path)
+hub = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+hub.bind(hub_path)
+
+
+def reports(seconds):
+    """The states of every report that comes in that time."""
+    got, end = [], time.time() + seconds
+    while time.time() < end:
+        hub.settimeout(max(0.01, end - time.time()))
+        try:
+            m = json.loads(hub.recv(8192))
+        except socket.timeout:
+            break
+        if 'states' in m:
+            got.append(m['states'])
+    return got
+
+
+p = Plugin(BIN, WORK, 'sony-bravia', {'HARMONY_HUB_SOCKET': hub_path})
 
 try:
     for name, code in KNOWN.items():
@@ -97,6 +146,35 @@ try:
 
     p.send('Home', config=dict(cfg, psk='wrong'))
     check('wrong PSK: refusal logged', wait_for(lambda: p.logged('refused the pre-shared key')))
+
+    p.send('Home', device_id='1', config=cfg)
+    TV.get(TV.ircc)
+    check('a device whose state is assumed is never reported', reports(3) == [])
+    TV.power = 'standby'
+    hub_devices[0]['stateSource'] = 'plugin'
+    got = reports(4)
+    check('state source plugin: power reported, repeated, for that device only',
+          len(got) >= 2 and all(s == [{'device': '1', 'available': True, 'power': 'off'}] for s in got))
+
+    # a TV that does not answer is polled less often (each poll can cost HTTP_MS while keys wait)
+    TV.offline = True
+    reports(1.5)
+    TV.polls = 0
+    got = reports(7)
+    check('a TV that does not answer: reported unavailable',
+          got and all(s == [{'device': '1', 'available': False, 'power': 'unknown'}] for s in got))
+    check('and polled less often than each report (%d polls, %d reports)' % (TV.polls, len(got)),
+          len(got) >= 4 and TV.polls <= 3)
+    TV.offline = False
+    TV.polls = 0
+    p.send('Home', config=cfg)
+    TV.get(TV.ircc)
+    got = reports(2)
+    check('a key it takes: polled again at once',
+          TV.polls >= 1 and got and got[-1] == [{'device': '1', 'available': True, 'power': 'off'}])
+    del hub_devices[0]['stateSource']
+    reports(2)
+    check('back to assumed: no more reports', reports(3) == [])
 
     p.send('PowerOn', config=dict(cfg, host='127.0.0.2'))
     check('PowerOn on a TV off the network -> Wake-on-LAN', wait_for(lambda: p.logged('Wake-on-LAN sent to 00:11:22:33:44:66'), 5))

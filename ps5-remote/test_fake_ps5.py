@@ -309,7 +309,8 @@ class FakePS5:
         self.udp_tak.bind(('127.0.0.1', self.stream_port))
 
         self.pending_rc = None
-        self.pending_session_id = b'TEST_SESSION_ID_1234567890'
+        # 64-byte session ID pushes Takion BIG over 1400 bytes (must stay unfragmented <= mtu 1454)
+        self.pending_session_id = b'TEST_SESSION_ID_1234567890_LONG_PS5_SESSION_ID_0123456789ABCDEFG'
         self.tak_gk_remote = None  # key index 2 (client -> console)
         self.tak_gk_local = None   # key index 3 (console -> client)
         self.tak_tag_local = 0xAABBCCDD

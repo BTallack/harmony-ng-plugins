@@ -1,0 +1,275 @@
+{
+  "id": "samsung-soundbar",
+  "name": "Samsung Soundbar",
+  "version": "1.0.1",
+  "author": "Harmony-NG Community",
+  "description": "Control Samsung soundbars over the local network: power, volume, inputs, sound modes, equalizer and woofer, as far as the model offers them, with the state for the Hub.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-soundbar",
+  "min_harmony_version": "4.0.0",
+  "events": [
+    "config_changed",
+    "command_sent",
+    "device_state"
+  ],
+  "entrypoint": "bin/samsung_soundbar",
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/samsung_soundbar"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 60,
+    "title": "Find Samsung soundbar",
+    "button_label": "Find and check",
+    "description": "The Hub looks for the soundbar and asks it what it can do. Nothing changes on the soundbar.",
+    "host_label": "Soundbar IP address (empty: search)",
+    "instructions": "Turn the soundbar on and press Find and check. 2024 and later models: turn on IP control in the SmartThings app first (soundbar, Settings, IP control). A soundbar on another network is not found: enter its IP address."
+  },
+  "device_definition": {
+    "device_type": "samsungsoundbar",
+    "display_name": "Samsung Soundbar",
+    "config_fields": [
+      {
+        "key": "host",
+        "label": "Hostname / IP Address",
+        "type": "string",
+        "placeholder": "found by Find and check"
+      },
+      {
+        "key": "mac",
+        "label": "MAC Address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the soundbar is on"
+      },
+      {
+        "key": "max_volume",
+        "label": "Highest volume",
+        "type": "number",
+        "default": 100
+      },
+      {
+        "key": "volume_step",
+        "label": "Volume change for each press",
+        "type": "number",
+        "default": 1
+      },
+      {
+        "key": "hold_step",
+        "label": "Volume change for each repeat while held",
+        "type": "number",
+        "default": 2
+      },
+      {
+        "key": "sound_ir",
+        "label": "Infrared code of the SOUND MODE key (for soundbars that change the sound mode only by infrared; none: no infrared)",
+        "type": "string",
+        "default": "G:Samsung 16 and 20 Bit:()(0x0CF0_1x0DE21)():3"
+      }
+    ],
+    "default_commands": [
+      {
+        "name": "PowerOn",
+        "keyCode": "PLUGIN:samsung-soundbar:PowerOn"
+      },
+      {
+        "name": "PowerOff",
+        "keyCode": "PLUGIN:samsung-soundbar:PowerOff"
+      },
+      {
+        "name": "PowerToggle",
+        "keyCode": "PLUGIN:samsung-soundbar:PowerToggle"
+      },
+      {
+        "name": "VolumeUp",
+        "keyCode": "PLUGIN:samsung-soundbar:VolumeUp"
+      },
+      {
+        "name": "VolumeDown",
+        "keyCode": "PLUGIN:samsung-soundbar:VolumeDown"
+      },
+      {
+        "name": "Volume",
+        "keyCode": "PLUGIN:samsung-soundbar:Volume",
+        "range": [
+          0,
+          100
+        ]
+      },
+      {
+        "name": "MuteOn",
+        "keyCode": "PLUGIN:samsung-soundbar:MuteOn"
+      },
+      {
+        "name": "MuteOff",
+        "keyCode": "PLUGIN:samsung-soundbar:MuteOff"
+      },
+      {
+        "name": "MuteToggle",
+        "keyCode": "PLUGIN:samsung-soundbar:MuteToggle"
+      },
+      {
+        "name": "InputTV",
+        "keyCode": "PLUGIN:samsung-soundbar:InputTV"
+      },
+      {
+        "name": "InputHDMI1",
+        "keyCode": "PLUGIN:samsung-soundbar:InputHDMI1"
+      },
+      {
+        "name": "InputHDMI2",
+        "keyCode": "PLUGIN:samsung-soundbar:InputHDMI2"
+      },
+      {
+        "name": "InputBluetooth",
+        "keyCode": "PLUGIN:samsung-soundbar:InputBluetooth"
+      },
+      {
+        "name": "SoundStandard",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundStandard"
+      },
+      {
+        "name": "SoundSurround",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundSurround"
+      },
+      {
+        "name": "SoundGame",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundGame"
+      },
+      {
+        "name": "SoundAdaptive",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundAdaptive"
+      },
+      {
+        "name": "WooferUp",
+        "keyCode": "PLUGIN:samsung-soundbar:WooferUp"
+      },
+      {
+        "name": "WooferDown",
+        "keyCode": "PLUGIN:samsung-soundbar:WooferDown"
+      }
+    ],
+    "optional_commands": [
+      {
+        "name": "InputOptical",
+        "keyCode": "PLUGIN:samsung-soundbar:InputOptical"
+      },
+      {
+        "name": "InputWiFi",
+        "keyCode": "PLUGIN:samsung-soundbar:InputWiFi"
+      },
+      {
+        "name": "InputAux",
+        "keyCode": "PLUGIN:samsung-soundbar:InputAux"
+      },
+      {
+        "name": "InputCoaxial",
+        "keyCode": "PLUGIN:samsung-soundbar:InputCoaxial"
+      },
+      {
+        "name": "InputUSB",
+        "keyCode": "PLUGIN:samsung-soundbar:InputUSB"
+      },
+      {
+        "name": "InputTVSpeakers",
+        "keyCode": "PLUGIN:samsung-soundbar:InputTVSpeakers"
+      },
+      {
+        "name": "SoundMovie",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundMovie"
+      },
+      {
+        "name": "SoundMusic",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundMusic"
+      },
+      {
+        "name": "SoundClearVoice",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundClearVoice"
+      },
+      {
+        "name": "SoundDTSVirtualX",
+        "keyCode": "PLUGIN:samsung-soundbar:SoundDTSVirtualX"
+      },
+      {
+        "name": "EQNone",
+        "keyCode": "PLUGIN:samsung-soundbar:EQNone"
+      },
+      {
+        "name": "EQPop",
+        "keyCode": "PLUGIN:samsung-soundbar:EQPop"
+      },
+      {
+        "name": "EQJazz",
+        "keyCode": "PLUGIN:samsung-soundbar:EQJazz"
+      },
+      {
+        "name": "EQClassic",
+        "keyCode": "PLUGIN:samsung-soundbar:EQClassic"
+      },
+      {
+        "name": "EQCustom",
+        "keyCode": "PLUGIN:samsung-soundbar:EQCustom"
+      },
+      {
+        "name": "BassUp",
+        "keyCode": "PLUGIN:samsung-soundbar:BassUp"
+      },
+      {
+        "name": "BassDown",
+        "keyCode": "PLUGIN:samsung-soundbar:BassDown"
+      },
+      {
+        "name": "TrebleUp",
+        "keyCode": "PLUGIN:samsung-soundbar:TrebleUp"
+      },
+      {
+        "name": "TrebleDown",
+        "keyCode": "PLUGIN:samsung-soundbar:TrebleDown"
+      },
+      {
+        "name": "RearUp",
+        "keyCode": "PLUGIN:samsung-soundbar:RearUp"
+      },
+      {
+        "name": "RearDown",
+        "keyCode": "PLUGIN:samsung-soundbar:RearDown"
+      },
+      {
+        "name": "SleepTimer",
+        "keyCode": "PLUGIN:samsung-soundbar:SleepTimer",
+        "range": [
+          0,
+          480
+        ]
+      },
+      {
+        "name": "VoiceFeedbackOn",
+        "keyCode": "PLUGIN:samsung-soundbar:VoiceFeedbackOn"
+      },
+      {
+        "name": "VoiceFeedbackOff",
+        "keyCode": "PLUGIN:samsung-soundbar:VoiceFeedbackOff"
+      },
+      {
+        "name": "Play",
+        "keyCode": "PLUGIN:samsung-soundbar:Play"
+      },
+      {
+        "name": "Pause",
+        "keyCode": "PLUGIN:samsung-soundbar:Pause"
+      },
+      {
+        "name": "Stop",
+        "keyCode": "PLUGIN:samsung-soundbar:Stop"
+      },
+      {
+        "name": "WakeOnLan",
+        "keyCode": "PLUGIN:samsung-soundbar:WakeOnLan"
+      }
+    ]
+  }
+}

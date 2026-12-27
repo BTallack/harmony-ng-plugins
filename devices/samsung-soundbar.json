@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "samsung-soundbar",
+  "name": "Samsung Soundbar",
+  "manufacturer": "Samsung",
+  "model": "Wi-Fi soundbars (HW-...)",
+  "category": "speaker",
+  "icon": "speaker",
+  "description": "Samsung Wi-Fi soundbars with the samsung-soundbar plugin over the network, and infrared for what the network does not offer.",
+  "transports": {
+    "plugin": {
+      "label": "samsung-soundbar plugin (network: power, volume, inputs, sound)",
+      "id": "samsung-soundbar",
+      "default": true,
+      "config": {
+        "host": "{{host}}",
+        "mac": "{{mac}}"
+      },
+      "default_commands": true
+    },
+    "ir": {
+      "label": "Infrared (learn the codes later)"
+    }
+  },
+  "setup": {
+    "message": "2024 and later models: turn on IP control in the SmartThings app first (soundbar, Settings, IP control). Give the soundbar a fixed address or a host name. Then, with the soundbar on, press Find and check (in the device's settings or on the Plugins page): it says what works over the network. Some models from about 2020 to 2023 offer volume and mute at most.",
+    "fields": [
+      {
+        "key": "host",
+        "label": "Soundbar IP address or host name",
+        "type": "string",
+        "required": true,
+        "placeholder": "192.168.1.80"
+      },
+      {
+        "key": "mac",
+        "label": "MAC address (optional, for Wake-on-LAN)",
+        "type": "string",
+        "placeholder": "learned while the soundbar is on"
+      }
+    ]
+  },
+  "commands": []
+}

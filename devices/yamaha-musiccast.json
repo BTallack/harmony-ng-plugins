@@ -6,11 +6,21 @@
   "model": "MusicCast receiver / speaker",
   "category": "receiver",
   "icon": "receiver",
-  "description": "Yamaha MusicCast receivers, soundbars and speakers over the Extended Control HTTP API.",
+  "description": "Yamaha MusicCast receivers, soundbars and speakers with the two-way yamaha-musiccast plugin (YXC REST + native UDP push events + WoL), HTTP, or infrared.",
   "transports": {
+    "plugin": {
+      "label": "yamaha-musiccast plugin (YXC REST, UDP push state, WoL)",
+      "id": "yamaha-musiccast",
+      "default": true,
+      "config": {
+        "host": "{{host}}",
+        "port": 80,
+        "zone": "main"
+      },
+      "default_commands": true
+    },
     "http": {
       "label": "HTTP",
-      "default": true,
       "connection": {
         "netHost": "{{host}}",
         "netPort": 80

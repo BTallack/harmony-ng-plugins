@@ -144,9 +144,12 @@ PLG_FN void tls_client_init(br_ssl_client_context *cc) {
 }
 
 /* TLS over the connected socket fd (taken over: closed by tls_close). The server's key is
- * checked against pin_path; with no pin yet it is taken and written there. 0 when the
- * handshake completed. */
-PLG_FN int tls_open(tls_conn_t *t, int fd, const char *pin_path) {
+ * checked against pin_path; with no pin yet it is taken and written there (NULL: any key, no
+ * pin). sess, when not NULL, resumes the session it holds (session_id_len not 0) and gets the
+ * session of this connection, or is cleared when the handshake fails: a plugin that connects
+ * again and again (a short keep-alive) keeps one per device and saves the full handshake.
+ * 0 when the handshake completed. */
+PLG_FN int tls_open_session(tls_conn_t *t, int fd, const char *pin_path, br_ssl_session_parameters *sess) {
     memset(&t->x, 0, sizeof(t->x));
     t->x.vtable = &tls_x_vtable;
     if (pin_path) plg_read_file(pin_path, t->x.expect, sizeof(t->x.expect));
@@ -154,24 +157,40 @@ PLG_FN int tls_open(tls_conn_t *t, int fd, const char *pin_path) {
     tls_client_init(&t->sc);
     br_ssl_engine_set_x509(&t->sc.eng, &t->x.vtable);
     br_ssl_engine_set_buffer(&t->sc.eng, t->iobuf, sizeof(t->iobuf), 1);
-    br_ssl_client_reset(&t->sc, NULL, 0);
+    int resume = sess && sess->session_id_len != 0;
+    if (resume) br_ssl_engine_set_session_parameters(&t->sc.eng, sess);
+    br_ssl_client_reset(&t->sc, NULL, resume);
     br_sslio_init(&t->ioc, &t->sc.eng, tls_sock_read, &t->fd, tls_sock_write, &t->fd);
     if (br_sslio_flush(&t->ioc) != 0) {
         int err = br_ssl_engine_last_error(&t->sc.eng);
         if (err == BR_ERR_X509_NOT_TRUSTED) {
+#ifdef PRIVATE_LOG /* the name of the file has the address in it */
+            printf("[-] the device shows another key than the pinned one: refused (pair again to trust the new key)\n");
+#else
             printf("[-] the device shows another key than the one pinned in %s: refused (pair again to trust "
                    "the new key)\n", pin_path ? pin_path : "");
+#endif
         } else {
             printf("[-] TLS handshake failed (BearSSL error %d)\n", err);
         }
         close(fd);
         t->fd = -1;
+        if (sess) memset(sess, 0, sizeof(*sess));
         return -1;
     }
+    if (sess) br_ssl_engine_get_session_parameters(&t->sc.eng, sess);
     if (pin_path && !t->x.expect[0] && plg_write_file(pin_path, t->x.got, 0644) == 0) {
+#ifdef PRIVATE_LOG
+        printf("[*] pinned the device's key\n");
+#else
         printf("[*] pinned the device's key in %s\n", pin_path);
+#endif
     }
     return 0;
+}
+
+PLG_FN int tls_open(tls_conn_t *t, int fd, const char *pin_path) {
+    return tls_open_session(t, fd, pin_path, NULL);
 }
 
 PLG_FN void tls_close(tls_conn_t *t) {

@@ -51,7 +51,7 @@ static struct {
     int confirmed_once;     /* the TV showed it, checked again after INPUT_SETTLE_MS */
     uint64_t until_ms, next_ms;
 } s_input;
-static struct { char id[32]; int done, ok; char app[64]; } s_reply; /* the request waited for */
+static struct { char id[32]; int done, ok; char app[64], state[32], processing[48]; } s_reply; /* the request waited for */
 static const char *s_data;
 static unsigned s_req_id;
 
@@ -115,6 +115,8 @@ static void on_msg(const char *msg) {
         char rv[8];
         plg_json_str(msg, "returnValue", rv, sizeof(rv));
         plg_json_str(msg, "appId", s_reply.app, sizeof(s_reply.app));
+        plg_json_str(msg, "state", s_reply.state, sizeof(s_reply.state));
+        plg_json_str(msg, "processing", s_reply.processing, sizeof(s_reply.processing));
         s_reply.ok = strcmp(type, "response") == 0 && strcmp(rv, "false") != 0;
         s_reply.done = 1;
     }
@@ -247,6 +249,23 @@ static int ask(const char *host, const char *uri, const char *payload) {
     }
     s_reply.id[0] = '\0';
     return s_reply.done ? 0 : -1;
+}
+
+/* The TV's power state, read once it answers: POWER_ON (screen lit), POWER_SCREEN_OFF, or
+ * POWER_STANDBY: off, yet still on the network (Quick Start+, Turn on via Wi-Fi) and taking
+ * connections, so only Wake-on-LAN turns it on. POWER_UNKNOWN: no answer, or an older TV
+ * without getPowerState. */
+enum { POWER_UNKNOWN = -1, POWER_STANDBY, POWER_ON, POWER_SCREEN_OFF };
+static int power_state(const char *host) {
+    if (ask(host, "com.webos.service.tvpower/power/getPowerState", NULL) != 0 || !s_reply.ok || !s_reply.state[0])
+        return POWER_UNKNOWN;
+    printf("[*] " ID ": %s power state: %s%s%s\n", host, s_reply.state, s_reply.processing[0] ? ", " : "",
+           s_reply.processing);
+    const char *p = s_reply.processing; /* on its way to standby: already off */
+    if (strstr(p, "Standby") || strstr(p, "Suspend") || strstr(p, "Power Off")) return POWER_STANDBY;
+    if (strcmp(s_reply.state, "Active") == 0 || strcmp(s_reply.state, "Screen Saver") == 0) return POWER_ON;
+    if (strcmp(s_reply.state, "Screen Off") == 0) return POWER_SCREEN_OFF;
+    return POWER_STANDBY; /* Active Standby, Suspend, Power Off */
 }
 
 static void input_cancel(void) {
@@ -391,9 +410,17 @@ static void handle(const char *buf) {
     } else if (plg_streq(cmd, "PowerOn") || plg_streq(cmd, "WakeOnLan") || plg_streq(cmd, "PowerToggle")) {
         char mac[32];
         plg_json_str(buf, "mac", mac, sizeof(mac));
+        int toggle = plg_streq(cmd, "PowerToggle");
+        int st = POWER_STANDBY; /* off the network, or WakeOnLan: the magic packet */
         if (!plg_streq(cmd, "WakeOnLan") && tv_connect(m.host) == 0) {
-            /* on (or its screen off): PowerOn turns the screen on, PowerToggle turns it off */
-            request(m.host, plg_streq(cmd, "PowerOn") ? "com.webos.service.tvpower/power/turnOnScreen" : "system/turnOff", NULL);
+            st = power_state(m.host);
+            /* a TV that does not say: on when toggled, its screen off for PowerOn (as before) */
+            if (st == POWER_UNKNOWN) st = toggle ? POWER_ON : POWER_SCREEN_OFF;
+        }
+        if (st == POWER_ON) {
+            if (toggle && request(m.host, "system/turnOff", NULL) != 0) printf("[-] " ID ": %s does not answer\n", m.host);
+        } else if (st == POWER_SCREEN_OFF) {
+            request(m.host, "com.webos.service.tvpower/power/turnOnScreen", NULL);
         } else if (wol_wake(s_data, m.host, mac, "", 0) != 0) {
             printf("[-] " ID ": %s is off and its MAC is not known: set the MAC Address, or turn the TV on once "
                    "while the plugin runs\n", m.host);

@@ -18,6 +18,8 @@ def frame(msg):
 class FakeOnkyo:
     def __init__(self):
         self.power, self.muted, self.volume, self.selector = 1, 0, 0x38, 0x02
+        self.names = {0x11: 'Apple TV', 0x23: 'SONOS & more'}
+        self.audio = 'HDMI 4,Dolby D+,48 kHz,5.1 ch,Dolby D+,5.1 ch,'
         self.vmax = 100  # 200 on 0.5 dB-step models (MVL 00-C8)
         self.clients = []
         self.lock = threading.Lock()
@@ -39,6 +41,13 @@ class FakeOnkyo:
             return 'MVL%02X' % self.volume
         if code == 'SLI':
             return 'SLI%02X' % self.selector
+        if code == 'NRI':  # its description, longer than the plugin's receive buffer
+            sel = ''.join('<selector id="%02x" value="1" name="%s" zone="07" />' % (k, v.replace('&', '&amp;'))
+                          for k, v in self.names.items())
+            return 'NRI<?xml version="1.0" encoding="utf-8"?><response status="ok"><selectorlist>%s</selectorlist>%s</response>' % (
+                sel, ''.join('<control id="Control %d" value="1" zone="1" />' % i for i in range(160)))
+        if code == 'IFA':
+            return 'IFA' + self.audio
         return ''
 
     def send(self, c, msg):
@@ -269,6 +278,11 @@ with open(devfile, 'w') as f:
         {'id': '6', 'name': 'Other', 'plugin': 'samsung-tv', 'config': {'host': '127.0.0.1', 'port': 1}},
         {'id': '29', 'name': 'Silent receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
          'config': {'host': '127.0.0.1', 'port': blackhole_port}},
+        {'id': '12', 'name': 'Same receiver, no input list', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
+         'config': {'host': '127.0.0.1', 'port': fake.port}},
+        {'id': '13', 'name': 'Same receiver, renamed inputs', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
+         'config': {'host': '127.0.0.1', 'port': fake.port},
+         'inputs': [{'name': 'Movie night', 'command': 'InputStrmBox'}, {'name': 'Sonos & More'}]},
         # controlled by the plugin, its state from somewhere else (or nowhere): not reported
         {'id': '16', 'name': 'Probed receiver', 'plugin': 'onkyo-eiscp', 'stateSource': 'probe',
          'config': {'host': '127.0.0.1', 'port': closed_port}},
@@ -326,7 +340,11 @@ try:
         check('device of another plugin not reported', state_of(r, '6') is None)
         check('receivers whose state source is not plugin not reported',
               state_of(r, '16') is None and state_of(r, '17') is None)
-    check('queries sent on connect', set(('PWR', 'AMT', 'MVL', 'SLI')).issubset(set(fake.queries)))
+    r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('signal') == 'Dolby D+ 5.1')
+    check('incoming signal reported from IFA', r is not None)
+    check('with the listening mode and the number on the display',
+          r is not None and state_of(r, '5').get('soundMode') == 'Dolby D+' and state_of(r, '5').get('volumeText') == '56')
+    check('queries sent on connect', set(('PWR', 'AMT', 'MVL', 'SLI', 'IFA')).issubset(set(fake.queries)))
 
     # 2. discrete power with wait reply
     send('5', 'PowerOff', id='r1')
@@ -416,6 +434,21 @@ try:
     receiver_notify('SLI')
     r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('input') == 'Game')
     check('notification from the receiver updates the reported input', r is not None)
+    # the receiver's own input names: reported as they are without an input list; with one, the entry
+    # whose command selects the input, or that has the receiver's name
+    for code, bare, listed in ((0x11, 'Apple TV', 'Movie night'), (0x23, 'SONOS & more', 'Sonos & More'),
+                               (0x02, 'Game', None)):
+        fake.selector = code
+        receiver_notify('SLI')
+        r = report_with(lambda r: state_of(r, '12') and state_of(r, '12').get('input') == bare
+                        and state_of(r, '13').get('input') == listed)
+        check('input %02X is %s without a list, %s with one' % (code, bare, listed), r is not None)
+    # the receiver tells no new format: the plugin asks for it when the input changes
+    fake.audio = 'OPTICAL 1,PCM,48 kHz,2.0 ch,Stereo,2.1 ch,'
+    fake.selector = 0x10
+    receiver_notify('SLI')
+    r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('signal') == 'PCM 2.0', 6.0)
+    check('a new input gives its signal', r is not None)
     # an input the device's list does not have is left out of the report
     fake.selector = 0x2B
     receiver_notify('SLI')
@@ -485,6 +518,28 @@ try:
     send('5', 'eiscp:LMD0B', id='r8')
     rep = wait_reply('r8')
     check('raw eiscp:LMD0B sent', rep and rep.get('ok') is True and fake.cmd() == 'LMD0B')
+    # menu keys and listening modes: once per button, only the arrows repeat while held
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'manifest.json')) as f:
+        dd = json.load(f)['device_definition']
+    names = [c['name'] for c in dd['default_commands'] + dd['optional_commands']]
+    extra = names[names.index('Setup'):names.index('ModeAllChStereo') + 1] + names[names.index('Menu'):]
+    codes = {}
+    for n, c in enumerate(extra):
+        send('5', c, id='m%d' % n)
+        rep = wait_reply('m%d' % n)
+        codes[c] = fake.cmd() if rep and rep.get('ok') is True else None
+    check('every menu key and listening mode of the manifest is sent', len(extra) == 35
+          and all(m and m[:3] in ('OSD', 'LMD') for m in codes.values()))
+    check('the menu keys', [codes[c] for c in ('Setup', 'QuickMenu', 'DirectionUp', 'DirectionLeft', 'Enter', 'Return')]
+          == ['OSDMENU', 'OSDQUICK', 'OSDUP', 'OSDLEFT', 'OSDENTER', 'OSDEXIT'])
+    check('the listening modes', [codes[c] for c in ('ListenModeUp', 'ModeMovie', 'ModeStereo', 'ListenModeStraight')]
+          == ['LMDUP', 'LMDMOVIE', 'LMD00', 'LMD40'])
+    for c, want in (('DirectionDown', ['OSDDOWN'] * 3), ('Enter', ['OSDENTER']), ('ListenModeUp', ['LMDUP'])):
+        for a in ('press', 'repeat', 'repeat', 'release'):
+            send('5', c, a)
+        check('held %s -> %d x %s' % (c, len(want), want[0]), [fake.cmd() for _ in want] == want and fake.cmd(0.5) is None)
+    send('5', 'DirectionDown', 'repeat', ts=1)
+    check('an arrow repeat that waited too long is dropped', fake.cmd(0.5) is None)
     send('5', 'Nope', id='r9')
     rep = wait_reply('r9')
     check('unknown command refused', rep and rep.get('ok') is False and rep.get('reason') == 'unknown command')

@@ -822,8 +822,40 @@ for name, secs in (('SkipForward', 10.0), ('SkipBackward', -10.0), ('SkipBack', 
 check('skip releases send nothing', tv1.next_event(timeout=0.2) is None)
 
 p.send('FastForward', action='tap', host='127.0.0.1', port=0)
+ev = tv1.next_event()
+check_seen('FastForward sends SkipBy +10 s', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 7 and ev[1].get('_skpS') == 10.0, str(ev))
+
+p.send('Rewind', action='tap', host='127.0.0.1', port=0)
+ev = tv1.next_event()
+check_seen('Rewind sends SkipBy -10 s', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 7 and ev[1].get('_skpS') == -10.0, str(ev))
+
+p.send('Next', action='tap', host='127.0.0.1', port=0)
+ev = tv1.next_event()
+check_seen('Next sends NextTrack', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 3 and '_skpS' not in ev[1], str(ev))
+
+p.send('Previous', action='tap', host='127.0.0.1', port=0)
+ev = tv1.next_event()
+check_seen('Previous sends PreviousTrack', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 4 and '_skpS' not in ev[1], str(ev))
+
+p.send('Fwd', action='tap', host='127.0.0.1', port=0)
+ev = tv1.next_event()
+check_seen('Fwd sends SkipBy +10 s', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 7 and ev[1].get('_skpS') == 10.0, str(ev))
+
+p.send('Rev', action='tap', host='127.0.0.1', port=0)
+ev = tv1.next_event()
+check_seen('Rev sends SkipBy -10 s', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 7 and ev[1].get('_skpS') == -10.0, str(ev))
+
+p.send('Prev', action='tap', host='127.0.0.1', port=0)
+ev = tv1.next_event()
+check_seen('Prev sends PreviousTrack', ev and ev[0] == '_mcc' and ev[1].get('_mcc') == 4 and '_skpS' not in ev[1], str(ev))
+
+p.send('Mute', action='tap', host='127.0.0.1', port=0)
 ev1, ev2 = tv1.next_event(), tv1.next_event()
-check_seen('FastForward stays the HID page key', ev1 and ev1[0] == '_hidC' and ev1[1]['_hidC'] == 18 and ev2 and ev2[1]['_hBtS'] == 2, str((ev1, ev2)))
+check_seen('Mute sends HID 18', ev1 and ev1[0] == '_hidC' and ev1[1]['_hidC'] == 18 and ev2 and ev2[1]['_hBtS'] == 2, str((ev1, ev2)))
+
+p.send('ControlCenter', action='tap', host='127.0.0.1', port=0)
+ev1, ev2 = tv1.next_event(), tv1.next_event()
+check_seen('ControlCenter sends HID 19', ev1 and ev1[0] == '_hidC' and ev1[1]['_hidC'] == 19 and ev2 and ev2[1]['_hBtS'] == 2, str((ev1, ev2)))
 
 tv1.mcc_error = True
 p.send('Play', action='tap', host='127.0.0.1', port=0)

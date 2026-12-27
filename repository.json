@@ -6,39 +6,39 @@
     {
       "id": "android-adb",
       "name": "Android ADB Remote",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Android TV, Google TV, Fire TV, Nvidia Shield and other Android devices over ADB (TCP port 5555): keys, long presses, text, app launch, shell commands and Wake-on-LAN. Allow-on-device pairing.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-adb",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin.tar.gz",
-      "sha256": "0987c2dbc776646b83c92d503fa96c31b24303ecbb3c5cf948f9c38a813a342f",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin.tar.gz",
+      "sha256": "673c492b9f922395bddbbbffc8d9f1c50e73c49a3cb24f2c030aca93b2899f3f",
       "next": [
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-v4-time64.tar.gz",
-          "sha256": "7eb7fb1cfe8ab3e2ef9e744350fdd227dd084926ce25d5fd7f9c950d0a85bb29",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-v4-time64.tar.gz",
+          "sha256": "fb153840cca9ecd800d7849ad565902a02303cc15d85a9aa341963b5cfad1af7",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-linux-arm64.tar.gz",
-          "sha256": "8c772204ebe81e2575fb86b1647f2e08c1d8ab80bb28062f1c482a57bf2b6668",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-arm64.tar.gz",
+          "sha256": "cce51a58add4bdc45ef413300f6d9b9ef9a6942ee4a5cd1d1aa583f92fb2d17f",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-linux-armhf.tar.gz",
-          "sha256": "7b031e9db7e703f6329a00abb089c84055e8281566d5340bfa17ed4944d82b03",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-armhf.tar.gz",
+          "sha256": "5463f4afd04a9c389850586607262f860d072296a3f8d590e4395bed6e5ba4e0",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.0.0/android-adb-plugin-linux-x86_64.tar.gz",
-          "sha256": "cdce9a42ea6ddc94c422f631d6030cf106ccd11c5baab28a74eafb8b3f56eac4",
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-adb-v1.1.0/android-adb-plugin-linux-x86_64.tar.gz",
+          "sha256": "d39b97c110d2ba15a48bbdff77c4e4cf0c2b90f9760c04e861c2ff213891d377",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -51,35 +51,35 @@
     {
       "id": "android-tv",
       "name": "Android TV / Google TV Remote (v2)",
-      "version": "1.4.3",
+      "version": "1.5.0",
       "author": "Harmony-NG Community",
       "description": "Control Android TV and Google TV devices over local network via Google TV Remote protocol v2 (TLS/PIN Pairing). PowerOn wakes a TV off the network with Wake-on-LAN.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/android-tv",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin.tar.gz",
-      "sha256": "ec3d2a8abe74c5db37600e0406ad5542958a588feaf33f7a3eea35bce80dd633",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin.tar.gz",
+      "sha256": "d677c2759289ea1a735850fe5502d7c7f7d5de411a69687c01fba09091d854c6",
       "next": [
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-v4-time64.tar.gz",
-          "sha256": "e38c848f267171d9acbc63632356cb8996d224e84cd6a0ac98b98c614c41dc0a",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-v4-time64.tar.gz",
+          "sha256": "4b3b7adf239d1782288bbbe0c00f55064c74317250389e491e1cf44d4176c1ac",
           "platform": "v4-time64"
         },
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-arm64.tar.gz",
-          "sha256": "c9509e3fa714f8b8a9df21c52ab2640c020669a57bd991fac7a7c72c8d66435b",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "33f5a1a76c96e2f8898b75412a60eb6f97643f5f0726a276caace7f40be31ac5",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-armhf.tar.gz",
-          "sha256": "9e3fc3f08256111c678b1e00ff6a9b4da2832e38eb6f87ead0a1403dcb466e1c",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "d0fd968a548b212f25488b45795d530986e5efb41c87f4458619f0fb2abb3d82",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.4.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.4.3/android-tv-plugin-linux-x86_64.tar.gz",
-          "sha256": "7104fb73197534a22baa370dae4b78e06827ad92d950eaea6b3e8f0cf2350f4d",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/android-tv-v1.5.0/android-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "6de84d00c8439612cdb84d4fe988ccb2bfa5d92470955b79a6b5e6cd5a9a7169",
           "platform": "linux-x86_64"
         }
       ],
@@ -91,39 +91,39 @@
     {
       "id": "apple-tv",
       "name": "Apple TV (Companion Link)",
-      "version": "1.1.3",
+      "version": "1.1.4",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Apple TV HD and 4K (tvOS 13+) over local network via Companion Link (4-digit PIN pairing, mDNS port discovery, remote holds, apps, power, Wake-on-LAN). Protocol based on pyatv documentation (pyatv.dev/documentation/, MIT).",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin.tar.gz",
-      "sha256": "a2b2495490e5712eb16543ffbc478a74206a437f88185f50785fb6485b5de6a6",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin.tar.gz",
+      "sha256": "89e60086733a1655546586142d9f57207ab0960036d2690b1e4312cea25e1f95",
       "next": [
         {
-          "version": "1.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-v4-time64.tar.gz",
-          "sha256": "9c89535dcc96e97d84b9febe086476b5733f586061c1238f47939cfb781e4d71",
+          "version": "1.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-v4-time64.tar.gz",
+          "sha256": "e69db89d27fc6499e74eb55d914e705d41a2ef3cd30854068bf9c44e11eaed2d",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-linux-arm64.tar.gz",
-          "sha256": "c3749633d09f2c22cceca4605e9545ebb0ad97e55a34c80babc24b5c52bafb2a",
+          "version": "1.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "2b4c8c650758bf114131a9c28af4cb3a12389870bd473fabdba76864d97d8e5c",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-linux-armhf.tar.gz",
-          "sha256": "754e3d8e9c4e7c7b978a7f445f53fb115448eb9bbf58c833e053f356f44e4958",
+          "version": "1.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "30d0a6c23c5732ec3edd073024041fbb703dc60db3e9854bdfbca76c1988ec1b",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin-linux-x86_64.tar.gz",
-          "sha256": "8d3f1ac1decd7b3d989cb42f7856a2e38f5f99601e1a449dbb7542fec154951b",
+          "version": "1.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "0f25af9c03c29c583f7943bfff1f1ad566507f95ec3eff707c34af7ab622490d",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -131,6 +131,96 @@
       "device_definition": {
         "device_type": "appletv",
         "display_name": "Apple TV"
+      }
+    },
+    {
+      "id": "denon-avr",
+      "name": "Denon / Marantz AV Receiver",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Two-way local network control for Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/denon-avr",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin.tar.gz",
+      "sha256": "f3e02b76490ad8796eef37eb115e83238bbbc13bcc3d083a681d4866b2b59127",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-v4-time64.tar.gz",
+          "sha256": "773b6fd365199fe83e908ded252e53597480183a417b131a7feeb63a4b7ad9c4",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-linux-arm64.tar.gz",
+          "sha256": "97d97fd365da16a7a6a975aee2d578fdf69c1a20317d47135e8978b7d79f6aab",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-linux-armhf.tar.gz",
+          "sha256": "e7272d4564fb2d6f758e40eb4786ad58a69a6b49b34a62997aad36d195b51ccc",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.0/denon-avr-plugin-linux-x86_64.tar.gz",
+          "sha256": "d5e7651e53f9e4a6c5359505fe74ecfd75286a2db35795770d6f1f52c81b397d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "denonavr",
+        "display_name": "Denon / Marantz AV Receiver"
+      }
+    },
+    {
+      "id": "eversolo",
+      "name": "Eversolo",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "guyp2k",
+      "description": "Eversolo streamers (tested on DMP-A6, DMP-A8 Gen 2 and DMP-A10) over their local HTTP API: Wake-on-LAN and power off, play, pause, skip, volume keys that go on while held, mute, inputs, screen on and off, navigation keys, and the device's state (playing, volume, mute, input).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/eversolo",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin.tar.gz",
+      "sha256": "57c77a873282be3177b828d46f1f8ee7c11e889856a00d55c9750df5b0e23f4b",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-v4-time64.tar.gz",
+          "sha256": "3de00b6d9b4c6ea59c5010de4ab4fbfcb570afe646e5cdccf7d1308dc7107a42",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-linux-arm64.tar.gz",
+          "sha256": "f39ff8a0b72e5e66df4530bd7838214962dd0ffa26fb290372abd187c3043f75",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-linux-armhf.tar.gz",
+          "sha256": "cbb06ab8f702fc0c4eb5ae8eefbae2c48c128afd1f4971109d9034cc90d67572",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/eversolo-v0.1.0/eversolo-plugin-linux-x86_64.tar.gz",
+          "sha256": "25e8c23e13826a7d376a94a473505b710bd6873c1f959248812b8090433b592e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "eversolo",
+        "display_name": "Eversolo Streamer"
       }
     },
     {
@@ -179,37 +269,114 @@
       }
     },
     {
-      "id": "lg-webos",
-      "name": "LG webOS TV",
-      "version": "1.0.2",
+      "id": "harmony-matter",
+      "name": "Matter bridge (Apple Home, Google Home)",
+      "version": "0.4.0",
+      "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lg-webos",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin.tar.gz",
-      "sha256": "56c1c283b38ddf6f3d781f25754d49b0f4f80e4e116e0c606a39385407659f6f",
+      "description": "The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the remote's smart-home keys as Matter buttons: on the local network, with no cloud. Turns on the Hub's IPv6.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin.tar.gz",
+      "sha256": "9df585dc54a87f80f1920f2e9acc15bccd5454db76b49dddfc329f05281d3b68",
       "next": [
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-v4-time64.tar.gz",
-          "sha256": "daa6764b5197ec8c1509ea25613afeadd18d853596f197a6f401da3a06a63d5e",
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-v4-time64.tar.gz",
+          "sha256": "436d211fd83ba9356d7e6455c0b2297ab2ac24d3b4039495dfb6b4c4f2d987a4",
+          "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-arm64.tar.gz",
-          "sha256": "6ce973bf5ac78e8a52825dd85c1fedd0c9280ef624599fb9a60a91b2c8a4c64a",
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-linux-arm64.tar.gz",
+          "sha256": "ba57f537fa3ce65db10fc6488e43033854f2c3ac1775d3d052ddad7d54d639e7",
+          "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-armhf.tar.gz",
-          "sha256": "fb57e91f3bb264e7e15a9398d4efb268f9f5375bae77f5bb891522a0bd5ccfd8",
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-linux-armhf.tar.gz",
+          "sha256": "29ce9354f0196399309198461576cfe13a23984df2be647299ef04236cf1a456",
+          "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.2/lg-webos-plugin-linux-x86_64.tar.gz",
-          "sha256": "246a34dca8b02f745c71f0aa027fcb60a00067c93855b6296792bd4e4fca7f0e",
+          "version": "0.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-linux-x86_64.tar.gz",
+          "sha256": "746b72582b5ff19d6114eeee6630e402f2eee8bc06b34549bae3f3dd87f1381f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "matter-buttons",
+        "display_name": "Matter buttons (Apple Home, Google Home)"
+      }
+    },
+    {
+      "id": "hdmi-cec",
+      "name": "HDMI-CEC",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.1",
+      "author": "Harmony-NG Community",
+      "description": "TVs, receivers and players over HDMI-CEC, through the HDMI port of the Linux system harmony-ng runs on (a Raspberry Pi): power with the devices' real power state, inputs by HDMI address, volume one step per press with the receiver's real volume, and navigation keys. Linux only: a Hub has no HDMI port.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/hdmi-cec",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/hdmi-cec-v0.1.0/hdmi-cec-plugin-linux-arm64.tar.gz",
+      "sha256": "ac68b2710cae4661fa197d129ede14b1b97393778cf9a5fc1b844b0720ffb9e6",
+      "platform": "linux-arm64",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/hdmi-cec-v0.1.0/hdmi-cec-plugin-linux-armhf.tar.gz",
+          "sha256": "76974fa7eeb2fc1b14f3b60fe0a5c2a3bc70fc03121f723d02377be5fce79d61",
+          "min_harmony_version": "4.0.1",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/hdmi-cec-v0.1.0/hdmi-cec-plugin-linux-x86_64.tar.gz",
+          "sha256": "fd4cfac94d751627cd1a4bbc5187c853328aa76a13cb135ab6fe07f23d00a3f8",
+          "min_harmony_version": "4.0.1",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "hdmicec",
+        "display_name": "HDMI-CEC Device"
+      }
+    },
+    {
+      "id": "lg-webos",
+      "name": "LG webOS TV",
+      "version": "1.0.3",
+      "author": "Harmony-NG Community",
+      "description": "Control LG webOS TVs (2014 and later) over the local network: remote buttons, volume, channels, apps, inputs, text, and Wake-on-LAN for PowerOn.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lg-webos",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin.tar.gz",
+      "sha256": "4a9c4bba87395612366c989c692e35c3ff3184388b487f9531612581fc8e99a8",
+      "next": [
+        {
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-v4-time64.tar.gz",
+          "sha256": "a5a0753b09c839f42cd9da0d403136fbfce867ba9dbc07d3f2aa6ef628f11949",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-linux-arm64.tar.gz",
+          "sha256": "92737d0972831e8638eef190708bf1260558310548e215399db2abc061c122d6",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-linux-armhf.tar.gz",
+          "sha256": "639acf573468264a0f2739e7ad7f0b888dd54444ce8fd53b7fe46f63160180e9",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lg-webos-v1.0.3/lg-webos-plugin-linux-x86_64.tar.gz",
+          "sha256": "d003b6554962d0c6b94af98e8be61a127817c991395f1d1878af61b3955a6856",
           "platform": "linux-x86_64"
         }
       ],
@@ -219,41 +386,131 @@
       }
     },
     {
-      "id": "onkyo-eiscp",
-      "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
+      "id": "mantelmount-udp",
+      "name": "MantelMount MM860 (UDP)",
       "version": "1.0.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP port 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state.",
-      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/onkyo-eiscp",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin.tar.gz",
-      "sha256": "ed7bbd87864ae0e7b86fef3198e12fc56be3a4efea9c628ed2492815bb196e3d",
+      "description": "Move a MantelMount MM860 TV mount to its saved positions (Home, M1-M9), jog it and save positions, over the local network (UDP port 81).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/mantelmount-udp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin.tar.gz",
+      "sha256": "4820e945de1ee0a38b4f3674174596bc0d584360853342f02d441f5c4937a18f",
       "next": [
         {
           "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-v4-time64.tar.gz",
-          "sha256": "3f4024e43135873fd4ae869e1feeac6bc4358f0210917e60b5af4701027b064e",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-v4-time64.tar.gz",
+          "sha256": "1dc31d4cabc7206f9c4c45c45c594240a8ed84beb9b8d6ddc26ab627462c9f00",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
           "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-arm64.tar.gz",
-          "sha256": "04c4aa8db8fc7a3b0deb2abd2f53c6ebabbee0e08612cfd9b12c64841f0b8398",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-linux-arm64.tar.gz",
+          "sha256": "19b63d1bfc8c73f231c6de2eb135826c9ad5089d78cab09aac199773109bc894",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
           "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-armhf.tar.gz",
-          "sha256": "5e9f3feee937e12692e66027738885c01fe4f99868cd465ce75480f7c4e04400",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-linux-armhf.tar.gz",
+          "sha256": "6373e79af896e132761ce90feb11593ae86a437ca9adf4f1078410754abc160f",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
           "version": "1.0.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.0.0/onkyo-eiscp-plugin-linux-x86_64.tar.gz",
-          "sha256": "2abee06607cb1091be4e852a75059d2a4fbf27fad5b0aad818991273e61e98b0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/mantelmount-udp-v1.0.0/mantelmount-udp-plugin-linux-x86_64.tar.gz",
+          "sha256": "2bf673dab5471da7c0323af1681b97c9ea4e8c5242f9f15c4bfe79610e0a240e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "mantelmount",
+        "display_name": "MantelMount MM860"
+      }
+    },
+    {
+      "id": "music-assistant",
+      "name": "Music Assistant",
+      "version": "0.1.1",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control any Music Assistant player: play, pause, skip, seek and volume that ramps while the key is held. Play goes on where the music stopped, also after a long pause. Reports what the player does to the Hub.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/music-assistant",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin.tar.gz",
+      "sha256": "2fd5b515ecd7c25a8f24da4a2ed48b2be0d207d8f1afb8c4b400df7a56ea5a47",
+      "next": [
+        {
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-v4-time64.tar.gz",
+          "sha256": "adc7dabf405a961f078bfb49dc6a355d3727e9452376ce1c294d7f966060bfad",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-linux-arm64.tar.gz",
+          "sha256": "b4fcf82183cdb80bd7425d7ffbca38b4884d2e5d0dd0eddabf15159d5e0f41ae",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-linux-armhf.tar.gz",
+          "sha256": "5963db7d55e196f94defdf497d8e131f5dffc4a4bf3424b5b44fcdd1fc3b4cb0",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/music-assistant-v0.1.1/music-assistant-plugin-linux-x86_64.tar.gz",
+          "sha256": "dd3eed44c2d855a896b67c4b17734d8a772896e53ab05c593a9ca406f5a33731",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "musicassistant",
+        "display_name": "Music Assistant Player"
+      }
+    },
+    {
+      "id": "onkyo-eiscp",
+      "name": "Onkyo / Pioneer / Integra AV Receiver (eISCP)",
+      "version": "1.2.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Onkyo, Pioneer (2016 and later) and Integra AV receivers over eISCP (TCP port 60128): discrete power, volume, mute, inputs, and live power, volume, mute and input state.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/onkyo-eiscp",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin.tar.gz",
+      "sha256": "9048ff703f8e0380faca62afb58a7f92ac5905f44862128c57c22a086b1a94b3",
+      "next": [
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-v4-time64.tar.gz",
+          "sha256": "6db56fb96dee55d97436c7c73e99a7306ec2ae6de3d771c02dc2dcb71d085166",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-linux-arm64.tar.gz",
+          "sha256": "d3d094ca22175f5495958bce90a4ba1ec671af0a770fd4c220cbe59c0bbe0266",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-linux-armhf.tar.gz",
+          "sha256": "5c03ccd19afa6914eb0a5253981c9bcc3a5367f69ec85ed1d2d0cc96ad0d592b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/onkyo-eiscp-v1.2.0/onkyo-eiscp-plugin-linux-x86_64.tar.gz",
+          "sha256": "6d5999fa8e7ec623a7e843080496760cb9304d846ab851f1a5428d09be391373",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -351,39 +608,39 @@
     {
       "id": "ps5-remote",
       "name": "PlayStation 5 Remote Play",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control PlayStation 5 consoles over LAN via Sony's Remote Play protocol (PIN pairing, DualSense controls/holds, power wake/rest, OSK typing, and liberation sequences). Clean-room C implementation with protocol attribution to reactor (gitlab.com/psreactor/core) and chiaki/chiaki-ng (github.com/streetpea/chiaki-ng).",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/ps5-remote",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin.tar.gz",
-      "sha256": "5506c7ab8b63352eebecaa2ef4f5bbb53bb7b1b3d3bc280506f8a9f66e22f46d",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin.tar.gz",
+      "sha256": "b2850c820a9f9b57a3cece9867903ad5ecb7e06259d710400093e2e4ad9a93c4",
       "next": [
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-v4-time64.tar.gz",
-          "sha256": "4d5a3404500e63f7816c96f962b37dc3d8e0f542ea0930541622707ba5bb75c7",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-v4-time64.tar.gz",
+          "sha256": "e5d82a3510566f6fe8af2e89441347c35f6402faf3250b25d707ce6170c1bd74",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-arm64.tar.gz",
-          "sha256": "5ba2fd182bd74cad6d06838066c8b43302cbd392d5208fe796ba417b3fc522bd",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-linux-arm64.tar.gz",
+          "sha256": "bdf08184c7fb5bad61a4b16f7e36275a82204fce0c60dfdabdb0653e024198f9",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-armhf.tar.gz",
-          "sha256": "7aca137e4348ce06b78653a4c7c65015668167bbda33b88d26b2f51aaf2f175f",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-linux-armhf.tar.gz",
+          "sha256": "0333c0888ccc43d0e0000a419e3381c0525fda34d068130c3d454ba90be0492e",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.1.2",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.2/ps5-remote-plugin-linux-x86_64.tar.gz",
-          "sha256": "f937b58cc39284297ea2bca7c24b32182ba66e76a57f6e7db0d092c49b999e58",
+          "version": "1.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-remote-v1.1.3/ps5-remote-plugin-linux-x86_64.tar.gz",
+          "sha256": "c7f293b9f743860458d72dabd9aef1dc1b77d03c4dcf5fca5868744a9da035a5",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -404,36 +661,36 @@
       "sha256": "eb4ed07078a77f0cd6bc782811cad05980d1122b49c3c4c7f3a6ee33d764a3c1",
       "next": [
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin.tar.gz",
-          "sha256": "27c9b306337e6b17662b416534e75bb69f145b02a3eec14f16f2302ee517ce88",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.5.0/ps5-wake-plugin.tar.gz",
+          "sha256": "ffaddb39ab5009e8ea0a10ee5627308fc342de9fd14d12a8ac29859366a5d2a0",
           "min_harmony_version": "4.0.0"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-v4-time64.tar.gz",
-          "sha256": "21fcb29362633c064d1d689f118c11d372491553fa83faee19d63401e2ea0ce7",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.5.0/ps5-wake-plugin-v4-time64.tar.gz",
+          "sha256": "4e066db6ea073804206a3e9152b9c8e706c3bc0c3f4718b171db8c0e448bc371",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-linux-arm64.tar.gz",
-          "sha256": "0d357af30f3a9dde2343143bc11640acd60bd31c67596eb296f1ada9b5922351",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.5.0/ps5-wake-plugin-linux-arm64.tar.gz",
+          "sha256": "78fd93831718693e61c32669a821f5ad9b0d9a0c21613080e07554aa15064e27",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-linux-armhf.tar.gz",
-          "sha256": "d21b262b1651c7957d36a45c2e2673349fefd730cc0f11a3eeee31dff00ba70f",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.5.0/ps5-wake-plugin-linux-armhf.tar.gz",
+          "sha256": "8ddeaf0578434be69446ada1f63daa9a0eca6ac4f4af868bce40133f0b36e139",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.3.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.3.0/ps5-wake-plugin-linux-x86_64.tar.gz",
-          "sha256": "b04ecf10c9f2839122e70cb6b7293eea36b0a26e650ac97d30cceb6ed168cfbd",
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/ps5-wake-v1.5.0/ps5-wake-plugin-linux-x86_64.tar.gz",
+          "sha256": "de8441f54a362bae323f8fa8f32bbbf6d8c0c11039c2da83ee15be5b063109bd",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -484,37 +741,116 @@
       }
     },
     {
-      "id": "samsung-tv",
-      "name": "Samsung Smart TV (Tizen)",
-      "version": "1.2.0",
+      "id": "samsung-soundbar",
+      "name": "Samsung Soundbar",
+      "version": "1.0.1",
+      "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, power state, and Wake-on-LAN for PowerOn.",
-      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin.tar.gz",
-      "sha256": "8ee1475b473635e9e46ef6628c1dd7d798c236e1ad1f7c76011681011b794e22",
+      "description": "Control Samsung soundbars over the local network: power, volume, inputs, sound modes, equalizer and woofer, as far as the model offers them, with the state for the Hub.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-soundbar",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-soundbar-v1.0.1/samsung-soundbar-plugin.tar.gz",
+      "sha256": "49f6d20f41c4e97586bc4a7fa648099c2151c3b9c1f407b36adc275a61e2e405",
       "next": [
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-v4-time64.tar.gz",
-          "sha256": "9aa79a4d0ac2ed94725d80f72c0dafb311ce12e6d1ddb23745aa1d44f8af969e",
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-soundbar-v1.0.1/samsung-soundbar-plugin-v4-time64.tar.gz",
+          "sha256": "3dd2a4af53f9b4f9135d3a928bdcc9af41cecbe27005b8898d972510924730ee",
+          "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-arm64.tar.gz",
-          "sha256": "f53aa4272fface11f14f6d8816b5c44da85ea4ae4c0821ed39171dd9a14d2951",
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-soundbar-v1.0.1/samsung-soundbar-plugin-linux-arm64.tar.gz",
+          "sha256": "51af0a53f3f9a2c0b168b362bdc021bce8e5cfb4d93e249aa192b8c7b26dd837",
+          "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-armhf.tar.gz",
-          "sha256": "abc368cf6e7ef310225075cc6359eaafe2b79e89a1e59f0bed03b5aadf77f253",
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-soundbar-v1.0.1/samsung-soundbar-plugin-linux-armhf.tar.gz",
+          "sha256": "1f79248a5bd0362dd6064d131a81236d5adffb919d6298fb28344979f59ddab5",
+          "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.2.0/samsung-tv-plugin-linux-x86_64.tar.gz",
-          "sha256": "ea8a1ab339aef6ade9452baf4dd9bd0e38421b155e6282d04b2644e7cfdaaf8f",
+          "version": "1.0.1",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-soundbar-v1.0.1/samsung-soundbar-plugin-linux-x86_64.tar.gz",
+          "sha256": "c86b93e548ccfd29b92b1c8d87373679f935b6f64acc162e032878601177f12b",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "samsungsoundbar",
+        "display_name": "Samsung Soundbar"
+      }
+    },
+    {
+      "id": "samsung-tv",
+      "name": "Samsung Smart TV (Tizen)",
+      "version": "1.4.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, volume, power state, Wake-on-LAN for PowerOn, and with IP Control direct inputs, picture, sound and speaker.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.4.0/samsung-tv-plugin.tar.gz",
+      "sha256": "8dc623c81a14af88f157a88152ee625a290f081dfacfecd88078e67980a934e0",
+      "next": [
+        {
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin.tar.gz",
+          "sha256": "c5d7247f4952299f6e3f4b7e3094425f63f80b7493664bf22ab9cef5641906e1",
+          "min_harmony_version": "4.0.0"
+        },
+        {
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.4.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "sha256": "c9f388e81f51fd43a89d5be75d980e7ee6f35a214fc1aecb4412d07a20440bb6",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "sha256": "6c73042a76a5c75763485e67b649f6c893ace6142d450e164c10d82c4c9a504c",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.4.0/samsung-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "5aea30a5c12274585836bfbdccbee268f647b3236a7340d67e8d1b122fbefc5d",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "7981e282eb714e6a2a6c9bed7b2132c1b6d6cfc1ea884b08665da811923e3a0e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.4.0/samsung-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "c7f986441802357f00a19890a9843478eaf13c701e6e23025bdc822c5b1cd194",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "417b9a8b898f02dce3944e2f8993b09587472dcc4236ff6fa8e46bae724d4d04",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.4.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.4.0/samsung-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "14d1acb587381d7532249e1480b996d451b0df62ea6c6f1240d5b9970561d6ca",
+          "platform": "linux-x86_64"
+        },
+        {
+          "version": "1.5.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "e99b1301c78f483a07a898ff33bbff679663766d3d912839407140d2c03c41bc",
+          "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
       ],
@@ -571,39 +907,39 @@
     {
       "id": "sonos-upnp",
       "name": "Sonos (UPnP)",
-      "version": "0.1.0",
+      "version": "0.1.3",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Control Sonos speakers (S1 and S2) over their local UPnP control: volume that ramps while the key is held, play, pause, skip and seek, My Sonos favourites, line-in and TV, grouping, shuffle, repeat, sleep timer, bass, treble, loudness, night mode and speech enhancement. Finds a room by name and sends each command to the right speaker of its group.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sonos-upnp",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin.tar.gz",
-      "sha256": "82644dd2154b6214053ec0152ddbfa2d309017d57bea82d1308d1ee42d0ad498",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin.tar.gz",
+      "sha256": "d8fdd72acc14609c40a5c6bef1c3fd37094d50d396200cb7ff85613747664371",
       "next": [
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-v4-time64.tar.gz",
-          "sha256": "09db40c4630df0ba3e0b9b12d6d69c7d4ea3ff8395e1636fe1e46b32379b3d7f",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-v4-time64.tar.gz",
+          "sha256": "7e014a83168e3b2f7519ab4235af94d89a3e2799338b20f79833bb9d921f2a8f",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-arm64.tar.gz",
-          "sha256": "c9a00f502ab9893c7e4c37c4ff6bc059e50cd7972146d5fb121c16bd29296331",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-linux-arm64.tar.gz",
+          "sha256": "9f207e9b0a140b166ac3e0805fad62c7273065ef67d89428f1785a39ba9c5d27",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-armhf.tar.gz",
-          "sha256": "01bf12b2d87de2695c6886ef5e934b27a83350e62756849108ffc4ebc47084d2",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-linux-armhf.tar.gz",
+          "sha256": "d07fdf15727f3beda2b52d3b8c043ab84bb490afe88c4167f3a978344f675918",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "0.1.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.0/sonos-upnp-plugin-linux-x86_64.tar.gz",
-          "sha256": "32fd997058d5100903c6f02088922d876d240b8b685ff6adb2fc317d4516ad20",
+          "version": "0.1.3",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-linux-x86_64.tar.gz",
+          "sha256": "699da562d6c6d2dfdf19b41d60c27fb15fbf8a447f433faed3409cf696495c47",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -614,37 +950,82 @@
       }
     },
     {
-      "id": "sony-bravia",
-      "name": "Sony Bravia TV",
-      "version": "1.0.1",
+      "id": "sony-audio",
+      "name": "Sony Audio Receiver (AVR)",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control Sony Bravia TVs (2013 and later) with their IP control API and a pre-shared key: every remote key, power on and off, HDMI inputs, text, and Wake-on-LAN.",
-      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-bravia",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin.tar.gz",
-      "sha256": "56bc952a3922806c5bd5a9f9bffc419ab50c04fd55dcebdc590039884661d38c",
+      "description": "Two-way local network control, Wake-on-LAN, and SSDP auto-discovery for Sony Audio Control API receivers, soundbars, and speakers (STR-AN1000, TA-AN1000, STR-AZ, STR-DN, HT-A, HT-ST, HT-Z, HT-G, SRS).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-audio",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin.tar.gz",
+      "sha256": "da5484f252c1e6ff8f0ad7fe9dab0cae62138bafc44b12fbf3fd148244946f2a",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-v4-time64.tar.gz",
-          "sha256": "1c85237ab310f2e598356f042bbebc0a1fe7978be9db917a28b2b0b60d38ec04",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-v4-time64.tar.gz",
+          "sha256": "3699b5c699c34d7493e8a1b756ad8a2290b108a27f553700e294a351be471d41",
+          "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-arm64.tar.gz",
-          "sha256": "9ca47194e1470e9f46464e3df8e849bc58fedc6031946891316dc1b90db28eaa",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-arm64.tar.gz",
+          "sha256": "4726b8f98b357060704796e3326c526dff64b92f2d877a5bdcfc8667a6832735",
+          "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-armhf.tar.gz",
-          "sha256": "dfc328f85743eb4faef8e994b797baf650890b581d04fd7521f1bba41436cf4a",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-armhf.tar.gz",
+          "sha256": "a81e026a38a0a2c128eef7d69bc1fd1c5e57d33f639bd9cad9ae7c3346e9bc70",
+          "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.0.1/sony-bravia-plugin-linux-x86_64.tar.gz",
-          "sha256": "225090e1e31ae1d4a5b68b323a883fd7f667db708c78f58440ec051d18c9f17c",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-audio-v1.0.0/sony-audio-plugin-linux-x86_64.tar.gz",
+          "sha256": "acc51bb2ef3e589a2e114a4ee573d164d460814a0f3fc1a89dbabd6b7f87301d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "sonyaudio",
+        "display_name": "Sony Audio Receiver / Soundbar"
+      }
+    },
+    {
+      "id": "sony-bravia",
+      "name": "Sony Bravia TV",
+      "version": "1.1.0",
+      "author": "Harmony-NG Community",
+      "description": "Control Sony Bravia TVs (2013 and later) with their IP control API and a pre-shared key: every remote key, power on and off, HDMI inputs, text, and Wake-on-LAN.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sony-bravia",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin.tar.gz",
+      "sha256": "a04678c014387fdf1ddd79411c433523c54c815b4871c3f22bc03b9b332ef261",
+      "next": [
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-v4-time64.tar.gz",
+          "sha256": "0633680e621389a1396cfb41f37076e13596137320af084cdc255dd66e6bdd3c",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-linux-arm64.tar.gz",
+          "sha256": "c5b48bba8a273853df76f1591fc72030701885d1a063159649dd45fbec08a190",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-linux-armhf.tar.gz",
+          "sha256": "9d4c0e454a43d199ca907cee6708639c6ba31d96d15f7f46a07240864056188f",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sony-bravia-v1.1.0/sony-bravia-plugin-linux-x86_64.tar.gz",
+          "sha256": "3fc57090d4ad0f89004cf9d0132d1bd097724011f48ccbbd8be1b0af33361dac",
           "platform": "linux-x86_64"
         }
       ],
@@ -664,36 +1045,36 @@
       "sha256": "286fc1e20942149dd201f60acce35eb5a8214896daeca8f522ac57b3ce5a88c0",
       "next": [
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin.tar.gz",
-          "sha256": "4d9ab87f068f31d7d6ad794e4a16098b11ff6f7b4ef8c56c709f672d9f3a7b3f",
+          "version": "1.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.3.0/switch2-wake-plugin.tar.gz",
+          "sha256": "ff373e01a2ad2ab2d5ebf299576a2e003e554f3b64cbfe7a29a2c93046399d48",
           "min_harmony_version": "4.0.0"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-v4-time64.tar.gz",
-          "sha256": "b65eaa671a82b3d03339c8c9981283dc229fe49130ec8c98a8d34ca973e1bdac",
+          "version": "1.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.3.0/switch2-wake-plugin-v4-time64.tar.gz",
+          "sha256": "7cc0a81defc77b4055b11966cd798f553e9ebc6cfbbdc926bb41b92ae472d902",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-linux-arm64.tar.gz",
-          "sha256": "00da8759cfda90be12b50c8c43a3ed24b3617155b520c9e291d6685af07b05f5",
+          "version": "1.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.3.0/switch2-wake-plugin-linux-arm64.tar.gz",
+          "sha256": "e882c9ed160d670004c97939e3c5fc649487f4af5597c06075b96da2fa3d7d76",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-linux-armhf.tar.gz",
-          "sha256": "56e90954b1ec83c4ec41c69ad047fe174ae3cb1294deaf3fc8293275e857cedc",
+          "version": "1.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.3.0/switch2-wake-plugin-linux-armhf.tar.gz",
+          "sha256": "c2b1054455290ea3b3b853f99472463e29f6a89d919a17316fc4e97fee0d66ff",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.2.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.2.0/switch2-wake-plugin-linux-x86_64.tar.gz",
-          "sha256": "f75b1e472efb39a7f506128992809a8efcf573cf1148ea6c7343dc79b586436c",
+          "version": "1.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/switch2-wake-v1.3.0/switch2-wake-plugin-linux-x86_64.tar.gz",
+          "sha256": "ee6c51c86bea18910b27d8f21a24be459928efc39e94f1d086cf96007b448f7c",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -704,43 +1085,223 @@
       }
     },
     {
-      "id": "wol",
-      "name": "Wake-on-LAN",
-      "version": "1.0.1",
-      "author": "Harmony-NG Community",
-      "description": "Turn on PCs, NAS, TVs and consoles with Wake-on-LAN. Add a Wake-on-LAN device, or give any device a command with keyCode PLUGIN:wol:<MAC>.",
-      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wol",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin.tar.gz",
-      "sha256": "d6f9cff38c531a6749fa7df40d4b55a30fb122d92c15e4a15422f030c4b95e49",
+      "id": "weather",
+      "name": "Weather",
+      "version": "1.0.0",
+      "min_harmony_version": "4.1.0",
+      "author": "guyp2k",
+      "description": "The weather of a town from Open-Meteo (free, no account), for the Weather app on the touchscreen remotes: now, the next 6 hours and the next 5 days. The Hub sends the town's rounded position to open-meteo.com four times an hour.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/weather",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/weather-v1.0.0/weather-plugin.tar.gz",
+      "sha256": "9adf94e882cbbb6892fab4b930818bf9b3576c5952b9db01af13ab68592447c3",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-v4-time64.tar.gz",
-          "sha256": "2c40a4f72074ba76dc9becf79ef6f6dd5beba88accc618af693467ad415e9a34",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/weather-v1.0.0/weather-plugin-v4-time64.tar.gz",
+          "sha256": "8893ca397964aaea6d42eb0cdf60063a64a89844a402999eda1b4aec64a2e3a3",
+          "min_harmony_version": "4.1.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-linux-arm64.tar.gz",
-          "sha256": "b7e9385b9d60bc4bd7b9b1ff997bd9994a3f83dc63adaeb1d0335b6972b5a3d8",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/weather-v1.0.0/weather-plugin-linux-arm64.tar.gz",
+          "sha256": "5fa1d70532fa8f1a9c4b8709aecf283d1f063f7d034ef4fd64c05f62e20e2b43",
+          "min_harmony_version": "4.1.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-linux-armhf.tar.gz",
-          "sha256": "6c9968142c5d15d3e4d6543ae28236cc15985546dc18f73fadb583d557b6411f",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/weather-v1.0.0/weather-plugin-linux-armhf.tar.gz",
+          "sha256": "b11ad208f73cf8833a3fe868d7a19d59dc4d671e648da2411b993dbb82c6771b",
+          "min_harmony_version": "4.1.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.0.1/wol-plugin-linux-x86_64.tar.gz",
-          "sha256": "83dcb675261afac652a21bb650d326a3dbbbc43fedc41542356d86252861d4f2",
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/weather-v1.0.0/weather-plugin-linux-x86_64.tar.gz",
+          "sha256": "d68a605ee6c11719f99a7a2a32eb5fff7fde2cb07ec3325f9a34c7026c6a7393",
+          "min_harmony_version": "4.1.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "weather",
+        "display_name": "Weather"
+      }
+    },
+    {
+      "id": "wiim",
+      "name": "WiiM / LinkPlay",
+      "version": "0.1.4",
+      "min_harmony_version": "4.0.0",
+      "author": "derFrink",
+      "description": "WiiM streamers and speakers (Mini, Pro, Amp, Ultra, Sound, ...) and other LinkPlay devices over their local HTTP API: play, pause, skip, volume that steps while a key is held, mute, presets 1-12, inputs, and the device's state (playing, volume, mute, source; title, artist, album and position on Harmony-NG 4.1.0 and later).",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wiim",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.4/wiim-plugin.tar.gz",
+      "sha256": "a2c377c68858c78667fad81343d193302e52cfb34c7dc6d7cffab11664f2acb1",
+      "next": [
+        {
+          "version": "0.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.4/wiim-plugin-v4-time64.tar.gz",
+          "sha256": "3b253e3eca9efb951ed60f6b2565d1f2a079f7a59ac63fcb049e022b7cb7e5ce",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.4/wiim-plugin-linux-arm64.tar.gz",
+          "sha256": "36156345326818d2d1f02572a4f00b46ef79760cb9fdb4b5af13500bd210a43d",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.4/wiim-plugin-linux-armhf.tar.gz",
+          "sha256": "ab0ab1415d0ef305e15994e9b35cc592f7bac01dcb2f84ff427fc18967db9a6c",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.4",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wiim-v0.1.4/wiim-plugin-linux-x86_64.tar.gz",
+          "sha256": "69ac10eb3794387206e6bcbfd6d20d005a2b292cb4ac4ea153a8461af6367614",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "wiim",
+        "display_name": "WiiM / LinkPlay Streamer"
+      }
+    },
+    {
+      "id": "wol",
+      "name": "Wake-on-LAN",
+      "version": "1.1.0",
+      "author": "Harmony-NG Community",
+      "description": "Turn on PCs, NAS, TVs and consoles with Wake-on-LAN. Add a Wake-on-LAN device, or give any device a command with keyCode PLUGIN:wol:<MAC>.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/wol",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.1.0/wol-plugin.tar.gz",
+      "sha256": "751c930967a9d0e73b5905b7866ef53c815b212c027818dbfd5138ee703a7a60",
+      "next": [
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.1.0/wol-plugin-v4-time64.tar.gz",
+          "sha256": "54510dc2accbff31f20533ad72b153807f08a9c728d46d073ed9a9a91e3f0d39",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.1.0/wol-plugin-linux-arm64.tar.gz",
+          "sha256": "4919446de6f5b8123ee5f2b9ef2d48c173cebfc341df18fc82aa7b4a9f08914b",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.1.0/wol-plugin-linux-armhf.tar.gz",
+          "sha256": "ddb18ad2f8de7494aceccbe7737b6038d5f7d38cce0d616b50c38c85b5979f6e",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/wol-v1.1.0/wol-plugin-linux-x86_64.tar.gz",
+          "sha256": "bad1385fa96f6870a0561801e41c8e3a7bd85c4453b80e336311cca137128caa",
           "platform": "linux-x86_64"
         }
       ],
       "device_definition": {
         "device_type": "wol",
         "display_name": "Wake-on-LAN Device"
+      }
+    },
+    {
+      "id": "xbox",
+      "name": "Xbox",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Xbox consoles over the local network, without a Microsoft account: whether the console is on, the running app, and media keys. Power and the controller buttons stay on infrared: a sleeping console takes no command over the network.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/xbox",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin.tar.gz",
+      "sha256": "2bc3db62807cd7a8127ef2c9d84aca9047599bcdff527617fcdd7a9145e32563",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-v4-time64.tar.gz",
+          "sha256": "204395c45b3c0746162b94f4c4948c095daca925eab3d50db8d99a52282c8853",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-linux-arm64.tar.gz",
+          "sha256": "76be5485514eb0d760ef54d32258c04e7a2b5c0d6be6d85073f0e83e49fedf2f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-linux-armhf.tar.gz",
+          "sha256": "56eb1ebc35f239ecf0c4b3f17c10d6946abc55a9d610d59724463a130fa464c6",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/xbox-v0.1.0/xbox-plugin-linux-x86_64.tar.gz",
+          "sha256": "4fca5f149f6ba18d863aca5bdc02f1aae267984b05e65d0817fe4d1cc57fd55e",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "xbox",
+        "display_name": "Xbox"
+      }
+    },
+    {
+      "id": "yamaha-musiccast",
+      "name": "Yamaha MusicCast Receiver",
+      "version": "1.0.0",
+      "min_harmony_version": "4.0.0",
+      "author": "Harmony-NG Community",
+      "description": "Two-way local network control for Yamaha MusicCast receivers, soundbars, and speakers (RX-V, RX-A Aventage, TSR, WXA/WXC): YXC JSON REST with native UDP push events, NetUSB playback state, multi-zone, Wake-on-LAN, and SSDP discovery.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/yamaha-musiccast",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin.tar.gz",
+      "sha256": "27cdba8d214ec4e0d0fd678e5dece7abe36d7687f91aae20d66721ed8180c80a",
+      "next": [
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-v4-time64.tar.gz",
+          "sha256": "5fd34c122e3bfce69791e58383cd41199f28656ac78ddec6953d53cf2132f85d",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-arm64.tar.gz",
+          "sha256": "51ca21ade2acb49b88016de54696a1c8337f3e58d0a57907d8cb0723221446bd",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-armhf.tar.gz",
+          "sha256": "0287ef4ecd8a487efff8505304fd95fe0b27cecf1a8baafa04c4489ef1c69a6f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "1.0.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/yamaha-musiccast-v1.0.0/yamaha-musiccast-plugin-linux-x86_64.tar.gz",
+          "sha256": "aef54b3225390595c55fb08c0dac6fbfe5337f1cf8efb62d10ba55beec0cf91f",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "yamahamusiccast",
+        "display_name": "Yamaha MusicCast Receiver / Soundbar"
       }
     }
   ]

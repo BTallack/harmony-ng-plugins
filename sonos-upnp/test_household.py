@@ -340,7 +340,7 @@ try:
     p.send('Favorite:', config=room)
     check('Favorite: with no name -> logged, no Browse', settle() == {} and p.logged('needs a name'))
     p.send('Join:', config=room)
-    check('Join: with no room -> logged, nothing sent', settle() == {} and p.logged('Join: needs a name'))
+    check('Join: with no room -> logged, nothing sent', settle() == {} and p.logged('Join: refused: it needs a name'))
     p.send("Favorite:sam's mix", config=room)
     check('favourite typed with a plain apostrophe -> found', settle().get('Living Room') == ['SetAVTransportURI', 'Play'])
     p.send('Favorite:Long One', config=room)

@@ -16,6 +16,9 @@
  * source, plus optional media metadata: title, artist, album, elapsed, duration) and reported to
  * the Hub (docs/API.md 13.4). Any key press interrupts such a read.
  *
+ * Replies: each command with an id is answered once, ok when it is queued. A speaker known to be
+ * away is still tried (it may be back), and the answer then waits for how that goes.
+ *
  * One poll() loop, one non-blocking request at a time: the receive loop never waits on the
  * network. Nothing is written to flash. */
 #define _GNU_SOURCE /* strcasestr: before the first include */
@@ -49,6 +52,11 @@
 #ifndef STATE_HEARTBEAT_MS
 #define STATE_HEARTBEAT_MS 25000 /* a report at least this often: the Hub wants one every 30 s */
 #endif
+#ifndef HELD_MS
+#define HELD_MS 1800 /* a reply waits this long for a speaker that was away: the Hub waits 2 s for it */
+#endif
+#define LOOKUP_MS 500 /* a host name's lookup: keys wait meanwhile */
+#define LOOKUP_RETRY_MS 5000 /* a name with no address yet: looked up again after this */
 #define STATE_AFTER_KEY_MS 700 /* read again this long after a command */
 #define STATE_COALESCE_MS 2000 /* at most one report in this time */
 #define MAX_STATES 16
@@ -119,10 +127,12 @@ static int s_nm;
 static uint64_t s_topo_at; /* when s_m was read; 0: read it again before the next command */
 /* Per configured host: the speaker's ID and where it was last seen (to find it at a new
  * address), its last known volume (max_volume), until when it goes straight to its address
- * (in no layout), and its host name's lookup (dns_ip empty: failed) */
+ * (in no layout), its host name's lookup (dns_ip empty: never found), and whether it was away when last
+ * asked */
 static struct {
     char host[64], uuid[40], at[16], dns_ip[16];
-    int at_port, vol, vol_group; /* vol_group: vol is the group's (group_volume) */
+    int at_port, vol, vol_group, away; /* vol_group: vol is the group's (group_volume) */
+    int norel;                         /* refuses SetRelativeVolume (error 803, e.g. the Arc's surrounds): volume is read and set */
     uint64_t vol_at, direct_until, dns_until;
 } s_alias[MAX_ALIASES];
 
@@ -522,6 +532,8 @@ static state_t *state_find(const char *id) {
     return NULL;
 }
 
+static int alias_get(const char *host);
+
 /* The read of s_read ended, complete or not */
 static void state_done(void) {
     state_t *d = state_find(s_read.id);
@@ -530,7 +542,9 @@ static void state_done(void) {
     if (!s_read_ok) {
         /* one lost answer is no absence: asked once more before the device counts as away */
         d->due = now + (++d->fails < 2 ? 2000 : 3 * STATE_POLL_MS);
-        if (d->fails < 2 || (d->known && !d->available)) return;
+        if (d->fails < 2) return;
+        s_alias[alias_get(d->job.host)].away = 1; /* no reply here: a waiting key finds out itself */
+        if (d->known && !d->available) return;
         printf("[*] " ID ": state: %s does not answer\n", d->job.host);
         d->known = s_dirty = 1;
         d->available = 0;
@@ -676,23 +690,64 @@ static void inv_done(void) {
 
 /* ---- Queue ---- */
 
-static int push(const job_t *j) {
-    if (s_qlen == QUEUE_LEN) {
-        printf("[-] " ID ": queue full, command dropped\n");
-        return -1;
-    }
-    s_queue[(s_qhead + s_qlen++) % QUEUE_LEN] = *j;
-    return 0;
-}
-
 static int same_dev(const job_t *a, const job_t *b) {
     return strcmp(a->host, b->host) == 0 && a->port == b->port;
+}
+
+/* This and the functions below that take a command: NULL when it was taken, else why not */
+static const char *push(const job_t *j) {
+    if (s_qlen == QUEUE_LEN) return "too many commands waiting";
+    s_queue[(s_qhead + s_qlen++) % QUEUE_LEN] = *j;
+    /* The summed steps go out after the queue: those pressed before j are dropped when it overrides them */
+    int c = j->cmd;
+    if (c == C_SETVOL && same_dev(&s_vol, j) && s_vol.group == j->group) s_vol.arg = 0;
+    if ((c == C_STOP || c == C_NEXT || c == C_PREV || c == C_FAV || c == C_FAV_NAME || c == C_LINEIN || c == C_TV ||
+         c == C_JOIN || c == C_LEAVE) && same_dev(&s_seek, j)) s_seek.arg = 0; /* they were for another track */
+    return NULL;
+}
+
+static int alias_find(const char *host) {
+    for (int i = 0; i < MAX_ALIASES; i++) if (s_alias[i].host[0] && strcmp(s_alias[i].host, host) == 0) return i;
+    return -1;
+}
+
+static int alias_get(const char *host) {
+    int i = alias_find(host);
+    if (i >= 0) return i;
+    for (i = 0; i < MAX_ALIASES && s_alias[i].host[0]; i++) {}
+    if (i == MAX_ALIASES) i = 0; /* shortcut: 16 speakers per plugin, then the first slot is reused */
+    memset(&s_alias[i], 0, sizeof(s_alias[i]));
+    snprintf(s_alias[i].host, sizeof(s_alias[i].host), "%s", host);
+    return i;
+}
+
+/* Replies that wait: commands taken for a speaker that was away */
+static const char AWAY[] = "the speaker does not answer";
+static int s_sock = -1;
+static struct { plg_msg_t m; int port; uint64_t at; } s_held[8];
+static int s_nheld;
+
+/* Sends the held replies of host */
+static void held_reply(const char *host, int ok) {
+    int kept = 0;
+    for (int i = 0; i < s_nheld; i++) {
+        if (strcmp(s_held[i].m.host, host) == 0) plg_reply(s_sock, &s_held[i].m, ok, ok ? NULL : AWAY);
+        else s_held[kept++] = s_held[i];
+    }
+    s_nheld = kept;
+}
+
+/* The speaker set as host answered, or not */
+static void answered(const char *host, int ok) {
+    s_alias[alias_get(host)].away = !ok;
+    held_reply(host, ok);
 }
 
 /* The speaker of j does not answer: drop what waits for it (no late burst when it is back),
  * keep the commands of other speakers */
 static void drop_for(const job_t *j) {
     if (j->cmd == C_STATE) return; /* only a state read: the next command finds out itself */
+    answered(j->host, 0);
     job_t keep[QUEUE_LEN];
     int n = 0, kept = 0;
     for (int i = 0; i < s_qlen; i++) {
@@ -709,22 +764,19 @@ static void drop_for(const job_t *j) {
     printf("[-] " ID ": %s not answering, %d waiting command(s) for it dropped\n", j->host, n);
 }
 
+/* A reply waited HELD_MS: refused, so what still waits for that speaker is dropped. Only the
+ * command in flight goes on: it may find the speaker at a new address. */
+static void held_expire(void) {
+    while (s_nheld && plg_mono_ms() - s_held[0].at >= HELD_MS) {
+        job_t j;
+        memset(&j, 0, sizeof(j));
+        snprintf(j.host, sizeof(j.host), "%s", s_held[0].m.host);
+        j.port = s_held[0].port;
+        drop_for(&j);
+    }
+}
+
 /* ---- Group layout ---- */
-
-static int alias_find(const char *host) {
-    for (int i = 0; i < MAX_ALIASES; i++) if (s_alias[i].host[0] && strcmp(s_alias[i].host, host) == 0) return i;
-    return -1;
-}
-
-static int alias_get(const char *host) {
-    int i = alias_find(host);
-    if (i >= 0) return i;
-    for (i = 0; i < MAX_ALIASES && s_alias[i].host[0]; i++) {}
-    if (i == MAX_ALIASES) i = 0; /* shortcut: 16 speakers per plugin, then the first slot is reused */
-    memset(&s_alias[i], 0, sizeof(s_alias[i]));
-    snprintf(s_alias[i].host, sizeof(s_alias[i].host), "%s", host);
-    return i;
-}
 
 static member_t *by_uuid(const char *uuid) {
     for (int i = 0; i < s_nm; i++) if (uuid[0] && strcmp(s_m[i].uuid, uuid) == 0) return &s_m[i];
@@ -829,12 +881,12 @@ static int resolve_direct(const job_t *j) {
     char ip[16];
     if (is_ip(j->host)) {
         snprintf(ip, sizeof(ip), "%.15s", j->host);
-    } else { /* a host name: looked up once per layout period, found or not */
+    } else { /* a host name: looked up once per layout period */
         int a = alias_get(j->host);
         if (s_alias[a].dns_until <= plg_mono_ms()) {
-            /* shortcut: a blocking getaddrinfo, at most every 30 s per host name */
-            if (plg_resolve_ipv4_text(j->host, s_alias[a].dns_ip) != 0) s_alias[a].dns_ip[0] = '\0';
-            s_alias[a].dns_until = plg_mono_ms() + TOPO_MAX_AGE_MS;
+            if (plg_lookup(j->host, ip, LOOKUP_MS) == 0) /* else the last known address stays */
+                snprintf(s_alias[a].dns_ip, sizeof(s_alias[a].dns_ip), "%s", ip);
+            s_alias[a].dns_until = plg_mono_ms() + (s_alias[a].dns_ip[0] ? TOPO_MAX_AGE_MS : LOOKUP_RETRY_MS);
         }
         if (!s_alias[a].dns_ip[0]) return -1;
         snprintf(ip, sizeof(ip), "%s", s_alias[a].dns_ip);
@@ -852,7 +904,7 @@ static void req_close(void) {
     s_req.fd = -1;
 }
 
-/* Starts a SOAP request to ip:port. -1 when it could not start (logged). */
+/* Starts a SOAP request to ip:port. -1 when it could not connect, -2 when it is too large (logged). */
 static int request(const char *ip, int port, int svc, const char *action, const char *args) {
     struct sockaddr_in sin;
     memset(&sin, 0, sizeof(sin));
@@ -875,7 +927,7 @@ static int request(const char *ip, int port, int svc, const char *action, const 
                        s_svc[svc].path, ip, port, sv, action, b, s_body);
     if (n < 0 || (size_t)n >= sizeof(s_out)) {
         printf("[-] " ID ": %s request too large, not sent\n", action);
-        return -1;
+        return -2;
     }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
@@ -907,6 +959,7 @@ static void job_end(void) {
         state_done();
         return;
     }
+    held_reply(s_job.host, 1); /* it needed no request; a speaker that is away was refused before this */
     for (int i = 0; i < s_nst; i++) /* a command may have changed it */
         if (same_dev(&s_st[i].job, &s_job)) s_st[i].due = plg_mono_ms() + STATE_AFTER_KEY_MS;
 }
@@ -921,11 +974,16 @@ static void soap(int to_coord, int svc, const char *action, const char *fmt, ...
     va_start(ap, fmt);
     int n = vsnprintf(args, sizeof(args), fmt, ap);
     va_end(ap);
-    if (n < 0 || (size_t)n >= sizeof(args) ||
-        request(to_coord ? s_cur.cip : s_cur.pip, to_coord ? s_cur.cport : s_cur.pport, svc, action, args) != 0) {
-        if (n >= 0 && (size_t)n >= sizeof(args)) printf("[-] " ID ": %s arguments too large, not sent\n", action);
-        job_end();
+    int rc = -2;
+    if (n >= 0 && (size_t)n < sizeof(args))
+        rc = request(to_coord ? s_cur.cip : s_cur.pip, to_coord ? s_cur.cport : s_cur.pport, svc, action, args);
+    else printf("[-] " ID ": %s arguments too large, not sent\n", action);
+    if (rc == 0) return;
+    if (rc == -1) { /* as when no answer comes */
+        s_topo_at = 0;
+        drop_for(&s_job);
     }
+    job_end();
 }
 
 static void topo_done(int ok, int no_answer);
@@ -997,6 +1055,7 @@ static void run(void) {
 static void begin_direct(void) {
     if (resolve_direct(&s_job) != 0) {
         if (!is_state()) printf("[-] " ID ": '%s' is not a speaker's address, or a room the Hub can find\n", s_job.host);
+        drop_for(&s_job);
         job_end();
         return;
     }
@@ -1095,6 +1154,7 @@ static void topo_done(int ok, int no_answer) {
     }
     if (!is_ip(s_job.host) && !plg_host_name_ok(s_job.host)) { /* "Living Room": not a host name either */
         if (!is_state()) printf("[-] " ID ": no room named '%s'%s\n", s_job.host, ok ? "" : " (no group layout)");
+        drop_for(&s_job);
         job_end();
         return;
     }
@@ -1287,6 +1347,7 @@ static void state_step(int st, int code, const char *resp) {
 static void step(int code, const char *resp, const char *err) {
     job_t *j = &s_job;
     int st = j->step++;
+    if (st > 0 && code != -1) answered(j->host, 1);
     if (is_state()) {
         if (code == -1) job_end(); /* s_read_ok is not set: away */
         else state_step(st, code, resp);
@@ -1320,6 +1381,20 @@ static void step(int code, const char *resp, const char *err) {
         if ((ec == 401 || ec == 402) && (strstr(s_req.action, "EQ") || strstr(s_req.action, "Loudness"))) {
             printf("[-] " ID ": %s: this speaker does not have it\n", s_req.action);
             job_end();
+            return;
+        }
+        if (j->cmd == C_VOLREL && !j->group && st == 20) { /* Master refused the read: the LF channel */
+            j->step = 21;
+            soap(0, RC, "GetVolume", "<InstanceID>0</InstanceID><Channel>LF</Channel>");
+            return;
+        }
+        if (j->cmd == C_VOLREL && !j->group && st == 1 && ec == 803) {
+            /* Refuses SetRelativeVolume (e.g. the Arc's surrounds): read its volume and set it,
+             * and send it that way from now on */
+            printf("[*] " ID ": this speaker refuses SetRelativeVolume, reading and setting its volume\n");
+            s_alias[alias_get(j->host)].norel = 1;
+            j->step = 20;
+            soap(0, RC, "GetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>");
             return;
         }
         printf("[-] " ID ": %s answered HTTP %d%s%s\n", s_req.action, code, e[0] ? ", UPnP error " : "", e);
@@ -1360,10 +1435,37 @@ static void step(int code, const char *resp, const char *err) {
             if (j->group) {
                 j->step = 10; /* Sonos scales each speaker from a snapshot of the group volume */
                 soap(1, GRC, "SnapshotGroupVolume", "<InstanceID>0</InstanceID>");
+            } else if (s_alias[a].norel) { /* known to refuse SetRelativeVolume */
+                j->step = 20;
+                soap(0, RC, "GetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>");
             } else {
                 soap(0, RC, "SetRelativeVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel>"
                      "<Adjustment>%ld</Adjustment>", j->arg);
             }
+            return;
+        }
+        if (st == 20 || st == 21) { /* the volume read: set it plus the step, within 0 and max_volume */
+            n = tag_long(resp, "CurrentVolume", -1);
+            if (n < 0 || n > 100) {
+                printf("[-] " ID ": the volume could not be read\n");
+                job_end();
+                return;
+            }
+            n += j->arg;
+            if (n > j->maxvol) n = j->maxvol;
+            if (n < 0) n = 0;
+            j->arg = n; /* the volume set, for the log */
+            j->step = 22;
+            soap(0, RC, "SetVolume", "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>%ld"
+                 "</DesiredVolume>", n);
+            return;
+        }
+        if (st == 22) {
+            printf("[*] " ID ": volume -> %ld\n", j->arg);
+            s_alias[a].vol = (int)j->arg;
+            s_alias[a].vol_group = 0;
+            s_alias[a].vol_at = plg_mono_ms();
+            job_end();
             return;
         }
         if (st == 10) {
@@ -1784,9 +1886,10 @@ static void req_step(short revents) {
 /* ---- Datagrams ---- */
 
 /* Adds d to the summed steps acc (volume or seek) for the speaker of j */
-static void add(job_t *acc, const job_t *j, int cmd, long d) {
+static const char *add(job_t *acc, const job_t *j, int cmd, long d) {
     if (acc->arg && !same_dev(acc, j)) {
-        push(acc); /* steps still owed to another speaker go out as they are */
+        const char *why = push(acc); /* steps still owed to another speaker go out as they are */
+        if (why) return why;
         acc->arg = 0;
     }
     long sum = acc->arg + d;
@@ -1795,15 +1898,80 @@ static void add(job_t *acc, const job_t *j, int cmd, long d) {
     acc->since = since;
     acc->cmd = cmd;
     acc->arg = sum;
+    return NULL;
 }
 
 /* A held Rewind/FastForward ends (release, another press, or no frame for a while): it skips
  * track unless it scanned */
-static void scan_end(void) {
-    if (s_scan.active && !s_scan.scanned) push(&s_scan.skip);
+static const char *scan_end(void) {
+    int skip = s_scan.active && !s_scan.scanned;
     s_scan.active = 0;
+    return skip ? push(&s_scan.skip) : NULL;
 }
 
+static const char *run_command(const char *buf, const plg_msg_t *m) {
+    if (m->stale) return "the repeat waited too long";
+    if (!m->command[0]) return "no command";
+    if (!m->host[0]) return "the device needs its speaker's IP address or room name";
+    int a = alias_find(m->host);
+    if (a >= 0 && s_alias[a].away && s_nheld == sizeof(s_held) / sizeof(s_held[0])) return AWAY;
+    job_t j;
+    memset(&j, 0, sizeof(j));
+    snprintf(j.host, sizeof(j.host), "%s", m->host);
+    j.port = (int)plg_json_num(buf, "port", 1400, 1, 65535);
+    j.group = plg_json_true(buf, "group_volume");
+    j.maxvol = (int)plg_json_num(buf, "max_volume", 100, 1, 100);
+    long seek = plg_json_num(buf, "seek_step", 10, 1, 3600);
+
+    int up = plg_streq(m->command, "VolumeUp");
+    if (up || plg_streq(m->command, "VolumeDown")) {
+        if (m->is_release) return NULL;
+        long st = plg_json_num(buf, m->is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
+        return add(&s_vol, &j, C_VOLREL, up ? st : -st);
+    }
+    int fwd = plg_streq(m->command, "SeekForward");
+    if (fwd || plg_streq(m->command, "SeekBack"))
+        return m->is_release ? NULL : add(&s_seek, &j, C_SEEKREL, fwd ? seek : -seek);
+    fwd = plg_streq(m->command, "FastForward");
+    if (fwd || plg_streq(m->command, "Rewind")) {
+        j.cmd = fwd ? C_NEXT : C_PREV;
+        if (m->is_tap) return push(&j);
+        if (m->is_release) return scan_end();
+        if (m->is_press || !s_scan.active) { /* a repeat with no press: its press was lost */
+            scan_end();
+            s_scan.skip = j;
+            s_scan.active = 1;
+            s_scan.scanned = 0;
+        }
+        s_scan.last = plg_mono_ms();
+        if (!m->is_repeat) return NULL;
+        s_scan.scanned = 1;
+        return add(&s_seek, &j, C_SEEKREL, fwd ? seek : -seek);
+    }
+    if (!plg_once(m)) return NULL; /* everything else acts once per button */
+    if (plg_prefix(m->command, "Favorite:") || plg_prefix(m->command, "Join:")) {
+        j.cmd = plg_prefix(m->command, "Favorite:") ? C_FAV_NAME : C_JOIN;
+        snprintf(j.text, sizeof(j.text), "%s", strchr(m->command, ':') + 1);
+        return j.text[0] ? push(&j) : "it needs a name after the colon";
+    }
+    if (plg_streq(m->command, "DefaultVolume")) { /* SetVolume to the device's default_volume setting */
+        j.cmd = C_SETVOL; /* 20, the manifest's default: a device added before 0.1.3 has no value */
+        j.arg = plg_json_num(buf, "default_volume", 20, 0, 100);
+        return push(&j);
+    }
+    for (int i = 0; s_names[i].name; i++) {
+        if (!plg_streq(m->command, s_names[i].name)) continue;
+        j.cmd = s_names[i].cmd;
+        j.arg = s_names[i].arg == VAL ? m->value : s_names[i].arg;
+        if (j.cmd == C_SETVOL) j.arg = j.arg < 0 ? 0 : j.arg > 100 ? 100 : j.arg;
+        if (j.cmd == C_SLEEP) j.arg = j.arg < 0 ? 0 : j.arg > 1439 ? 1439 : j.arg; /* Sonos refuses 24:00:00 */
+        if (j.cmd == C_FAV && j.arg < 1) return "it needs a number from 1";
+        return push(&j);
+    }
+    return "unknown command";
+}
+
+/* One datagram. Every command is answered here, for a sequence step with stopOnError. */
 static void handle(const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
@@ -1815,74 +1983,16 @@ static void handle(const char *buf) {
         push(&d);
         return;
     }
-    if (m.stale || !m.command[0] || !m.host[0]) return;
-    job_t j;
-    memset(&j, 0, sizeof(j));
-    snprintf(j.host, sizeof(j.host), "%s", m.host);
-    j.port = (int)plg_json_num(buf, "port", 1400, 1, 65535);
-    j.group = plg_json_true(buf, "group_volume");
-    j.maxvol = (int)plg_json_num(buf, "max_volume", 100, 1, 100);
-    long seek = plg_json_num(buf, "seek_step", 10, 1, 3600);
-
-    int up = plg_streq(m.command, "VolumeUp");
-    if (up || plg_streq(m.command, "VolumeDown")) {
-        if (m.is_release) return;
-        long st = plg_json_num(buf, m.is_repeat ? "hold_step" : "volume_step", 2, 1, 100);
-        add(&s_vol, &j, C_VOLREL, up ? st : -st);
-        return;
+    const char *why = run_command(buf, &m);
+    if (why && !m.is_repeat && m.command[0]) printf("[-] " ID ": %s refused: %s\n", m.command, why);
+    int a = why || !m.id[0] ? -1 : alias_find(m.host);
+    if (a >= 0 && s_alias[a].away) { /* run_command saw that there is room */
+        s_held[s_nheld].m = m;
+        s_held[s_nheld].port = (int)plg_json_num(buf, "port", 1400, 1, 65535);
+        s_held[s_nheld++].at = plg_mono_ms();
+    } else {
+        plg_reply(s_sock, &m, !why, why);
     }
-    int fwd = plg_streq(m.command, "SeekForward");
-    if (fwd || plg_streq(m.command, "SeekBack")) {
-        if (!m.is_release) add(&s_seek, &j, C_SEEKREL, fwd ? seek : -seek);
-        return;
-    }
-    fwd = plg_streq(m.command, "FastForward");
-    if (fwd || plg_streq(m.command, "Rewind")) {
-        j.cmd = fwd ? C_NEXT : C_PREV;
-        if (m.is_tap) {
-            push(&j);
-        } else if (m.is_release) {
-            scan_end();
-        } else {
-            if (m.is_press || !s_scan.active) { /* a repeat with no press: its press was lost */
-                scan_end();
-                s_scan.skip = j;
-                s_scan.active = 1;
-                s_scan.scanned = 0;
-            }
-            if (m.is_repeat) {
-                s_scan.scanned = 1;
-                add(&s_seek, &j, C_SEEKREL, fwd ? seek : -seek);
-            }
-            s_scan.last = plg_mono_ms();
-        }
-        return;
-    }
-    if (!plg_once(&m)) return; /* everything else acts once per button */
-    if (plg_prefix(m.command, "Favorite:") || plg_prefix(m.command, "Join:")) {
-        j.cmd = plg_prefix(m.command, "Favorite:") ? C_FAV_NAME : C_JOIN;
-        snprintf(j.text, sizeof(j.text), "%s", strchr(m.command, ':') + 1);
-        if (!j.text[0]) {
-            printf("[-] " ID ": %s needs a name after the colon\n", m.command);
-            return;
-        }
-        push(&j);
-        return;
-    }
-    for (int i = 0; s_names[i].name; i++) {
-        if (!plg_streq(m.command, s_names[i].name)) continue;
-        j.cmd = s_names[i].cmd;
-        j.arg = s_names[i].arg == VAL ? m.value : s_names[i].arg;
-        if (j.cmd == C_SETVOL) j.arg = j.arg < 0 ? 0 : j.arg > 100 ? 100 : j.arg;
-        if (j.cmd == C_SLEEP) j.arg = j.arg < 0 ? 0 : j.arg > 1439 ? 1439 : j.arg; /* Sonos refuses 24:00:00 */
-        if (j.cmd == C_FAV && j.arg < 1) {
-            printf("[-] " ID ": Favorite needs a number from 1\n");
-            return;
-        }
-        push(&j);
-        return;
-    }
-    printf("[-] " ID ": unknown command '%s'\n", m.command);
 }
 
 /* Nothing in flight and no key held: the state read that is due first */
@@ -1957,17 +2067,23 @@ int main(int argc, char **argv) {
     char path[128];
     int fd = plg_open(argc, argv, ID, path, sizeof(path));
     if (fd < 0) return 1;
+    s_sock = fd;
     char buf[4096];
     const char *hub = getenv("HARMONY_HUB_SOCKET"); /* older firmware takes no reports */
     s_state_on = hub && hub[0];
     while (plg_running) {
         if (s_scan.active && plg_mono_ms() - s_scan.last > SCAN_DEADLINE_MS) scan_end();
         next();
+        held_expire();
         struct pollfd p[4] = {{.fd = fd, .events = POLLIN}, {.fd = -1}, {.fd = -1}, {.fd = -1}};
         int timeout = state_work(fd);
         if (s_scan.active && (timeout < 0 || timeout > SCAN_DEADLINE_MS / 4))
             timeout = SCAN_DEADLINE_MS / 4; /* room for the scan deadline */
         uint64_t now = plg_mono_ms();
+        if (s_nheld) { /* the first is the oldest */
+            int left = s_held[0].at + HELD_MS > now ? (int)(s_held[0].at + HELD_MS - now) : 0;
+            if (timeout < 0 || left < timeout) timeout = left;
+        }
         if (s_req.fd >= 0) {
             p[1].fd = s_req.fd;
             p[1].events = s_req.out_off < s_req.out_len ? POLLOUT : POLLIN;
