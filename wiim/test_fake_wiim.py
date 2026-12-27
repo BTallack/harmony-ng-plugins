@@ -118,8 +118,8 @@ class Wiim:
             return 'unknown command'
         return 'OK'
 
-    def position(self):
-        return self.pos + (int((time.time() - self.pos_at) * 1000) if self.status == 'play' else 0)
+    def position(self, at=None):
+        return self.pos + (int(((at or time.time()) - self.pos_at) * 1000) if self.status == 'play' else 0)
 
     def seek(self, ms):
         self.pos, self.pos_at = ms, time.time()
@@ -178,6 +178,7 @@ def read_hub():
         except OSError:
             return
         if 'reporter' in m:
+            m['_t'] = time.time()  # when it arrived
             reports.append(m)
         elif 'id' in m:
             replies[m['id']] = m
@@ -354,7 +355,8 @@ check('no artist, album, time: null', s and s['artist'] is None and s['album'] i
 reply(send('Play'))
 wiim.meta = {'Title': 'Kaltes Herz', 'Artist': 'Cast of Frozen', 'Album': 'Die Eiskönigin Völlig Unverfroren'}
 wiim.totlen = 105093
-wiim.seek(11981)
+wiim.seek(11500)  # half a second past a whole one: the cut to seconds leaves the check room on both sides
+k_track = len(reports)
 check('a new track: title, artist, album', wait_for(lambda: (last_state() or {}).get('title') == 'Kaltes Herz', 4))
 s = last_state()
 check('UTF-8 text kept', s and s['artist'] == 'Cast of Frozen' and s['album'] == 'Die Eiskönigin Völlig Unverfroren')
@@ -364,7 +366,10 @@ k = len(reports)
 time.sleep(6.5)
 n_smooth = sum(1 for r in reports[k:] for s in r['states'] if s['device'] == '7')
 check('a position that only runs on: heartbeats only (%d reports in 6.5 s)' % n_smooth, n_smooth <= 3)
-check('the heartbeat carries the position as it is now', -4 <= last_state()['elapsed'] - wiim.position() / 1000 <= 1)
+lag = [wiim.position(r['_t']) / 1000 - s['elapsed'] for r in reports[k_track:] for s in r['states']
+       if s['device'] == '7' and s.get('elapsed') is not None]
+check('each report: the position as it is then, cut to seconds once (%s)' % ', '.join('%.2f' % x for x in lag),
+      len(lag) >= 2 and all(-0.05 <= x < 1.05 for x in lag))
 k = len(reports)
 wiim.seek(80000)
 check('a seek is reported soon', wait_for(lambda: any(79 <= s['elapsed'] <= 84 for r in reports[k:] for s in r['states']

@@ -85,8 +85,9 @@ typedef struct {
     const char *playing;
     char app[32];
     char title[HUB_MEDIA_TEXT + 1], artist[HUB_MEDIA_TEXT + 1], album[HUB_MEDIA_TEXT + 1];
-    long elapsed, duration;  /* seconds, -1 not known */
-    uint64_t elapsed_at;     /* when elapsed was read */
+    long elapsed_ms;         /* the position in ms, -1 not known: in seconds only in the report */
+    long duration;           /* seconds, -1 not known */
+    uint64_t elapsed_at;     /* when elapsed_ms was read */
     uint64_t status_at, next_poll;
     /* source switches: quick ones in a row wedge the device's player, so they are spaced out */
     char src_last[128], src_held[128]; /* the last one sent; the one waiting ("" none) */
@@ -405,7 +406,7 @@ static void meta_text(const char *resp, const char *key, char *out, size_t out_s
 
 static void media_clear(wdev_t *d) {
     d->title[0] = d->artist[0] = d->album[0] = '\0';
-    d->elapsed = d->duration = -1;
+    d->elapsed_ms = d->duration = -1;
 }
 
 /* The media fields of a status answer, d->playing already read from it (was: before). 1 when they
@@ -421,18 +422,18 @@ static int read_media(wdev_t *d, const char *resp, const char *was) {
     long total = plg_json_int(resp, "totlen", 0), pos = plg_json_int(resp, "curpos", -1);
     /* a position only for a track with a length: radio and inputs have none, or a running count */
     int timed = playing && strcmp(playing, "idle") != 0 && total > 0 && pos >= 0;
-    long elapsed = timed ? pos / 1000 : -1, duration = timed ? total / 1000 : -1;
+    long elapsed = timed ? pos : -1, duration = timed ? total / 1000 : -1;
     uint64_t now = plg_mono_ms();
     int changed = strcmp(title, d->title) || strcmp(artist, d->artist) || strcmp(album, d->album) || duration != d->duration ||
-                  (elapsed < 0) != (d->elapsed < 0);
+                  (elapsed < 0) != (d->elapsed_ms < 0);
     if (!changed && elapsed >= 0) {
-        long expect = d->elapsed + (was && strcmp(was, "playing") == 0 ? (long)((now - d->elapsed_at) / 1000) : 0);
-        changed = elapsed > expect + 2 || elapsed < expect - 2;
+        long expect = d->elapsed_ms + (was && strcmp(was, "playing") == 0 ? (long)(now - d->elapsed_at) : 0);
+        changed = elapsed > expect + 2000 || elapsed < expect - 2000;
     }
     snprintf(d->title, sizeof(d->title), "%s", title);
     snprintf(d->artist, sizeof(d->artist), "%s", artist);
     snprintf(d->album, sizeof(d->album), "%s", album);
-    d->elapsed = elapsed;
+    d->elapsed_ms = elapsed;
     d->duration = duration;
     d->elapsed_at = now;
     return changed;
@@ -492,9 +493,10 @@ static void report_states(int fd) {
         hub_state_t st = {d->id, d->available, "on", d->volume, d->muted, d->playing, d->app};
         left--;
         if (s_media == 1) {
-            /* the elapsed time as it is now, not as it was at the last read */
-            long el = d->elapsed;
-            if (el >= 0 && d->playing && strcmp(d->playing, "playing") == 0) el += (long)((plg_mono_ms() - d->elapsed_at) / 1000);
+            /* the position as it is now, not as it was at the last read; cut to seconds once, here */
+            long el = d->elapsed_ms;
+            if (el >= 0 && d->playing && strcmp(d->playing, "playing") == 0) el += (long)(plg_mono_ms() - d->elapsed_at);
+            if (el >= 0) el /= 1000;
             hub_state_add_media(&st, &(hub_media_t){d->title, d->artist, d->album, el, d->duration}, (size_t)left * 420);
         } else {
             hub_state_add(&st);
