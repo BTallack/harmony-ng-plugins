@@ -82,6 +82,28 @@ int main(void) {
     assert(build_ascii_command(1, 800, "Volume", 100, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MV80") == 0);
     assert(build_ascii_command(2, 980, "InputCable", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "Z2SAT/CBL") == 0);
 
+    /* Canonical Harmony navigation/menu commands and backward-compatible aliases */
+    assert(build_ascii_command(1, 800, "DirectionUp", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCUP") == 0);
+    assert(build_ascii_command(1, 800, "DirectionDown", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCDN") == 0);
+    assert(build_ascii_command(1, 800, "DirectionLeft", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCLT") == 0);
+    assert(build_ascii_command(1, 800, "DirectionRight", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCRT") == 0);
+    assert(build_ascii_command(1, 800, "Select", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNENT") == 0);
+    assert(build_ascii_command(1, 800, "OK", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNENT") == 0);
+    assert(build_ascii_command(1, 800, "Back", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNRTN") == 0);
+    assert(build_ascii_command(1, 800, "Exit", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNRTN") == 0);
+    assert(build_ascii_command(1, 800, "Menu", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNMEN ON") == 0);
+    assert(build_ascii_command(1, 800, "Setup", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNMEN ON") == 0);
+    assert(build_ascii_command(1, 800, "SetupOff", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNMEN OFF") == 0);
+    assert(build_ascii_command(1, 800, "Options", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNOPT") == 0);
+    assert(build_ascii_command(1, 800, "Option", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNOPT") == 0);
+    assert(build_ascii_command(1, 800, "Info", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNINF") == 0);
+    assert(build_ascii_command(1, 800, "CursorUp", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCUP") == 0);
+    assert(build_ascii_command(1, 800, "CursorDown", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCDN") == 0);
+    assert(build_ascii_command(1, 800, "CursorLeft", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCLT") == 0);
+    assert(build_ascii_command(1, 800, "CursorRight", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNCRT") == 0);
+    assert(build_ascii_command(1, 800, "Enter", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNENT") == 0);
+    assert(build_ascii_command(1, 800, "Return", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MNRTN") == 0);
+
     /* HTTP XML parsing */
     const char *xml = "<item><ZonePower><value>ON</value></ZonePower><MasterVolume><value>-34.5</value></MasterVolume>"
                       "<Mute><value>off</value></Mute><InputFuncSelect><value>BD</value></InputFuncSelect></item>";
