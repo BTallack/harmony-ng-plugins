@@ -51,6 +51,7 @@ typedef struct {
     int on;               /* it is being read */
     int step, vol_step;   /* where the reads are */
     int no_speaker;       /* getTVStates does not say which speaker is used */
+    int mute_read;        /* its mute then, kept back until the speaker is known */
     int refused[M_COUNT];
     uint64_t ipc_at, vol_at, changed; /* the next reads; the last command that may change something */
     uint64_t input_at, read_began, vol_began; /* a read that began before input_at is too old for the input */
@@ -61,6 +62,7 @@ static tv_t s_tvs[MAX_DEVS + 2];
 static void state_clear(tv_t *tv) {
     memset(&tv->st, 0, sizeof(tv->st));
     tv->st.volume = tv->st.muted = tv->st.ipc_volume = tv->st.ipc_muted = -1;
+    tv->mute_read = -1;
     tv->on = tv->step = tv->vol_step = 0;
 }
 
