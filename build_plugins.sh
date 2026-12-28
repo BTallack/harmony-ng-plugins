@@ -17,6 +17,12 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 #              independent binaries), -static is enabled automatically. Override with TOOLCHAIN_BIN,
 #              CROSS_PREFIX, or CC/AR/STRIP/READELF.
 PLATFORM="${PLATFORM:-v4}"
+# PLUGINS: only these, for example PLUGINS="wol xbox" (CI: the ones a change touches). The v4 build
+# then leaves repository.json as it is. Not set, or "all": every plugin.
+PLUGINS="${PLUGINS-all}"
+wants() {
+    case " $PLUGINS " in " all "|*" $1 "*) return 0 ;; *) return 1 ;; esac
+}
 IS_LINUX=0
 case "$PLATFORM" in
     v4) TC_DIRS="mips32--uclibc--stable" ;;   # Bootlin 2017.05 unpacks without its version
@@ -81,6 +87,9 @@ fi
 CFLAGS="-Wall -Os -s -ffunction-sections -fdata-sections -Wl,--gc-sections"
 
 PLUGINS_ROOT="$SCRIPT_DIR"
+for p in $PLUGINS; do
+    [ "$p" = all ] || [ -d "$PLUGINS_ROOT/$p" ] || { echo "[!] PLUGINS: there is no plugin $p" >&2; exit 1; }
+done
 # The toolchain's C library / target decides the platform (as harmony-ng build/compile_all.sh reads
 # it): a wrong TOOLCHAIN_BIN must not give plugins that name the other platform.
 if [ "$IS_LINUX" = 1 ]; then
@@ -168,37 +177,46 @@ else
     BEARSSL_LINK="-I$BEARSSL_DIR/inc -L$BEARSSL_SO_DIR -l:libbearssl.so.0"
 fi
 
-mkdir -p "$OUT/openwebif/bin"
-$CC $CFLAGS -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/openwebif/openwebif.c" -o "$OUT/openwebif/bin/openwebif"
-$STRIP "$OUT/openwebif/bin/openwebif"
+if wants openwebif; then
+    mkdir -p "$OUT/openwebif/bin"
+    $CC $CFLAGS -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/openwebif/openwebif.c" -o "$OUT/openwebif/bin/openwebif"
+    $STRIP "$OUT/openwebif/bin/openwebif"
+fi
 
 # 2. roku-ecp
-echo "[*] Compiling roku-ecp..."
-mkdir -p "$OUT/roku-ecp/bin"
-$CC $CFLAGS "$PLUGINS_ROOT/roku-ecp/roku_ecp.c" -o "$OUT/roku-ecp/bin/roku_ecp"
-$STRIP "$OUT/roku-ecp/bin/roku_ecp"
-echo "[+] roku_ecp binary built: $(ls -lh "$OUT/roku-ecp/bin/roku_ecp" | awk '{print $5}')"
+if wants roku-ecp; then
+    echo "[*] Compiling roku-ecp..."
+    mkdir -p "$OUT/roku-ecp/bin"
+    $CC $CFLAGS "$PLUGINS_ROOT/roku-ecp/roku_ecp.c" -o "$OUT/roku-ecp/bin/roku_ecp"
+    $STRIP "$OUT/roku-ecp/bin/roku_ecp"
+    echo "[+] roku_ecp binary built: $(ls -lh "$OUT/roku-ecp/bin/roku_ecp" | awk '{print $5}')"
+fi
 
 # 3. ps5-wake
-echo "[*] Compiling ps5-wake..."
-mkdir -p "$OUT/ps5-wake/bin"
-$CC $CFLAGS "$PLUGINS_ROOT/ps5-wake/ps5_wake.c" -o "$OUT/ps5-wake/bin/ps5_wake"
-$STRIP "$OUT/ps5-wake/bin/ps5_wake"
-$CC $CFLAGS "$PLUGINS_ROOT/ps5-wake/ps5_page.c" -o "$OUT/ps5-wake/bin/ps5_page"
-$STRIP "$OUT/ps5-wake/bin/ps5_page"
-cp "$PLUGINS_ROOT/ps5-wake/ps5_wake_helper.sh" "$OUT/ps5-wake/bin/ps5_wake_helper.sh"
-chmod +x "$OUT/ps5-wake/bin/ps5_wake_helper.sh"
-echo "[+] ps5_wake binary built: $(ls -lh "$OUT/ps5-wake/bin/ps5_wake" | awk '{print $5}')"
+if wants ps5-wake; then
+    echo "[*] Compiling ps5-wake..."
+    mkdir -p "$OUT/ps5-wake/bin"
+    $CC $CFLAGS "$PLUGINS_ROOT/ps5-wake/ps5_wake.c" -o "$OUT/ps5-wake/bin/ps5_wake"
+    $STRIP "$OUT/ps5-wake/bin/ps5_wake"
+    $CC $CFLAGS "$PLUGINS_ROOT/ps5-wake/ps5_page.c" -o "$OUT/ps5-wake/bin/ps5_page"
+    $STRIP "$OUT/ps5-wake/bin/ps5_page"
+    cp "$PLUGINS_ROOT/ps5-wake/ps5_wake_helper.sh" "$OUT/ps5-wake/bin/ps5_wake_helper.sh"
+    chmod +x "$OUT/ps5-wake/bin/ps5_wake_helper.sh"
+    echo "[+] ps5_wake binary built: $(ls -lh "$OUT/ps5-wake/bin/ps5_wake" | awk '{print $5}')"
+fi
 
 # 4. switch2-wake
-echo "[*] Compiling switch2-wake..."
-mkdir -p "$OUT/switch2-wake/bin"
-$CC $CFLAGS "$PLUGINS_ROOT/switch2-wake/switch2_wake.c" -o "$OUT/switch2-wake/bin/switch2_wake"
-$STRIP "$OUT/switch2-wake/bin/switch2_wake"
-echo "[+] switch2_wake binary built: $(ls -lh "$OUT/switch2-wake/bin/switch2_wake" | awk '{print $5}')"
+if wants switch2-wake; then
+    echo "[*] Compiling switch2-wake..."
+    mkdir -p "$OUT/switch2-wake/bin"
+    $CC $CFLAGS "$PLUGINS_ROOT/switch2-wake/switch2_wake.c" -o "$OUT/switch2-wake/bin/switch2_wake"
+    $STRIP "$OUT/switch2-wake/bin/switch2_wake"
+    echo "[+] switch2_wake binary built: $(ls -lh "$OUT/switch2-wake/bin/switch2_wake" | awk '{print $5}')"
+fi
 
 # 5. Plugins on the shared headers in common/: build_c <dir> <source> <binary> [link flags]
 build_c() {
+    wants "$1" || return 0
     echo "[*] Compiling $1..."
     mkdir -p "$OUT/$1/bin"
     $CC $CFLAGS -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/$1/$2" -o "$OUT/$1/bin/$3" ${4:-}
@@ -241,7 +259,7 @@ for_platform() {
 }
 ONLY_SOME=""
 # hdmi-cec: the Linux HDMI-CEC adapter (/dev/cec0, e.g. a Raspberry Pi's HDMI port); a Hub has none
-if for_platform hdmi-cec; then
+if wants hdmi-cec && for_platform hdmi-cec; then
     build_c hdmi-cec hdmi_cec.c hdmi_cec
     ONLY_SOME="$ONLY_SOME hdmi-cec"
 fi
@@ -257,7 +275,9 @@ can_build_matter() {
     esac
 }
 export SKIPPED_PLUGINS=""
-if can_build_matter; then
+if ! wants harmony-matter; then
+    :
+elif can_build_matter; then
     echo "[*] Compiling harmony-matter (Rust)..."
     mkdir -p "$OUT/harmony-matter/bin"
     PLATFORM="$PLATFORM" sh "$PLUGINS_ROOT/harmony-matter/build.sh" "$OUT/harmony-matter/bin/harmony-matter"
@@ -270,11 +290,13 @@ else
 fi
 
 # 6. android-tv
-echo "[*] Compiling android-tv with the Hub's BearSSL..."
-mkdir -p "$OUT/android-tv/bin"
-$CC $CFLAGS -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/android-tv/android_tv.c" -o "$OUT/android-tv/bin/android_tv" $BEARSSL_LINK
-$STRIP "$OUT/android-tv/bin/android_tv"
-echo "[+] android_tv binary built: $(ls -lh "$OUT/android-tv/bin/android_tv" | awk '{print $5}')"
+if wants android-tv; then
+    echo "[*] Compiling android-tv with the Hub's BearSSL..."
+    mkdir -p "$OUT/android-tv/bin"
+    $CC $CFLAGS -I"$PLUGINS_ROOT/common" "$PLUGINS_ROOT/android-tv/android_tv.c" -o "$OUT/android-tv/bin/android_tv" $BEARSSL_LINK
+    $STRIP "$OUT/android-tv/bin/android_tv"
+    echo "[+] android_tv binary built: $(ls -lh "$OUT/android-tv/bin/android_tv" | awk '{print $5}')"
+fi
 
 # The plugins run on the Linux 6.18 Hub system (shared uClibc-ng, the toolchain's own C library):
 # the stock uClibc 0.9.30 limits (no <ctype.h>, __ctype_*_loc) are gone. (harmony-matter is static
@@ -283,6 +305,7 @@ for b in openwebif/bin/openwebif roku-ecp/bin/roku_ecp ps5-wake/bin/ps5_wake ps5
          sony-bravia/bin/sony_bravia sony-audio/bin/sony_audio sony-theatre-quad/bin/sony_theatre_quad onkyo-eiscp/bin/onkyo_eiscp yamaha-musiccast/bin/yamaha_musiccast denon-avr/bin/denon_avr fire-tv/bin/fire_tv android-adb/bin/android_adb samsung-tv/bin/samsung_tv samsung-soundbar/bin/samsung_soundbar lg-webos/bin/lg_webos ps5-remote/bin/ps5_remote \
          ps5-ava/bin/ps5_ava android-tv/bin/android_tv apple-tv/bin/apple_tv sonos-upnp/bin/sonos_upnp sky-q/bin/skyq wiim/bin/wiim eversolo/bin/eversolo weather/bin/weather music-assistant/bin/music_assistant roon/bin/roon lyrion/bin/lyrion mantelmount-udp/bin/mantelmount_udp xbox/bin/xbox \
          $(for p in ${ONLY_SOME/harmony-matter/}; do ls "$OUT/$p/bin/" | sed "s|^|$p/bin/|"; done); do
+    wants "${b%%/*}" || continue
     # A library other than libc must be in the manifest's requires_libs: the Hub then refuses
     # the install on firmware without it, instead of a plugin that cannot start
     for lib in $($READELF -d "$OUT/$b" | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do
@@ -304,6 +327,7 @@ done
 # not taken from the umask: 0644/0755), so the same binaries always give the same SHA-256.
 mkdir -p "$PLUGINS_ROOT/dist"
 for p in openwebif roku-ecp ps5-wake switch2-wake wol sony-bravia sony-audio sony-theatre-quad onkyo-eiscp yamaha-musiccast denon-avr fire-tv android-adb samsung-tv samsung-soundbar lg-webos ps5-remote ps5-ava android-tv apple-tv sonos-upnp sky-q wiim eversolo weather music-assistant roon lyrion mantelmount-udp xbox $ONLY_SOME; do
+    wants "$p" || continue
     echo "[*] Packaging $p..."
     if [ "$PLATFORM" != v4 ]; then
         # the manifest names the platform: the Hub refuses a plugin of another platform.
@@ -330,6 +354,7 @@ if [ "$PLATFORM" = v4 ]; then
 for m in sorted(glob.glob(os.path.join(sys.argv[1], "*", "manifest.json"))):
     if json.load(open(m, encoding="utf-8-sig")).get("platform") == "any": print(os.path.basename(os.path.dirname(m)))' "$PLUGINS_ROOT")
     for p in $DATA_ONLY; do
+        wants "$p" || continue
         echo "[*] Packaging $p (data only)..."
         python3 -c 'import json,sys; m=json.load(open(sys.argv[1], encoding="utf-8-sig")); sys.exit(0 if m.get("platform") == "any" and not m.get("entrypoint") and not m.get("files") else "data-only plugin: platform any, no entrypoint or files")' \
             "$PLUGINS_ROOT/$p/manifest.json"
@@ -341,8 +366,8 @@ fi
 
 # 8. repository.json from the manifests, with the SHA-256 of each archive just built (for local
 # testing: the release workflow rewrites it from the published release assets). The v4 build
-# writes it: v4-time64 archives in dist/ become release blocks of their entries.
-if [ "$PLATFORM" = v4 ]; then
+# writes it: v4-time64 archives in dist/ become release blocks of their entries. It needs every archive.
+if [ "$PLATFORM" = v4 ] && [ "$PLUGINS" = all ]; then
     python3 "$PLUGINS_ROOT/scripts/gen_repository.py" "$PLUGINS_ROOT" "$PLUGINS_ROOT/dist"
 fi
-echo "=== All plugins compiled and packaged successfully! ==="
+echo "=== Plugins compiled and packaged successfully: ${PLUGINS:-none} ==="
