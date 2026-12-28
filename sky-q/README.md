@@ -42,4 +42,4 @@ fast forward and rewind repeat while held; the others act once.
 ## Build and test
 
 `make test` (host gcc, Python mock box in `tests/mock_skyq.py`); Hub binaries with
-`../build_plugins.sh` (`PLATFORM=v4-time64`, then `v4`).
+`../build_plugins.sh`.

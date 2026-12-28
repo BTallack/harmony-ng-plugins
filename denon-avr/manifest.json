@@ -2,6 +2,7 @@
   "id": "denon-avr",
   "name": "Denon / Marantz AV Receiver",
   "version": "1.0.2",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Two-way local network control for Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery.",

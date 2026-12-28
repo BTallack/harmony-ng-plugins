@@ -129,8 +129,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 toolchain and BearSSL, or `TOOLCHAIN_BIN` and `BEARSSL_DIR` set):
 
 ```bash
-PLATFORM=v4-time64 ./build_plugins.sh                # dist/<id>-plugin-v4-time64.tar.gz
-./build_plugins.sh                                   # dist/<id>-plugin.tar.gz + repository.json
+./build_plugins.sh                                   # dist/<id>-plugin-v4-time64.tar.gz + repository.json
 BEARSSL_DIR=../harmony-hub-control/build/tmp/bearssl bash scripts/run_host_tests.sh
 ```
 
@@ -140,12 +139,14 @@ With `PLUGINS="wol xbox"` in front, both scripts take only these plugins (`build
 `harmony-matter` is written in Rust and needs more (see [its README](harmony-matter/README.md#build)); a
 local build without that leaves it out. Its Hub binary is not committed.
 
-Each plugin is built for both Hub platforms. `v4` (Bootlin 2017.05, uClibc-ng 1.0.24) puts its
-binaries in `<id>/bin/`. `v4-time64` (Bootlin 2026.08-1, uClibc-ng 1.0.59 with 64-bit `time_t`)
-puts them in `build/v4-time64/<id>/bin/` and adds `"platform": "v4-time64"` to the archive's
-manifest. A Hub refuses a plugin of the other platform. Build `v4-time64` first: the `v4` build
-writes `repository.json`, where each `v4-time64` archive becomes a release block at the end of
-the entry's `next`.
+The Hub build (`PLATFORM=v4-time64`, the default: Bootlin 2026.08-1, uClibc-ng 1.0.59 with 64-bit `time_t`)
+puts the binaries in `<id>/bin/`. Those are committed: a dev install downloads the manifest and `bin/` of a plugin
+straight from the repository. The manifest names the platform (`"platform": "v4-time64"`), because a Hub refuses
+a plugin of another platform, or without one.
+
+The older platform `v4` (Harmony-NG 3.x and the 4.0.0 betas) is no longer built. Its last releases stay in
+`repository.json`, so those Hubs can still install them, but they get no newer ones. A new plugin version needs
+Harmony-NG 4.0.1: `gen_repository.py` raises a lower minimum in `repository.json`.
 
 For [harmony-ng-linux](https://github.com/Harmony-NG/harmony-ng-linux), `PLATFORM=linux-arm64` (or `linux-armhf`,
 `linux-x86_64`) builds the plugins into `build/<platform>/` and `dist/<id>-plugin-<platform>.tar.gz`.
@@ -170,7 +171,7 @@ only the plugins that the change needs (`scripts/changed_plugins.py`):
 A push to `main` is compared with the last commit whose run succeeded.
 The host tests run in up to six groups at the same time; with `HOST_GROUP=2 HOST_GROUPS=6` in
 front, the local command above runs one of them. It fetches the Bootlin MIPS
-uClibc toolchains of both Hub platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads
+uClibc toolchain of the Hub (pinned by SHA-256) and BearSSL (pinned commit), and uploads
 the Hub archives as the `plugin-archives` artifact. Its `build-linux` job cross-compiles
 `linux-arm64`, `linux-armhf`, and `linux-x86_64` with pinned Bootlin `2026.08-1` musl toolchains,
 verifies every binary is statically linked for its architecture, and uploads
@@ -181,9 +182,9 @@ not `repository.json`).
 
 **Releases** (`release.yml`): bump `version` in a plugin's `manifest.json` and push to `main`
 (or run `ci.yml` on `main` by hand). When everything passed, the last job of that CI run releases each
-plugin version that has no release yet. It creates the release `<id>-v<version>` with the CI-built `<id>-plugin.tar.gz`,
-`<id>-plugin-v4-time64.tar.gz`, and `<id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz` (an existing
-release missing any of those extra platform archives gets them added). It then rewrites
+plugin version that has no release yet. It creates the release `<id>-v<version>` with the CI-built
+`<id>-plugin-v4-time64.tar.gz` and `<id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz` (an existing
+release missing any of those archives gets them added). It then rewrites
 `repository.json` from the published assets (download URL and SHA-256, which the Hub checks
 before it installs) and commits it to `main`. A released version is never rebuilt: change the
 version to publish a change.

@@ -2,6 +2,7 @@
   "id": "roon",
   "name": "Roon",
   "version": "0.3.0",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "author": "guyp2k",
   "description": "Control a Roon zone over the Roon API: play, pause, stop, skip, seek, shuffle, repeat and Roon Radio. Reports what the zone plays to the Hub: state, title, artist, album and time.",

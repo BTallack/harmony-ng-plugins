@@ -2,6 +2,7 @@
   "id": "sony-theatre-quad",
   "name": "Sony BRAVIA Theatre Quad (HT-A9M2)",
   "version": "0.1.3",
+  "platform": "v4-time64",
   "min_harmony_version": "4.1.0",
   "author": "Community",
   "description": "Control the Sony BRAVIA Theatre Quad (HT-A9M2) over its local TCP control port 33336: discrete power, volume, TV (eARC) and HDMI input, with live state.",

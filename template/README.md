@@ -52,9 +52,9 @@ CI builds and tests it with the other plugins, so it stays correct.
 - One `poll()` loop is the smallest design (threads work on the Linux 6.18 Hub system, but
   every thread costs RAM). Network calls with short timeouts: the socket queue fills while the
   plugin waits.
-- Set `"min_harmony_version": "4.0.0"` in `manifest.json`: the plugins link the Linux 6.18
-  system's shared C library, and an older Hub refuses them instead of installing a plugin that
-  cannot start.
+- Keep `"platform": "v4-time64"` in `manifest.json` (the Hub's C library; the Linux builds get their own):
+  without it a Hub refuses a dev install. Set `"min_harmony_version": "4.0.1"` or newer: older ones do not
+  check the platform, and would install a plugin that cannot start.
 - State that must survive an update in `plg_data_dir()` (`/data/harmony/plugin-data/<id>`):
   it is flash, write only what changed (`plg_write_file` does). Runtime files in `/tmp/plugins`.
 - A remote button sends press, repeats and release: act once for one-shot commands, release a

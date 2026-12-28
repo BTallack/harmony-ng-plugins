@@ -18,7 +18,7 @@ cp "$S/publish_index.sh" "$S/gen_repository.py" scripts/
 manifest() { printf '{"id":"a","name":"A","version":"%s","author":"x","description":"d"}\n' "$1" > a/manifest.json; }
 manifest 1.0.0; echo '{"plugins":[]}' > repository.json; echo old > repository.json.sig
 git add -A; git commit -qm one; git push -q origin HEAD:main
-mkdir "$W/rel"; echo archive > "$W/rel/a-plugin.tar.gz"
+mkdir "$W/rel"; echo archive > "$W/rel/a-plugin-v4-time64.tar.gz"
 printf '#!/bin/sh\necho "signed $(sha256sum < "$2" | cut -c1-8)"\n' > "$W/sign"; chmod +x "$W/sign"
 # as in CI: a shallow checkout of the commit that was built
 build() { rm -rf "$W/ci"; git clone -q --depth 1 "file://$W/hub.git" "$W/ci"; }
