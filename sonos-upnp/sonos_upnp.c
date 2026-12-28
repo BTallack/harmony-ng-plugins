@@ -387,20 +387,29 @@ static void np_parse_stream_content(const char *raw, state_t *d) {
         }
     }
     const char *sep = strstr(raw, " - ");
-    if (sep && sep > raw && sep[3]) {
-        char artist_buf[512];
+    if (sep && sep > raw) {
+        char artist_buf[512], title_buf[HUB_MEDIA_TEXT + 1];
         size_t alen = (size_t)(sep - raw);
         if (alen >= sizeof(artist_buf)) alen = sizeof(artist_buf) - 1;
         memcpy(artist_buf, raw, alen);
         artist_buf[alen] = '\0';
         np_clean_text(artist_buf, sizeof(d->artist));
-        snprintf(d->artist, sizeof(d->artist), "%.*s", (int)(sizeof(d->artist) - 1), artist_buf);
-        snprintf(d->title, sizeof(d->title), "%s", sep + 3);
-        np_clean_text(d->title, sizeof(d->title));
+        snprintf(title_buf, sizeof(title_buf), "%s", sep + 3);
+        np_clean_text(title_buf, sizeof(title_buf));
+        if (title_buf[0] && !np_is_placeholder(title_buf)) {
+            if (artist_buf[0] && !np_is_placeholder(artist_buf))
+                snprintf(d->artist, sizeof(d->artist), "%.*s", (int)(sizeof(d->artist) - 1), artist_buf);
+            snprintf(d->title, sizeof(d->title), "%s", title_buf);
+        } else if (!d->artist[0] && artist_buf[0] && !np_is_placeholder(artist_buf)) {
+            snprintf(d->artist, sizeof(d->artist), "%.*s", (int)(sizeof(d->artist) - 1), artist_buf);
+        }
         return;
     }
-    snprintf(d->title, sizeof(d->title), "%s", raw);
-    np_clean_text(d->title, sizeof(d->title));
+    char title_buf[HUB_MEDIA_TEXT + 1];
+    snprintf(title_buf, sizeof(title_buf), "%s", raw);
+    np_clean_text(title_buf, sizeof(title_buf));
+    if (title_buf[0] && !np_is_placeholder(title_buf))
+        snprintf(d->title, sizeof(d->title), "%s", title_buf);
 }
 
 /* Scans <outer_tag>...</outer_tag> directly inside resp for &lt;inner_tag&gt;...&lt;/inner_tag&gt;
@@ -1949,7 +1958,7 @@ static state_t *state_due(void) {
 static int state_work(int fd) {
     if (!s_state_on) return -1;
     uint64_t now = plg_mono_ms(), at;
-    if (s_media < 0 && now >= s_media_next) {
+    if (s_nst > 0 && s_media < 0 && now >= s_media_next) {
         s_media = hub_capability("device_state_media");
         if (s_media < 0) s_media_next = now + 10000; /* the Hub is starting */
         else printf("[*] " ID ": %s\n", s_media ? "the Hub takes title, artist, album and time: reported"
