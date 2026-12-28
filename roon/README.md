@@ -75,8 +75,8 @@ Set the device's **State source** to the plugin (`"stateSource": "plugin"`).
 ## The Roon app on a screen remote
 
 A remote with a screen can show what plays with its cover, choose a zone, move the music and browse. That is
-a separate app for the remote; it asks this plugin through the Hub's `plugin.call` (Hub software that has
-it), and the questions and answers are described at the top of [app.h](app.h).
+a separate app for the remote; it asks this plugin through the Hub's `plugin.call` (Hub software that has it;
+`"apps": true` in the manifest lets apps in), and the questions and answers are described at the top of [app.h](app.h).
 
 - **The zone.** The app shows the zone of the Roon Zone device in the activity that runs. The plugin asks the
   Hub on its loopback address which activity that is (`/api/activity`) and which devices it has
@@ -91,8 +91,8 @@ it), and the questions and answers are described at the top of [app.h](app.h).
   paused. When Roon does not pause, nothing is moved.
 - **Browsing** uses Roon's own lists and actions (playlists, albums, artists, genres, live radio). Music
   starts only with an action picked there.
-- **Short answers.** The radio brings a remote 200 to 450 bytes a second, and the Hub gives an answer up after
-  4 s. An answer has at most 440 bytes; zones and lists come in parts of up to 360. A cover is made small
+- **Short answers.** The radio brings a remote 200 to 450 bytes a second, and everything else on
+  it waits meanwhile. An answer has at most 440 bytes; zones and lists come in parts of up to 360. A cover is made small
   first (JPEG, quality 40) and comes in parts of 180 bytes without its header, which is always the same.
 - For the lists and covers the plugin asks Roon for two more services, `browse` and `image`. Roon may ask to
   **Enable** the extension again after an update from a version without them.

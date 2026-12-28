@@ -7,6 +7,7 @@
   "description": "Control a Roon zone over the Roon API: play, pause, stop, skip, seek, shuffle, repeat and Roon Radio. Reports what the zone plays to the Hub: state, title, artist, album and time.",
   "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/roon",
   "entrypoint": "bin/roon",
+  "apps": true,
   "requires_libs": [
     "libbearssl.so.0"
   ],

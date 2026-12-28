@@ -1,7 +1,7 @@
 /* What an app on a screen remote asks (docs/REMOTE_PLUGINS.md of the Hub: the gateway's plugin.call).
- * A question comes as the command "app" with an action and params; its answer is the reply's "data".
- * The radio brings a remote 200 to 450 bytes a second, everything else on it waits meanwhile, and the
- * Hub gives an answer up after 4 s: they are short, and what is longer comes in parts.
+ * A question comes as the command "app" with "ask" and params; its answer is the reply's "data".
+ * The radio brings a remote 200 to 450 bytes a second and everything else on it waits meanwhile: answers
+ * are short, and what is longer comes in parts.
  *
  *   now    {"seq"}                what the chosen zone plays; only the time when nothing else changed
  *   zones  {"seq"|"from"}         the zones Roon has, the chosen one first; from: the rest, when "n" says there are more
@@ -722,7 +722,7 @@ static const char *ask_new(const char *what, const char *p, const char *buf, ask
 static void app_ask(const char *buf, const plg_msg_t *m) {
     char what[24], id[80];
     const char *p = val(buf, "params"), *why = not_ready();
-    str(buf, "action", what, sizeof(what));
+    str(buf, "ask", what, sizeof(what));
     if (why) {
         refuse(m->id, why);
         return;

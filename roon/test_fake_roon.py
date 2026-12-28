@@ -497,7 +497,7 @@ if PART in ('', 'app'):
         global n_id
         n_id += 1
         t0 = time.time()
-        p.send('app', what, id='c%d' % n_id, request_id='c%d' % n_id, app='roon', slot=slot, params=params)
+        p.send('app', 'ask', ask=what, id='c%d' % n_id, request_id='c%d' % n_id, app='roon', slot=slot, params=params)
         a = wait_for(lambda: hub.replies.get('c%d' % n_id), wait) or {}
         sizes[what] = max(sizes.get(what, 0), len(json.dumps(a.get('data'), ensure_ascii=False, separators=(',', ':')).encode()))
         return {**a, 'took': time.time() - t0}
@@ -863,6 +863,10 @@ if PART in ('', 'app'):
     roon.changed(zones_removed=['y%d' % i for i in range(20)])
     time.sleep(.2)
     check('an unknown question', not ask('volume')['ok'] and not ask('start_pair')['ok'])
+    n_id += 1
+    p.clear_status()
+    p.send('app', 'start_pair', ask='nothing', id='c%d' % n_id, app='roon', slot=2, params={'action': 'start_pair', 'host': '127.0.0.9'})
+    check('an app never starts pairing', (wait_for(lambda: hub.replies.get('c%d' % n_id), 5) or {}).get('ok') is False and not p.status(1))
     print('  the longest answers:', dict(sorted(sizes.items())))
     check('no answer is longer than the radio brings in 2.5 s at its slowest', max(sizes.values()) <= 440 and max(v for k, v in sizes.items() if k != 'now') <= 360 and sizes['cover'] <= 290)
     check('still no volume call', {n for _, n, _ in roon.calls} <= {'subscribe_zones', 'get_zones', 'control', 'seek', 'change_settings', 'transfer_zone', 'browse'})
