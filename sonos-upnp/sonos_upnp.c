@@ -13,7 +13,8 @@
  * button. Toggles (mute, play/pause, shuffle, night mode...) read the state, then set the inverse.
  *
  * Device state: a device whose stateSource is "plugin" is read every 10 s (playing, volume, mute,
- * source) and reported to the Hub (docs/API.md 13.4). Any key press interrupts such a read.
+ * source, plus optional media metadata: title, artist, album, elapsed, duration) and reported to
+ * the Hub (docs/API.md 13.4). Any key press interrupts such a read.
  *
  * Replies: each command with an id is answered once, ok when it is queued. A speaker known to be
  * away is still tried (it may be back), and the answer then waits for how that goes.
@@ -297,15 +298,220 @@ typedef struct {
     int available;
     int volume, muted;  /* -1: not known */
     const char *playing, *app; /* NULL: not known */
+    char title[HUB_MEDIA_TEXT + 1], artist[HUB_MEDIA_TEXT + 1], album[HUB_MEDIA_TEXT + 1]; /* "" -> null */
+    long elapsed_ms, duration_s; /* -1 -> null */
+    uint64_t elapsed_at;         /* when elapsed_ms was read */
 } state_t;
 
 static state_t s_st[MAX_STATES];
 static int s_nst;
 static state_t s_read;       /* the read in progress, taken over when it is complete */
 static int s_read_ok;
+static int s_read_is_queue;
+static char s_read_station[HUB_MEDIA_TEXT + 1];
 static int s_state_on;       /* this Hub takes state reports */
+static int s_media = -1;     /* the Hub takes the media fields: 1, 0, -1 not known yet */
+static uint64_t s_media_next;/* when to ask the Hub again */
 static int s_dirty;          /* something changed since the last report */
 static uint64_t s_reported;  /* when the last report went out */
+
+static void media_clear(state_t *d) {
+    d->title[0] = d->artist[0] = d->album[0] = '\0';
+    d->elapsed_ms = d->duration_s = -1;
+    d->elapsed_at = 0;
+}
+
+static int media_active(const state_t *d) {
+    return d->available && d->playing && strcmp(d->playing, "idle") != 0;
+}
+
+/* Drops Sonos buffering placeholders and raw stream URIs. */
+static int np_is_placeholder(const char *s) {
+    static const char *const skip_eq[] = {"ZPSTR_BUFFERING", "ZPSTR_CONNECTING", "NOT_IMPLEMENTED", NULL};
+    for (int i = 0; skip_eq[i]; i++)
+        if (strcasecmp(s, skip_eq[i]) == 0) return 1;
+    static const char *const skip_pfx[] = {
+        "x-sonos", "x-rincon", "x-file-cifs:", "http://", "https://", "aac:", "hls-radio:", NULL};
+    for (int i = 0; skip_pfx[i]; i++)
+        if (strncasecmp(s, skip_pfx[i], strlen(skip_pfx[i])) == 0) return 1;
+    return 0;
+}
+
+/* Cleans a metadata field in place using the shared hub_media_text() helper (validates UTF-8,
+ * replaces broken sequences and C0/DEL/C1 control chars with spaces, collapses/trims spaces, and
+ * truncates on a UTF-8 boundary to HUB_MEDIA_TEXT), then drops Sonos placeholders and raw URIs. */
+static void np_clean_text(char *s, size_t sz) {
+    char tmp[HUB_MEDIA_TEXT + 1];
+    hub_media_text(s, tmp, sz < sizeof(tmp) ? sz : sizeof(tmp));
+    if (np_is_placeholder(tmp)) {
+        s[0] = '\0';
+        return;
+    }
+    snprintf(s, sz, "%s", tmp);
+}
+
+/* Copies field "KEY val" from a pipe-delimited Sonos Radio / SiriusXM streamContent string */
+static int np_pipe_field(const char *src, const char *key, char *out, size_t sz) {
+    size_t klen = strlen(key);
+    const char *p = src;
+    while (p && *p) {
+        if (strncasecmp(p, key, klen) == 0 && p[klen] == ' ') {
+            p += klen + 1;
+            const char *end = strchr(p, '|');
+            size_t n = end ? (size_t)(end - p) : strlen(p);
+            if (n >= sz) n = sz - 1;
+            memcpy(out, p, n);
+            out[n] = '\0';
+            np_clean_text(out, sz);
+            return out[0] != '\0';
+        }
+        p = strchr(p, '|');
+        if (p) p++;
+    }
+    return 0;
+}
+
+static void np_parse_stream_content(const char *raw, state_t *d) {
+    while (*raw == ' ' || *raw == '\t' || *raw == '\r' || *raw == '\n') raw++;
+    if (!raw[0] || np_is_placeholder(raw)) return;
+    if (strchr(raw, '|')) {
+        char t[HUB_MEDIA_TEXT + 1] = "", a[HUB_MEDIA_TEXT + 1] = "", al[HUB_MEDIA_TEXT + 1] = "";
+        int got_t = np_pipe_field(raw, "TITLE", t, sizeof(t));
+        int got_a = np_pipe_field(raw, "ARTIST", a, sizeof(a));
+        int got_al = np_pipe_field(raw, "ALBUM", al, sizeof(al));
+        if (got_t || got_a) {
+            if (got_t) snprintf(d->title, sizeof(d->title), "%s", t);
+            if (got_a) snprintf(d->artist, sizeof(d->artist), "%s", a);
+            if (got_al) snprintf(d->album, sizeof(d->album), "%s", al);
+            return;
+        }
+    }
+    const char *sep = strstr(raw, " - ");
+    if (sep && sep > raw) {
+        char artist_buf[512], title_buf[HUB_MEDIA_TEXT + 1];
+        size_t alen = (size_t)(sep - raw);
+        if (alen >= sizeof(artist_buf)) alen = sizeof(artist_buf) - 1;
+        memcpy(artist_buf, raw, alen);
+        artist_buf[alen] = '\0';
+        np_clean_text(artist_buf, sizeof(d->artist));
+        snprintf(title_buf, sizeof(title_buf), "%s", sep + 3);
+        np_clean_text(title_buf, sizeof(title_buf));
+        if (title_buf[0] && !np_is_placeholder(title_buf)) {
+            if (artist_buf[0] && !np_is_placeholder(artist_buf))
+                snprintf(d->artist, sizeof(d->artist), "%.*s", (int)(sizeof(d->artist) - 1), artist_buf);
+            snprintf(d->title, sizeof(d->title), "%s", title_buf);
+        } else if (!d->artist[0] && artist_buf[0] && !np_is_placeholder(artist_buf)) {
+            snprintf(d->artist, sizeof(d->artist), "%.*s", (int)(sizeof(d->artist) - 1), artist_buf);
+        }
+        return;
+    }
+    char title_buf[HUB_MEDIA_TEXT + 1];
+    snprintf(title_buf, sizeof(title_buf), "%s", raw);
+    np_clean_text(title_buf, sizeof(title_buf));
+    if (title_buf[0] && !np_is_placeholder(title_buf))
+        snprintf(d->title, sizeof(d->title), "%s", title_buf);
+}
+
+/* Scans <outer_tag>...</outer_tag> directly inside resp for &lt;inner_tag&gt;...&lt;/inner_tag&gt;
+ * (falling back to unescaped <inner_tag>...</inner_tag>), avoiding intermediate truncation of
+ * large DIDL-Lite payloads with long album-art URLs. */
+static void didl_tag_from_soap(const char *resp, const char *outer_tag, const char *inner_tag,
+                               char *out, size_t sz, int raw_clean) {
+    char oopen[64], oclose[64], iopen[80], iclose[80];
+    out[0] = '\0';
+    snprintf(oopen, sizeof(oopen), "<%s", outer_tag);
+    snprintf(oclose, sizeof(oclose), "</%s>", outer_tag);
+    const char *p = resp;
+    while ((p = strstr(p, oopen))) {
+        p += strlen(oopen);
+        if (*p == '>' || *p == ' ' || *p == '/') break;
+    }
+    if (!p || !(p = strchr(p, '>')) || p[-1] == '/') return;
+    const char *ostart = p + 1;
+    const char *oend = strstr(ostart, oclose);
+    if (!oend) return;
+
+    int escaped = 1;
+    const char *vstart = NULL, *vend = NULL;
+    snprintf(iopen, sizeof(iopen), "&lt;%s", inner_tag);
+    snprintf(iclose, sizeof(iclose), "&lt;/%s&gt;", inner_tag);
+    size_t iolen = strlen(iopen);
+    p = ostart;
+    while (p < oend && (p = strstr(p, iopen)) && p < oend) {
+        const char *after = p + iolen;
+        if (strncmp(after, "&gt;", 4) == 0 || *after == ' ' || *after == '/') {
+            const char *gt = strstr(after, "&gt;");
+            if (gt && gt < oend && gt[-1] != '/') {
+                const char *cand = gt + 4;
+                const char *cl = strstr(cand, iclose);
+                if (cl && cl < oend) { vstart = cand; vend = cl; }
+            }
+            break;
+        }
+        p = after;
+    }
+    if (!vstart) {
+        escaped = 0;
+        snprintf(iopen, sizeof(iopen), "<%s", inner_tag);
+        snprintf(iclose, sizeof(iclose), "</%s>", inner_tag);
+        iolen = strlen(iopen);
+        p = ostart;
+        while (p < oend && (p = strstr(p, iopen)) && p < oend) {
+            const char *after = p + iolen;
+            if (*after == '>' || *after == ' ' || *after == '/') {
+                const char *gt = strchr(after, '>');
+                if (gt && gt < oend && gt[-1] != '/') {
+                    const char *cand = gt + 1;
+                    const char *cl = strstr(cand, iclose);
+                    if (cl && cl < oend) { vstart = cand; vend = cl; }
+                }
+                break;
+            }
+            p = after;
+        }
+    }
+    if (!vstart || !vend || vend <= vstart) return;
+
+    char raw[1024];
+    size_t n = (size_t)(vend - vstart);
+    if (n >= sizeof(raw)) n = sizeof(raw) - 1;
+    memcpy(raw, vstart, n);
+    raw[n] = '\0';
+    xml_unescape(raw);
+    if (escaped) xml_unescape(raw);
+    if (raw_clean) np_clean_text(raw, sz);
+    snprintf(out, sz, "%s", raw);
+}
+
+static void np_parse_media_station(const char *resp) {
+    s_read_station[0] = '\0';
+    didl_tag_from_soap(resp, "CurrentURIMetaData", "dc:title", s_read_station, sizeof(s_read_station), 1);
+}
+
+static void np_parse_position(const char *resp, const char *track_uri, state_t *d) {
+    long dur = hms(resp, "TrackDuration");
+    long el = hms(resp, "RelTime");
+    int timed = d->playing && strcmp(d->playing, "idle") != 0 && dur > 0 && el >= 0;
+    d->duration_s = timed ? dur : -1;
+    d->elapsed_ms = timed ? el * 1000L : -1;
+    d->elapsed_at = plg_mono_ms();
+    d->title[0] = d->artist[0] = d->album[0] = '\0';
+
+    char sc[512];
+    didl_tag_from_soap(resp, "TrackMetaData", "r:streamContent", sc, sizeof(sc), 0);
+    didl_tag_from_soap(resp, "TrackMetaData", "dc:title", d->title, sizeof(d->title), 1);
+    if (track_uri && track_uri[0] && strcmp(d->title, track_uri) == 0) d->title[0] = '\0';
+    didl_tag_from_soap(resp, "TrackMetaData", "dc:creator", d->artist, sizeof(d->artist), 1);
+    if (!d->artist[0]) didl_tag_from_soap(resp, "TrackMetaData", "upnp:artist", d->artist, sizeof(d->artist), 1);
+    didl_tag_from_soap(resp, "TrackMetaData", "upnp:album", d->album, sizeof(d->album), 1);
+    if (sc[0]) np_parse_stream_content(sc, d);
+
+    if (!d->title[0] && s_read_station[0] && (!d->app || strcmp(s_read_station, d->app) != 0)) {
+        snprintf(d->title, sizeof(d->title), "%s", s_read_station);
+    } else if (!d->artist[0] && s_read_station[0] && strcmp(d->title, s_read_station) != 0) {
+        snprintf(d->artist, sizeof(d->artist), "%s", s_read_station);
+    }
+}
 
 static int is_state(void) {
     return s_job.cmd == C_STATE;
@@ -332,27 +538,62 @@ static void state_done(void) {
         printf("[*] " ID ": state: %s does not answer\n", d->job.host);
         d->known = s_dirty = 1;
         d->available = 0;
+        media_clear(d);
         return;
     }
+    if (!s_read.playing || strcmp(s_read.playing, "idle") == 0) media_clear(&s_read);
     if (d->known && !d->available) printf("[*] " ID ": state: %s answers again\n", d->job.host);
+    int media_changed = strcmp(d->title, s_read.title) != 0 || strcmp(d->artist, s_read.artist) != 0 ||
+                        strcmp(d->album, s_read.album) != 0 || d->duration_s != s_read.duration_s ||
+                        (d->elapsed_ms < 0) != (s_read.elapsed_ms < 0);
+    if (!media_changed && d->elapsed_ms >= 0 && s_read.elapsed_ms >= 0) {
+        int was_playing = d->playing && strcmp(d->playing, "playing") == 0;
+        long expect = d->elapsed_ms + (was_playing ? (long)(s_read.elapsed_at - d->elapsed_at) : 0);
+        if (s_read.elapsed_ms > expect + 2000 || s_read.elapsed_ms < expect - 2000) media_changed = 1;
+    }
     if (!d->known || !d->available || d->volume != s_read.volume || d->muted != s_read.muted ||
-        d->playing != s_read.playing || d->app != s_read.app) s_dirty = 1;
+        d->playing != s_read.playing || d->app != s_read.app || (media_changed && s_media == 1)) {
+        s_dirty = 1;
+    }
     d->known = d->available = 1;
     d->fails = 0;
     d->volume = s_read.volume;
     d->muted = s_read.muted;
     d->playing = s_read.playing;
     d->app = s_read.app;
+    snprintf(d->title, sizeof(d->title), "%s", s_read.title);
+    snprintf(d->artist, sizeof(d->artist), "%s", s_read.artist);
+    snprintf(d->album, sizeof(d->album), "%s", s_read.album);
+    d->elapsed_ms = s_read.elapsed_ms;
+    d->duration_s = s_read.duration_s;
+    d->elapsed_at = s_read.elapsed_at;
     d->due = now + STATE_POLL_MS;
 }
 
 static void state_report(int fd) {
+    uint64_t now = plg_mono_ms();
+    int left = 0;
+    for (int i = 0; i < s_nst; i++) left += s_st[i].known;
     for (int i = 0; i < s_nst; i++) {
         const state_t *d = &s_st[i];
+        if (!d->known) continue;
         /* a Sonos has no off: on while it answers */
-        if (d->known) hub_state_add(&(hub_state_t){d->id, d->available, "on", d->volume, d->muted, d->playing, d->app});
+        hub_state_t st = {d->id, d->available, "on", d->volume, d->muted, d->playing, d->app};
+        left--;
+        if (s_media == 1) {
+            int act = media_active(d);
+            /* the position as it is now, not as it was at the last read; cut to seconds once, here */
+            long el = act ? d->elapsed_ms : -1;
+            if (el >= 0 && d->playing && strcmp(d->playing, "playing") == 0) el += (long)(now - d->elapsed_at);
+            if (el >= 0) el /= 1000;
+            hub_state_add_media(&st, &(hub_media_t){act ? d->title : NULL, act ? d->artist : NULL,
+                                                    act ? d->album : NULL, el, act ? d->duration_s : -1},
+                                (size_t)left * 420);
+        } else {
+            hub_state_add(&st);
+        }
     }
-    s_reported = plg_mono_ms(); /* also when it failed: tried again at the next heartbeat */
+    s_reported = now; /* also when it failed: tried again at the next heartbeat */
     s_dirty = 0;
     hub_state_send(fd, ID);
 }
@@ -378,6 +619,7 @@ static void inv_device(const char *dev, const char *cfg) {
     d->job.port = (int)plg_json_num(cfg, "port", 1400, 1, 65535);
     d->job.group = plg_json_true(cfg, "group_volume");
     d->job.cmd = C_STATE;
+    d->elapsed_ms = d->duration_s = -1;
     s_nfound_st++;
 }
 
@@ -1027,16 +1269,26 @@ static void state_step(int st, int code, const char *resp) {
         soap(1, AVT, "GetMediaInfo", "%s", inst);
         return;
     case 4:
-        if (ok) xml_tag(resp, "CurrentURI", v, sizeof(v));
+        if (ok) {
+            xml_tag(resp, "CurrentURI", v, sizeof(v));
+            np_parse_media_station(resp);
+        }
         s_read.app = source_of(v);
-        if (strncmp(v, "x-rincon-queue:", 15) == 0) { /* the queue: the track names its service */
+        s_read_is_queue = strncmp(v, "x-rincon-queue:", 15) == 0;
+        if (s_read_is_queue || (s_media != 0 && s_read.playing && strcmp(s_read.playing, "idle") != 0)) {
             soap(1, AVT, "GetPositionInfo", "%s", inst);
             return;
         }
         break;
     default:
-        if (ok) xml_tag(resp, "TrackURI", v, sizeof(v));
-        s_read.app = source_of(v);
+        if (ok) {
+            xml_tag(resp, "TrackURI", v, sizeof(v));
+            const char *track_app = source_of(v);
+            if (s_read_is_queue || track_app) s_read.app = track_app;
+            np_parse_position(resp, v, &s_read);
+        } else if (s_read.playing && strcmp(s_read.playing, "idle") != 0 && s_read_station[0]) {
+            snprintf(s_read.title, sizeof(s_read.title), "%s", s_read_station);
+        }
     }
     s_read_ok = 1;
     job_end();
@@ -1706,6 +1958,13 @@ static state_t *state_due(void) {
 static int state_work(int fd) {
     if (!s_state_on) return -1;
     uint64_t now = plg_mono_ms(), at;
+    if (s_nst > 0 && s_media < 0 && now >= s_media_next) {
+        s_media = hub_capability("device_state_media");
+        if (s_media < 0) s_media_next = now + 10000; /* the Hub is starting */
+        else printf("[*] " ID ": %s\n", s_media ? "the Hub takes title, artist, album and time: reported"
+                                                : "the Hub has no media fields (firmware before 4.1.0): not reported");
+        if (s_media == 1) s_dirty = 1;
+    }
     if (s_inv.fd < 0 && now >= s_inv.next) {
         s_nfound_st = 0;
         inv_start(&s_inv);
@@ -1723,8 +1982,11 @@ static int state_work(int fd) {
     if (d && now >= d->due) {
         s_read = *d;
         s_read_ok = 0;
+        s_read_is_queue = 0;
+        s_read_station[0] = '\0';
         s_read.volume = s_read.muted = -1;
         s_read.playing = s_read.app = NULL;
+        media_clear(&s_read);
         begin(&d->job);
         d = state_due(); /* begin can end at once */
     }

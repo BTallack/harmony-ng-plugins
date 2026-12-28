@@ -1,0 +1,50 @@
+{
+  "id": "lyrion",
+  "name": "Lyrion Music Server",
+  "version": "0.1.0",
+  "min_harmony_version": "4.0.0",
+  "author": "guyp2k",
+  "description": "Control a player of Lyrion Music Server (LMS, Squeezebox): play, pause, stop, skip, seek, shuffle and repeat. Reports what it plays to the Hub: state, title, artist, album and time.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lyrion",
+  "entrypoint": "bin/lyrion",
+  "apps": true,
+  "files": [
+    "manifest.json",
+    "bin/lyrion"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 15,
+    "title": "Connect to Lyrion",
+    "button_label": "Connect",
+    "description": "The Hub connects to the server and looks for the player.",
+    "instructions": "Save the device with the server's address first, then press Connect. The player has to be on."
+  },
+  "device_definition": {
+    "device_type": "lyrion",
+    "display_name": "Lyrion Player",
+    "config_fields": [
+      { "key": "host", "label": "Server address", "type": "string", "placeholder": "192.168.1.20" },
+      { "key": "port", "label": "Port", "type": "number", "default": 9000 },
+      { "key": "player", "label": "Player, by its name in Lyrion (Connect lists them)", "type": "string", "placeholder": "Living Room" },
+      { "key": "seek_step", "label": "Seconds per seek (arrows, held Rewind / Fast Forward)", "type": "number", "default": 10 }
+    ],
+    "default_commands": [
+      { "name": "PlayPause", "keyCode": "PLUGIN:lyrion:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:lyrion:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:lyrion:Pause" },
+      { "name": "Stop", "keyCode": "PLUGIN:lyrion:Stop" },
+      { "name": "Next", "keyCode": "PLUGIN:lyrion:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:lyrion:Previous" },
+      { "name": "SeekBack", "keyCode": "PLUGIN:lyrion:SeekBack" },
+      { "name": "SeekForward", "keyCode": "PLUGIN:lyrion:SeekForward" },
+      { "name": "Rewind", "keyCode": "PLUGIN:lyrion:Rewind" },
+      { "name": "FastForward", "keyCode": "PLUGIN:lyrion:FastForward" },
+      { "name": "ShuffleToggle", "keyCode": "PLUGIN:lyrion:ShuffleToggle" },
+      { "name": "RepeatToggle", "keyCode": "PLUGIN:lyrion:RepeatToggle" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:lyrion:PowerOff" }
+    ]
+  }
+}

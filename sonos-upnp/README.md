@@ -115,10 +115,16 @@ a device without it is never polled. Needs firmware with the `plugin_state` capa
 | `volume`, `muted` | The speaker, or the whole group with `group_volume` |
 | `app` | `Line-In`, `TV`, `AirPlay`, `Music Library`, `Radio` or the music service; null when not known |
 | `input` | Always null |
+| `title`, `artist`, `album` | Optional (`device_state_media`, [harmony-ng#944](https://github.com/Harmony-NG/harmony-ng/pull/944)): `GetPositionInfo` `TrackMetaData` (`dc:title`, `dc:creator` / `upnp:artist`, `upnp:album`); radio `r:streamContent` (`Artist - Title` or pipe-delimited `TITLE`/`ARTIST`/`ALBUM`) with station name from `CurrentURIMetaData` as fallback when distinct from `app`; null for untitled `TV` / `Line-In` / `AirPlay` (shown in `app`), idle, offline or unknown. Sanitised with `hub_media_text()` (UTF-8 validated, broken sequences and C0/C1 controls replaced with spaces, truncated to 127 bytes on a character boundary) |
+| `elapsed`, `duration` | Optional (`device_state_media`): `RelTime` / `TrackDuration` from `GetPositionInfo` for timed tracks (null when idle, offline, or untimed such as live radio). Position is tracked in milliseconds and advanced to report time, cut to seconds once via `hub_state_add_media()` |
 
 Each device is read every 10 s, and again 0.7 s after a key. A key never waits for a read: it
-interrupts it. Changes are reported at most every 2 s. The plugin reads the Hub's device list once
-a minute, so a changed State source takes up to a minute to count.
+interrupts it. Changes (including track changes and seeks greater than 2 s) share a single report
+schedule of at most once every 2 s across all speakers, with a 25 s heartbeat. The plugin reads
+the Hub's device list once a minute, so a changed State source takes up to a minute to count.
+At start, the plugin queries `GET /api/status` (loopback) via `hub_capability("device_state_media")`
+and sends the five media fields only on Hubs that advertise it (4.1.0 and later); older Hubs keep
+the original report unchanged, so `min_harmony_version` stays `4.0.0`.
 
 ## Test
 
@@ -126,5 +132,7 @@ a minute, so a changed State source takes up to a minute to count.
 `test_fake_sonos.py` (one fake speaker: ramps, toggles, seeks, timeouts, replies),
 `test_household.py` (a fake household of four speakers in two groups with a stereo pair: discovery,
 room names, coordinator routing, favourites, grouping, play modes, sound, a coordinator that
-changed, a speaker that moved, and Find speakers), and `test_state.py` (a fake Hub and two speakers:
-the state reports, and keys during a slow read).
+changed, a speaker that moved, and Find speakers), `test_state.py` (a fake Hub and two speakers:
+the state reports, and keys during a slow read), and `test_now_playing.py` (media metadata on
+`device_state`, large >12 KB DIDL-Lite parsing, UTF-8/control sanitising, radio streams, offline
+clearing, and multi-speaker rate limiting).

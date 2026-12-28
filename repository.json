@@ -137,39 +137,39 @@
     {
       "id": "denon-avr",
       "name": "Denon / Marantz AV Receiver",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Two-way local network control for Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/denon-avr",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin.tar.gz",
-      "sha256": "4e1b43f314bb9bfe9ce98ad9514ddd1fd0f356afc3e66602101f37abacd85e04",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin.tar.gz",
+      "sha256": "da23e98eca6320425f81da047f41a16c97243ac9a9c9052fc7b140aa6f54dda7",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-v4-time64.tar.gz",
-          "sha256": "4c3ec6716a75f21227ba6e2c156306990d9168db937e456ea0a1d75c51ee6994",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-v4-time64.tar.gz",
+          "sha256": "680234a455640d77c2074cfca4c52c6c0d875f9add0a62115ef116cbd09b39b2",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-linux-arm64.tar.gz",
-          "sha256": "938c063ff1056d30877427ea622a656a3a51584a019c2684d28f3b364c89ccb4",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-linux-arm64.tar.gz",
+          "sha256": "4d98b640a49c3cf4c230fd2b0adf4fa3601a75b8db94a2115639b497acd12611",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-linux-armhf.tar.gz",
-          "sha256": "b238261ae10e73efd7b78dab7feff3c99b6cf7d6aa063942d303ced5e4e2a43b",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-linux-armhf.tar.gz",
+          "sha256": "68b626d53f9347377da03a0afe23dbe487941987b2b3c6e9fd503917c82da862",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-linux-x86_64.tar.gz",
-          "sha256": "a201ebd201a539d462677e074381831173572d4374553ca054d17391ac5da17f",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-linux-x86_64.tar.gz",
+          "sha256": "3ecdd25069ebf73670db2fcb9fd31b54aa0b299d99075e7bba890ec6a8a647a6",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
@@ -384,6 +384,51 @@
       "device_definition": {
         "device_type": "lgwebos",
         "display_name": "LG webOS TV"
+      }
+    },
+    {
+      "id": "lyrion",
+      "name": "Lyrion Music Server",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "guyp2k",
+      "description": "Control a player of Lyrion Music Server (LMS, Squeezebox): play, pause, stop, skip, seek, shuffle and repeat. Reports what it plays to the Hub: state, title, artist, album and time.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lyrion",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin.tar.gz",
+      "sha256": "f661941af06fd669b16b0edb14c44bd4fd7eaa936061dcaf5222f62db61195fb",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-v4-time64.tar.gz",
+          "sha256": "1bed6496ccbd04752fa93e03d8a3e4ce0f8516bac1ccff569f4fd8d5e86879b9",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-linux-arm64.tar.gz",
+          "sha256": "f00fdbf1c8effc8a0cacfad0b66597bc841f899b5b7e710f866a69335fc2c8fb",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-linux-armhf.tar.gz",
+          "sha256": "8a9de1aee074e574b3b60874161d87abc3d5e5879fb6e9a24d624b4e95ee0957",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-linux-x86_64.tar.gz",
+          "sha256": "2f5086dd910a4a3957789f2722c695ce1a1584162ca41ed4b2e37c3a65de9db6",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "lyrion",
+        "display_name": "Lyrion Player"
       }
     },
     {
@@ -984,39 +1029,39 @@
     {
       "id": "sonos-upnp",
       "name": "Sonos (UPnP)",
-      "version": "0.1.3",
+      "version": "0.2.0",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
-      "description": "Control Sonos speakers (S1 and S2) over their local UPnP control: volume that ramps while the key is held, play, pause, skip and seek, My Sonos favourites, line-in and TV, grouping, shuffle, repeat, sleep timer, bass, treble, loudness, night mode and speech enhancement. Finds a room by name and sends each command to the right speaker of its group.",
+      "description": "Control Sonos speakers (S1 and S2) over their local UPnP control: volume that ramps while the key is held, play, pause, skip and seek, My Sonos favourites, line-in and TV, grouping, shuffle, repeat, sleep timer, bass, treble, loudness, night mode and speech enhancement, plus live Now Playing metadata (track, artist, album, source, elapsed/duration) for touchscreen remotes and the Hub. Finds a room by name and sends each command to the right speaker of its group.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/sonos-upnp",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin.tar.gz",
-      "sha256": "d8fdd72acc14609c40a5c6bef1c3fd37094d50d396200cb7ff85613747664371",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.2.0/sonos-upnp-plugin.tar.gz",
+      "sha256": "bffd9a0cea2238a91d240b27cbf98d7a4d9c88c013f750d65bb60a94a0da2db0",
       "next": [
         {
-          "version": "0.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-v4-time64.tar.gz",
-          "sha256": "7e014a83168e3b2f7519ab4235af94d89a3e2799338b20f79833bb9d921f2a8f",
+          "version": "0.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.2.0/sonos-upnp-plugin-v4-time64.tar.gz",
+          "sha256": "5656095b40ef43430c71c6e345842e2559a0eb40c7edf0f8b6f9155b0aa8ae35",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "0.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-linux-arm64.tar.gz",
-          "sha256": "9f207e9b0a140b166ac3e0805fad62c7273065ef67d89428f1785a39ba9c5d27",
+          "version": "0.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.2.0/sonos-upnp-plugin-linux-arm64.tar.gz",
+          "sha256": "0de39df2482e7cb92b91777f7a3ee5281c09fd80d9aaf111d6c3f0b7f74bc55b",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "0.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-linux-armhf.tar.gz",
-          "sha256": "d07fdf15727f3beda2b52d3b8c043ab84bb490afe88c4167f3a978344f675918",
+          "version": "0.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.2.0/sonos-upnp-plugin-linux-armhf.tar.gz",
+          "sha256": "de92d8253f2af4ce7c396dfcefc40614c284042b5e55a89aedb4713fd68c32c2",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "0.1.3",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.1.3/sonos-upnp-plugin-linux-x86_64.tar.gz",
-          "sha256": "699da562d6c6d2dfdf19b41d60c27fb15fbf8a447f433faed3409cf696495c47",
+          "version": "0.2.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/sonos-upnp-v0.2.0/sonos-upnp-plugin-linux-x86_64.tar.gz",
+          "sha256": "2b07d65842e5797e6a4b215e81aae67f152bf53e777f26f45c70c812b3b3c1ce",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
