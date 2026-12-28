@@ -1,6 +1,8 @@
 name: Build & Test Plugins
 
-# Builds every plugin for the Hub (MIPS32 uClibc), for both Hub platforms (v4: Bootlin 2017.05;
+# Builds and tests the plugins that a change needs (job "changes"): the ones it touches, and all of them
+# when it touches what they share (common/, the scripts, this file). By hand: always all of them.
+# Builds for the Hub (MIPS32 uClibc), for both Hub platforms (v4: Bootlin 2017.05;
 # v4-time64: Bootlin 2026.08-1, 64-bit time_t) and for Linux, runs the host tests, and uploads the
 # plugin archives. On main the last job publishes the archives of new plugin versions (release.yml):
 # the ones this run built and tested. By hand (workflow_dispatch) it runs for a branch without a pull
@@ -38,19 +40,41 @@ env:
   BEARSSL_COMMIT: 7bea48e5e850ab4cafbe68d3765cdaba13a86d6f
 
 jobs:
-  # only Markdown files changed: no builds (https://github.com/Harmony-NG/.github)
+  # Which plugins the change needs: scripts/changed_plugins.py. Only Markdown files: nothing runs.
   changes:
     name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
-    uses: Harmony-NG/.github/.github/workflows/docs-only.yml@main
+      actions: read # the last good run on main
+    outputs:
+      plugins: ${{ steps.changed.outputs.plugins }}
+      code: ${{ steps.changed.outputs.code }}
+      build: ${{ steps.changed.outputs.build }}
+      rust: ${{ steps.changed.outputs.rust }}
+      groups: ${{ steps.changed.outputs.groups }}
+    steps:
+      # with the history, but without the old files
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
-  # The host tests on six machines at the same time. scripts/host_groups.sh deals them by their times;
-  # scripts/test_host_groups.sh checks that the matrix runs groups 1 to HOST_GROUPS. harmony-matter
-  # (Rust) is in the job "build", which has its toolchain.
+      - name: Changed plugins
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python3 scripts/changed_plugins.py | tee -a "$GITHUB_OUTPUT"
+
+  # The host tests on one to six machines at the same time, by how long they take.
+  # scripts/host_groups.sh deals them by their times. harmony-matter (Rust) is in the job "build",
+  # which has its toolchain. The first machine also runs when no plugin changed: for the checks of
+  # the device templates and scripts.
   tests:
-    name: Host tests (group ${{ matrix.group }} of 6)
+    name: Host tests (group ${{ matrix.group }} of ${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ (github.event_name == 'pull_request' && github.actor == 'iranl' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'iranl') && 'self-hosted' || 'ubuntu-latest' }}
@@ -58,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [1, 2, 3, 4, 5, 6]
+        group: ${{ fromJSON(needs.changes.outputs.groups) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -73,16 +97,19 @@ jobs:
         if: steps.cache-bearssl.outputs.cache-hit != 'true'
         run: sh scripts/get_bearssl.sh ~/bearssl
 
-      - name: Host tests (group ${{ matrix.group }} of 6)
+      - name: Host tests (group ${{ matrix.group }} of ${{ strategy.job-total }})
         env:
+          PLUGINS: ${{ needs.changes.outputs.plugins }}
           HOST_GROUP: ${{ matrix.group }}
-          HOST_GROUPS: 6
+          HOST_GROUPS: ${{ strategy.job-total }}
         run: BEARSSL_DIR="$HOME/bearssl" bash scripts/run_host_tests.sh
 
   build:
     name: Build plugins
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.build == 'true'
+    env:
+      PLUGINS: ${{ needs.changes.outputs.plugins }}
     runs-on: ${{ (github.event_name == 'pull_request' && github.actor == 'iranl' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'iranl') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
@@ -120,13 +147,14 @@ jobs:
 
       - name: Cache the harmony-matter toolchain
         id: cache-matter
+        if: needs.changes.outputs.rust == 'true'
         uses: actions/cache@v5
         with:
           path: ~/toolchains-matter
           key: ${{ runner.environment }}-bootlin-mips32-musl-2025.08-1-35b434d3ae1a
 
       - name: Install the harmony-matter toolchain
-        if: steps.cache-matter.outputs.cache-hit != 'true'
+        if: needs.changes.outputs.rust == 'true' && steps.cache-matter.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/toolchains-matter
           curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/matter.tar.xz" "$MATTER_TC_URL"
@@ -134,10 +162,12 @@ jobs:
           tar -xJf "$RUNNER_TEMP/matter.tar.xz" -C ~/toolchains-matter/
 
       - name: Install Rust for harmony-matter
+        if: needs.changes.outputs.rust == 'true'
         run: rustup toolchain install "$MATTER_NIGHTLY" --profile minimal --component rust-src
 
       - name: Restore the harmony-matter build
         id: cache-matter-build
+        if: needs.changes.outputs.rust == 'true'
         uses: actions/cache/restore@v5
         with:
           path: |
@@ -150,7 +180,7 @@ jobs:
           echo "TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable/bin | head -n1)" >> "$GITHUB_ENV"
           echo "TOOLCHAIN64_BIN=$(ls -d "$HOME"/toolchains/mips32--uclibc--stable-2026.08-1*/bin | head -n1)" >> "$GITHUB_ENV"
           echo "BEARSSL_DIR=$HOME/bearssl" >> "$GITHUB_ENV"
-          echo "MATTER_TOOLCHAIN_BIN=$(ls -d "$HOME"/toolchains-matter/mips32--musl--stable-2025.08-1/bin)" >> "$GITHUB_ENV"
+          echo "MATTER_TOOLCHAIN_BIN=$HOME/toolchains-matter/mips32--musl--stable-2025.08-1/bin" >> "$GITHUB_ENV"
 
       - name: Check the BearSSL export list matches the firmware
         run: |
@@ -161,6 +191,7 @@ jobs:
             || { echo "::error::scripts/bearssl_exports.txt names differ from harmony-ng build/bearssl_exports.txt"; exit 1; }
 
       - name: Host tests of harmony-matter
+        if: needs.changes.outputs.rust == 'true'
         env:
           HOST_GROUP: rust
         run: bash scripts/run_host_tests.sh
@@ -197,11 +228,12 @@ jobs:
         with:
           name: plugin-archives
           path: dist/*-plugin*.tar.gz
-          if-no-files-found: error
+          # not every plugin has an archive for every platform (hdmi-cec, ps3, the template)
+          if-no-files-found: ${{ env.PLUGINS == 'all' && 'error' || 'ignore' }}
 
       # half a gigabyte: only main keeps one, pull requests read it
       - name: Save the harmony-matter build
-        if: github.ref == 'refs/heads/main' && steps.cache-matter-build.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && needs.changes.outputs.rust == 'true' && steps.cache-matter-build.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: |
@@ -234,7 +266,9 @@ jobs:
             tc_sha256: 78d3a4683d6ac47b5ee73bd5bce210b55eb93dff1b137c61298af97eb0d2b5a6
             expect_file: x86-64
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.build == 'true'
+    env:
+      PLUGINS: ${{ needs.changes.outputs.plugins }}
     timeout-minutes: 30
     runs-on: ${{ (github.event_name == 'pull_request' && github.actor == 'iranl' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'iranl') && 'self-hosted' || 'ubuntu-latest' }}
     steps:
@@ -268,6 +302,7 @@ jobs:
         run: sh scripts/get_bearssl.sh ~/bearssl
 
       - name: Install the Rust target for harmony-matter
+        if: needs.changes.outputs.rust == 'true'
         run: rustup target add ${{ matrix.rust_target }}
 
       - name: Build plugins (${{ matrix.platform }})
@@ -277,6 +312,7 @@ jobs:
 
       - name: Check binaries are static and manifest matches platform
         run: |
+          shopt -s nullglob # a data-only plugin (ps3) has no binary, and no archive of its own for Linux
           for f in build/${{ matrix.platform }}/*/bin/*; do
             info=$(file -b "$f")
             case "$info" in
@@ -289,16 +325,18 @@ jobs:
             tar -xzOf "$a" manifest.json | python3 -c 'import json,sys; m=json.load(sys.stdin); sys.exit(m.get("platform") != sys.argv[1] or bool(m.get("requires_libs")))' "${{ matrix.platform }}" \
               || { echo "::error file=$a::manifest platform is not ${{ matrix.platform }} or still lists requires_libs"; exit 1; }
           done
-          ls -l dist/*-plugin-${{ matrix.platform }}.tar.gz
+          ls -l dist/
 
       - name: Upload plugin archives
         uses: actions/upload-artifact@v7
         with:
           name: plugin-archives-${{ matrix.platform }}
           path: dist/*-plugin-${{ matrix.platform }}.tar.gz
-          if-no-files-found: error
+          # not every plugin has an archive for every platform (hdmi-cec, ps3, the template)
+          if-no-files-found: ${{ env.PLUGINS == 'all' && 'error' || 'ignore' }}
 
-  # Only after everything above passed, with the archives of this run. A docs-only push skips it.
+  # Only after everything above passed, with the archives of this run. A push that builds no plugin
+  # skips it.
   release:
     name: Release
     needs: [tests, build, build-linux]

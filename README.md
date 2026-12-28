@@ -115,6 +115,7 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 │   ├── fake_ws.py               # Fake WebSocket/TLS device and plugin helpers for the tests
 │   ├── publish_releases.py      # Releases new plugin versions (release.yml)
 │   ├── publish_index.sh         # Pushes the new repository.json to main (release.yml)
+│   ├── changed_plugins.py       # Which plugins a change needs built and tested (ci.yml)
 │   ├── host_groups.sh           # Deals the host tests to the CI machines (host_test_times.txt)
 │   └── run_host_tests.sh        # Host tests (every plugin against a fake device)
 └── .github/workflows/
@@ -132,6 +133,9 @@ PLATFORM=v4-time64 ./build_plugins.sh                # dist/<id>-plugin-v4-time6
 ./build_plugins.sh                                   # dist/<id>-plugin.tar.gz + repository.json
 BEARSSL_DIR=../harmony-hub-control/build/tmp/bearssl bash scripts/run_host_tests.sh
 ```
+
+With `PLUGINS="wol xbox"` in front, both scripts take only these plugins (`build_plugins.sh` then leaves
+`repository.json` as it is).
 
 `harmony-matter` is written in Rust and needs more (see [its README](harmony-matter/README.md#build)); a
 local build without that leaves it out. Its Hub binary is not committed.
@@ -153,8 +157,18 @@ target host. With a musl toolchain, `-static` is enabled by default (`STATIC=1`)
 on any Linux distribution with zero runtime shared-library dependencies (override with `STATIC=0|1`).
 
 **CI** (`ci.yml`) runs the same on every pull request and push to `main`, and by hand for any other
-branch that has this file (**Actions**, **Build & Test Plugins**, **Run workflow**). A change of only Markdown files skips it.
-The host tests run in six groups at the same time; with `HOST_GROUP=2 HOST_GROUPS=6` in
+branch that has this file (**Actions**, **Build & Test Plugins**, **Run workflow**). It builds and tests
+only the plugins that the change needs (`scripts/changed_plugins.py`):
+
+| Changed | Built and tested |
+| --- | --- |
+| files of a plugin, or its own lines in `build_plugins.sh` and `scripts/run_host_tests.sh` | that plugin, and the ones that use its files (`lyrion` uses `roon`'s, `samsung-soundbar` uses `samsung-tv`'s) |
+| `devices/`, `scripts/host_test_times.txt` | no plugin, only the checks of the templates and scripts |
+| only Markdown files | nothing |
+| anything else (`common/`, the rest of the scripts, the workflows), or a run by hand | every plugin |
+
+A push to `main` is compared with the last commit whose run succeeded.
+The host tests run in up to six groups at the same time; with `HOST_GROUP=2 HOST_GROUPS=6` in
 front, the local command above runs one of them. It fetches the Bootlin MIPS
 uClibc toolchains of both Hub platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads
 the Hub archives as the `plugin-archives` artifact. Its `build-linux` job cross-compiles

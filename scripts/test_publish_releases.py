@@ -45,7 +45,7 @@ def ok(what, good, more=''):
         sys.exit(str(more))
 
 
-def run(manifests, releases=None, fail=None, build='new'):
+def run(manifests, releases=None, fail=None, build='new', unbuilt=()):
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(f'{d}/bin')
         os.makedirs(f'{d}/dist')
@@ -57,7 +57,7 @@ def run(manifests, releases=None, fail=None, build='new'):
             os.makedirs(f'{d}/{m["id"]}')
             with open(f'{d}/{m["id"]}/manifest.json', 'w') as f:
                 json.dump(m, f)
-            for a in ALL:
+            for a in [] if m['id'] in unbuilt else ALL:
                 with open(f'{d}/dist/{m["id"]}{a}.tar.gz', 'w') as f:
                     f.write(f'{build} {m["id"]}{a}')
         with open(f'{d}/state.json', 'w') as f:
@@ -106,6 +106,11 @@ ok('missing platforms are added, the others stay', r.returncode == 0 and rel['a-
 r, rel, got, calls = run([{**A, 'platform': 'any'}, {**B, 'platforms': ['linux-arm64', 'linux-armhf']}])
 ok('only the archives of its platforms', rel == {'a-v1.0.0': files('a', 'new', ALL[:1]),
                                                  'b-v2.0.0': files('b', 'new', ALL[2:4])}, r)
+
+r, rel, got, calls = run([A, B], {**old, 'b-v1.0.0': {}}, unbuilt=('a',))
+ok('a plugin this run did not build: its published archives', r.returncode == 0 and got == {**files('a', 'old'), **files('b', 'new')}, r)
+r, rel, got, calls = run([A], unbuilt=('a',))
+ok('not built and not published: an error that says what to do', r.returncode != 0 and 'by hand' in r.stderr and not rel, r)
 
 r, rel, got, calls = run([A], fail={'api': ['503'], 'create': ['503']})
 ok('HTTP 503: tried again', r.returncode == 0 and got == files('a', 'new'), r)

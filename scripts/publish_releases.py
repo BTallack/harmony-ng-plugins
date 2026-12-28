@@ -72,6 +72,9 @@ def publish(manifest, names, built, releases):
         if not missing:
             return {n: there[n] for n in names}
         paths = [os.path.join(built, n) for n in missing]
+        if not all(map(os.path.isfile, paths)):
+            sys.exit(f'[!] {tag} lacks {", ".join(missing)}, which this run did not build (it builds the plugins'
+                     ' that changed): run "Build & Test Plugins" on main by hand, that builds all of them')
         ours = {n: sha256(p) for n, p in zip(missing, paths)}
         if there is None:
             notes = f'{manifest["id"]} {manifest["version"]}\n\n'

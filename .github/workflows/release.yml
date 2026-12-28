@@ -53,32 +53,13 @@ jobs:
             *) exit "$differs" ;;
           esac
 
+      # of the Hub and of each Linux platform; the run has only those of the plugins that it built
       - name: Download plugin archives
         if: steps.current.outputs.publish == 'true'
         uses: actions/download-artifact@v8
         with:
-          name: plugin-archives
-          path: dist
-
-      - name: Download Linux plugin archives (arm64)
-        if: steps.current.outputs.publish == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin-archives-linux-arm64
-          path: dist
-
-      - name: Download Linux plugin archives (armhf)
-        if: steps.current.outputs.publish == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin-archives-linux-armhf
-          path: dist
-
-      - name: Download Linux plugin archives (x86_64)
-        if: steps.current.outputs.publish == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin-archives-linux-x86_64
+          pattern: plugin-archives*
+          merge-multiple: true
           path: dist
 
       - name: Create releases for new versions

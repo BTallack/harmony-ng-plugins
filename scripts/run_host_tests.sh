@@ -13,12 +13,18 @@
 # them by their times in scripts/host_test_times.txt), HOST_GROUP=rust runs only harmony-matter, which
 # is in none of the numbered groups. A new test: a build_tv line needs nothing more; any other block
 # goes into "if mine <name>; then ... fi" (outside of it, it runs in every group).
+# PLUGINS="wol xbox" runs only the tests of these plugins, and the checks that belong to none (CI: the
+# plugins a change touches, scripts/changed_plugins.py). Not set, or "all": every plugin.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 HOST_GROUP=${HOST_GROUP-}
 HOST_GROUPS=${HOST_GROUPS-}
+export PLUGINS="${PLUGINS-all}" # host_groups.sh deals only the tests of these
+for p in $PLUGINS; do
+    [ "$p" = all ] || [ -d "$ROOT/$p" ] || { echo "[!] PLUGINS: there is no plugin $p" >&2; exit 1; }
+done
 case "$HOST_GROUP:$HOST_GROUPS" in
     :|rust:) ;;
     *) sh "$ROOT/scripts/host_groups.sh" "$HOST_GROUPS" "$HOST_GROUP" check ;; # refuses a wrong group
@@ -27,6 +33,7 @@ RAN=0
 # Does this machine run the test <name>? Counts the ones that it runs.
 mine() {
     local g
+    case " $PLUGINS " in " all "|*" ${1%%[:/]*} "*) ;; *) return 1 ;; esac
     case "$HOST_GROUP" in
         '') ;;
         rust) [ "$1" = harmony-matter ] || return 1 ;;
@@ -39,6 +46,8 @@ mine() {
 }
 
 bash "$ROOT/scripts/test_host_groups.sh"
+echo "[*] which plugins a change needs"
+python3 "$ROOT/scripts/test_changed_plugins.py"
 echo "[*] device templates (devices/*.json and devices/index.json)"
 python3 "$ROOT/scripts/device_templates.py" "$ROOT"
 python3 "$ROOT/scripts/test_device_templates.py"
@@ -59,7 +68,7 @@ if mine openwebif; then
 fi
 
 # harmony-matter does not use it
-if [ "$HOST_GROUP" != rust ] && [ ! -f "$LIB" ]; then
+if [ "$HOST_GROUP" != rust ] && [ -n "$PLUGINS" ] && [ ! -f "$LIB" ]; then
     echo "[*] Building BearSSL for the host..."
     mkdir -p "$WORK/bearssl_host/o"
     (cd "$BEARSSL_DIR" && find src -name '*.c' -print0 | OUT="$WORK/bearssl_host/o" xargs -0 -n 1 -P "$(nproc)" \
@@ -320,5 +329,6 @@ if mine harmony-matter; then
     fi
 fi
 
-[ "$RAN" -gt 0 ] || { echo "[!] group $HOST_GROUP of $HOST_GROUPS has no test" >&2; exit 1; }
+# a plugin can be without a test (ps3: data only)
+[ "$RAN" -gt 0 ] || [ "$PLUGINS" != all ] || { echo "[!] group $HOST_GROUP of $HOST_GROUPS has no test" >&2; exit 1; }
 echo "[+] Host tests passed ($RAN)"
