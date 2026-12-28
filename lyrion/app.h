@@ -40,7 +40,7 @@
 #define DEEP 12
 #define KEY 80
 
-enum { ASK_NONE, ASK_PAGE, ASK_DO, ASK_COVER };
+enum { ASK_NONE, ASK_PAGE, ASK_LOOK, ASK_DO, ASK_COVER }; /* LOOK: is the track of the queue still in its place? */
 
 /* A question that the server has to answer first */
 typedef struct {
@@ -49,6 +49,7 @@ typedef struct {
     uint64_t at;
     int nav, row, rows;
     char player[32], img[IMG_PATH], args[400];
+    char title[ROW_TEXT + 1];     /* LOOK: the track that was picked */
 } ask_t;
 
 /* A level of the lists. Kinds: F a list of a plugin or the favorites, R radios, A apps, P playlists, T a playlist's
@@ -551,10 +552,11 @@ static const char *list_open(const char *p, ask_t *a, int slot, const player_t *
         if (back) {
             if (v->depth > 1) v->depth--;
         } else if (key[0] == 'q' && l->kind == 'Q') {
-            if (!key[2] || key[2 + strspn(key + 2, "0123456789")]) return "no such track";
-            a->kind = ASK_DO;
-            snprintf(a->args, sizeof(a->args), "[\"playlist\",\"index\",\"%s\"]", key + 2);
-            return NULL;
+            if (!key[2] || strlen(key) > 8 || key[2 + strspn(key + 2, "0123456789")]) return "no such track";
+            a->kind = ASK_LOOK;
+            a->row = atoi(key + 2);
+            snprintf(a->title, sizeof(a->title), "%s", title);
+            return list_query(l, a->row, 1, a->args, sizeof(a->args)) ? NULL : "too long";
         } else if (l->kind == 'X' && strcmp(key, "x:open") != 0) {
             a->kind = ASK_DO;
             return do_args(l, key, a->args, sizeof(a->args));
@@ -617,12 +619,29 @@ static void asks_work(void) {
     }
 }
 
+/* Jumps to the picked track of the queue, when it is still in that place */
+static void look_answer(ask_t *a, const char *body) {
+    static const level_t queue = {.kind = 'Q'};
+    char key[KEY], title[ROW_TEXT + 1] = "", sub[ROW_TEXT + 1];
+    const char *o = item(val(val(body, "result"), "playlist_loop"), NULL);
+    if (o) list_row(&queue, o, a->row, key, title, sub);
+    if (!o || !a->title[0] || strcmp(title, a->title) != 0 || num(o, "playlist index", -1) != a->row) {
+        ask_end(a, "The queue has changed");
+        return;
+    }
+    a->kind = ASK_DO;
+    a->sent = 0;
+    snprintf(a->args, sizeof(a->args), "[\"playlist\",\"index\",\"%d\"]", a->row);
+}
+
 static void ask_answer(ask_t *a, int code, const char *body, size_t len) {
     if (!a->kind) return;
     if (code != 200) {
         ask_end(a, a->kind == ASK_COVER ? "Lyrion has no such picture" : "Lyrion refused");
     } else if (a->kind == ASK_PAGE) {
         tell_rows(a, body);
+    } else if (a->kind == ASK_LOOK) {
+        look_answer(a, body);
     } else if (a->kind == ASK_DO) {
         data_start();
         add("{\"done\":1}");

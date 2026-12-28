@@ -523,8 +523,10 @@ static void tell_next(void) {
         char chan[32];
         memcpy(chan, p->id, sizeof(chan)); /* both have 32 bytes */
         for (char *c = chan; *c; c++) if (*c == ':') *c = '-';
-        n += snprintf(body + n, sizeof(body) - (size_t)n, "%s{\"channel\":\"/slim/subscribe\",\"clientId\":\"%s\",\"id\":\"p\",\"data\":{\"response\":\"/%s/player/%s\","
-                      "\"request\":[\"%s\",[\"status\",\"-\",1,\"tags:alcdjKBN\",\"subscribe:%d\"]]}}", some ? "," : "[", s_client, s_client, chan, p->id, TELL_S);
+        int k = snprintf(body + n, sizeof(body) - (size_t)n, "%s{\"channel\":\"/slim/subscribe\",\"clientId\":\"%s\",\"id\":\"p\",\"data\":{\"response\":\"/%s/player/%s\","
+                           "\"request\":[\"%s\",[\"status\",\"-\",1,\"tags:alcdjKBN\",\"subscribe:%d\"]]}}", some ? "," : "[", s_client, s_client, chan, p->id, TELL_S);
+        if (k < 0 || (size_t)(n + k) >= sizeof(body) - 1) break; /* it is told with the next ones */
+        n += k;
         p->told = 1;
         some++;
     }

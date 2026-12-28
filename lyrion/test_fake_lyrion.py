@@ -530,7 +530,16 @@ if PART in ('', 'app'):
     check('down to the tracks', d['level'] == 3 and lms.rpc[-1][2][:1] == ['titles'] and 'album_id:101' in lms.rpc[-1][2])
     d = go('queue')
     check('the queue', d['title'] == 'Queue' and d['count'] == 4 and d['items'][1] == {'k': 'q:1', 't': 'Mind', 's': 'Talking Heads', 'h': 'a'})
-    check('a track of the queue', after(lambda: app('open', h='queue', player=A6, key='q:3', at=0, n=6)) == [(A6, ['playlist', 'index', '3'])])
+    title = d['items'][3]['t']
+    pick = lambda **k: app('open', h='queue', player=A6, at=0, n=6, **k)
+    check('a track of the queue', after(lambda: pick(key='q:3', t=title)) == [(A6, ['playlist', 'index', '3'])])
+    n, q = len(lms.got()), lms.players[A6]['queue']
+    lms.players[A6].update(queue=q[1:], cur=0)
+    check('a track that moved up is not taken for the one that was there', pick(key='q:1', t='Mind') == 'The queue has changed')
+    check('a place that is gone', pick(key='q:3', t=title) == 'The queue has changed')
+    lms.players[A6]['queue'] = q
+    check('a pick without the title', pick(key='q:1') == 'The queue has changed')
+    check('none of these jumped', len(lms.got()) == n)
     check('a key of the queue that is none', after(lambda: app('open', h='queue', player=A6, key='q:+1', at=0, n=6)) == [])
     n = len(lms.got())
     check('a list was open for another player', 'player' in app('open', h='queue', player=BR, key='q:1', at=0, n=6))
