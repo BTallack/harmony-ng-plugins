@@ -146,7 +146,10 @@ plugin. Up to 1.1.0 this plugin sent them as infrared itself (the HDMI via IR se
 that relied on it should be created again from the template.
 
 A device made from that template keeps its infrared commands. To send the inputs over the network once
-IP Control is paired, change the key code of the four commands to `PLUGIN:samsung-tv:HDMI 1` and so on.
+IP Control is paired, open the device's **Commands**, choose **Add command** and **Plugin**, and add `HDMI 1` to
+`HDMI 4` from the plugin's catalogue. Then delete the four infrared commands of the same name: as long as they
+are there, they are the ones that are sent. Check the keys and activity steps that use them afterwards. The key
+code of an infrared command cannot be changed to one of the plugin, the app refuses it.
 
 ## Wake-on-LAN
 
