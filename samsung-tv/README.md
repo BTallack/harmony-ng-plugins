@@ -174,8 +174,13 @@ volume, such as `samsung-soundbar`. The plugin then reports as the volume of the
 | The TV plays through | Reported volume and mute |
 |---|---|
 | its own speakers, or it is not known (that needs IP Control) | the TV's own |
-| an external speaker, and exactly one linked device reports a volume | those of the linked device |
-| an external speaker, and no linked device reports a volume, or several do | the TV's own, which can be old. The mute only over UPnP: IP Control says "not muted" then, even when it is |
+| an external speaker, and exactly one linked device that is not off reports a volume | those of the linked device |
+| an external speaker, and no such device reports a volume, or several do | the TV's own, which can be old. The mute only over UPnP: IP Control says "not muted" then, even when it is |
+
+The Hub does not say what kind of device a linked one is, so its volume counts whatever it is, also that of a media
+player. When more devices report a volume, link only the soundbar or receiver to the TV. The same goes for a
+soundbar that is on the Hub twice, for example also through Home Assistant: link one of the two. With several the
+log says so once.
 
 The plugin only reads what the linked device reports to the Hub. It never sends it a command: `Volume`, `MuteOn`,
 `MuteOff` and the volume keys of this device go to the TV. This needs a Hub with the capability `plugin_events`.

@@ -128,15 +128,24 @@ static void linked_done(void) {
     }
 }
 
-/* The linked device whose volume is that of the external speaker: the only one that reports a volume.
- * NULL with none or several, because the TV does not say which one it uses. */
+/* The linked device whose volume is that of the external speaker: the only one that reports a volume and is
+ * not off. NULL with none or several, because the TV does not say which one it uses. */
 static const linked_t *linked_speaker(const hdev_t *d) {
+    static unsigned said; /* one bit for each of our devices */
+    const unsigned me = 1u << (d - s_dev);
     const linked_t *one = NULL;
+    int n = 0;
     for (size_t i = 0; i < sizeof(s_linked) / sizeof(s_linked[0]); i++) {
         const linked_t *l = &s_linked[i];
-        if (l->volume < 0 || !is_linked(d, l->id) || !link_counts(l->id)) continue;
-        if (one) return NULL;
+        if (l->volume < 0 || strcmp(l->power, "off") == 0 || !is_linked(d, l->id) || !link_counts(l->id)) continue;
         one = l;
+        n++;
     }
-    return one;
+    if (n < 2) said &= ~me;
+    else if (!(said & me)) {
+        said |= me;
+        printf("[-] " ID ": device %s: %d linked devices report a volume, so the volume is the TV's own and can be old: "
+               "link only the soundbar or receiver\n", d->id, n);
+    }
+    return n == 1 ? one : NULL;
 }

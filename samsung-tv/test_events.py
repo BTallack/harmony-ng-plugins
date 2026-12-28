@@ -129,6 +129,26 @@ try:
     hub.devices[0]['linkedDevices'] = ['9']
     hub_event(p, 'config_changed', type='config_changed', files=['devices'])
     check('linked again: the new volume, never the one of before', now(2.5, volume=0.33) and not [s for at, s in hub.reports if at > t3 and s['1']['volume'] == 0.44])
+    # a receiver that is off is not the speaker, also when it still names a volume; two that are on: the TV's own
+    several = lambda: open(p.log_path).read().count('linked devices report a volume')
+    hub.states.append(state_of('10', 0.7, False, 'off'))
+    hub.devices[0]['linkedDevices'] = ['9', '10']
+    n = hub.states_asked
+    hub_event(p, 'config_changed', type='config_changed', files=['devices'])
+    wait_for(lambda: hub.states_asked > n, 3)
+    time.sleep(1.5)
+    check('a second one that is off does not count', now(0.1, volume=0.33) and several() == 0)
+    state('10', volume=0.7, muted=False)
+    check('two that are on: the TV\'s own', now(2.5, volume=0.12))
+    state('10', volume=0.71, muted=False)
+    time.sleep(1.5)
+    check('and the log says so once', several() == 1 and now(0.1, volume=0.12))
+    state('10', volume=0.7, muted=False, power='off')
+    check('one of them goes off: the other one', now(2.5, volume=0.33))
+    state('9', volume=0.33, muted=False, power='off')
+    check('only devices that are off: the TV\'s own', now(2.5, volume=0.12))
+    state('9', volume=0.33, muted=False)
+    check('on again: its volume', now(2.5, volume=0.33))
     # the soundbar goes off, and the TV back to its own speakers
     t2 = time.time()
     tv.speaker = 'Internal'
