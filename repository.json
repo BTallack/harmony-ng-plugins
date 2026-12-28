@@ -773,6 +773,51 @@
       }
     },
     {
+      "id": "roon",
+      "name": "Roon",
+      "version": "0.3.0",
+      "min_harmony_version": "4.0.0",
+      "author": "guyp2k",
+      "description": "Control a Roon zone over the Roon API: play, pause, stop, skip, seek, shuffle, repeat and Roon Radio. Reports what the zone plays to the Hub: state, title, artist, album and time.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/roon",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roon-v0.3.0/roon-plugin.tar.gz",
+      "sha256": "23cccc28aefe77e2efb60416d3a560953efad025c0391f1ade4ebd8f7c66d5a8",
+      "next": [
+        {
+          "version": "0.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roon-v0.3.0/roon-plugin-v4-time64.tar.gz",
+          "sha256": "1a35078998dd50dde071c14e1146844c53f649c6bd852db13dfebf45244c536f",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roon-v0.3.0/roon-plugin-linux-arm64.tar.gz",
+          "sha256": "6b17f694400c60b57b397d11694439786511a6695c421739131c9fda8298bfe4",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roon-v0.3.0/roon-plugin-linux-armhf.tar.gz",
+          "sha256": "c0f79c06db3827d97ac28502a6d901da26774d8e1b3a5e0a8c14470d2c2a9432",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.3.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/roon-v0.3.0/roon-plugin-linux-x86_64.tar.gz",
+          "sha256": "2e666ce089588cab8663808f7070d9e1516e5d24a3b91e0ecbb513d8116cf24a",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "roon",
+        "display_name": "Roon Zone"
+      }
+    },
+    {
       "id": "samsung-soundbar",
       "name": "Samsung Soundbar",
       "version": "1.0.1",
