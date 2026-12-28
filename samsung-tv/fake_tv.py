@@ -131,6 +131,10 @@ class FakeTv:
             self.ipc.start()
 
     # --- IP Control
+    def ipc_mute(self):
+        """A real TV says muteOff here while an external speaker is muted"""
+        return 'muteOn' if self.mute and self.speaker == 'Internal' else 'muteOff'
+
     def call(self, method, p):
         if method in self.no:
             raise RpcError(self.no[method])
@@ -155,7 +159,7 @@ class FakeTv:
                 self.power = 'on'
             return {'power': 'powerOn' if self.power == 'on' else 'powerOff'}
         if method == 'getTVStates':
-            s = {'volume': str(self.volume), 'mute': 'muteOn' if self.mute else 'muteOff', 'inputSource': self.input,
+            s = {'volume': str(self.volume), 'mute': self.ipc_mute(), 'inputSource': self.input,
                  'pictureMode': self.picture, 'soundMode': self.sound}
             return dict(s, speakerSelect=self.speaker.lower()) if self.states_speaker else s
         if method == 'getVideoStates':
@@ -210,7 +214,7 @@ class FakeTv:
         if method not in one:
             raise RpcError(NO_METHOD)
         v = {'pictureMode': self.picture, 'soundMode': self.sound, 'inputSource': self.input, 'speakerSelect': self.speaker,
-             'volume': str(self.volume), 'mute': 'muteOn' if self.mute else 'muteOff'}[one[method]]
+             'volume': str(self.volume), 'mute': self.ipc_mute()}[one[method]]
         return {one[method]: v}
 
 
@@ -218,6 +222,7 @@ class FakeHub:
     def __init__(self, work, devices=()):
         self.devices, self.replies, self.reports, self.asked = list(devices), queue.Queue(), [], 0
         self.on_ir = lambda body: 404     # POST /api/ir-send: its answer
+        self.states, self.states_asked, self.states_wait = [], 0, 0   # GET /api/device-state; the wait: seconds until it answers
         self.path = os.path.join(work, 'hub.sock')
         os.makedirs(work, exist_ok=True)
         if os.path.exists(self.path):
@@ -229,8 +234,13 @@ class FakeHub:
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                hub.asked += 1
-                body = json.dumps({'devices': hub.devices}).encode()
+                if self.path == '/api/device-state':
+                    hub.states_asked += 1
+                    body = json.dumps({'ok': True, 'devices': hub.states}).encode()
+                    time.sleep(hub.states_wait)
+                else:
+                    hub.asked += 1
+                    body = json.dumps({'devices': hub.devices}).encode()
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
@@ -278,6 +288,12 @@ class Remote:
                 return True if r['ok'] else r.get('reason')
 
 
+def state_of(i, volume=None, muted=None, power='on', **more):
+    """An entry of the Hub's device state"""
+    return dict({'device': i, 'source': 'plugin', 'available': True, 'power': power, 'input': None, 'volume': volume, 'muted': muted,
+                 'title': '"volume": 0.99', 'soundMode': None}, **more, commands={'volume': {'power': 'on', 'level': 0.9}}, since=1764770000, age=4)
+
+
 def hub_event(plugin, name, **data):
     """An event of the Hub, as harmony-ng/docs/PLUGINS.md has it"""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
@@ -285,4 +301,4 @@ def hub_event(plugin, name, **data):
     s.close()
 
 
-__all__ = ['hub_event', 'FakeTv', 'FakeHub', 'Remote', 'RpcError', 'wait_for', 'HOST', 'NO_METHOD', 'NOT_SUPPORTED', 'FAILED', 'REFUSED']
+__all__ = ['hub_event', 'state_of', 'FakeTv', 'FakeHub', 'Remote', 'RpcError', 'wait_for', 'HOST', 'NO_METHOD', 'NOT_SUPPORTED', 'FAILED', 'REFUSED']

@@ -4,7 +4,9 @@
  * Input and app come over IP Control. The TV keeps naming the last HDMI input while an app is on the
  * screen, so the input counts only when the TV also says that there is no app. Volume and mute come
  * over UPnP, which also works while a soundbar is selected, else over IP Control. With an external
- * speaker they are unknown: the TV does not see what is changed on the soundbar itself. */
+ * speaker the TV does not see a change made on the soundbar itself until its next volume key. So the volume
+ * is then that of the linked device (links.h), and the TV's own without one. IP Control says "muteOff" then
+ * even when the soundbar is muted, so that mute is unknown. */
 
 #ifndef READ_MS
 #define READ_MS 10000     /* a TV that is on is read this often, */
@@ -157,16 +159,18 @@ static void state_answer(int how) {
     } else if (m == M_SPEAKER) {
         ipc_str(&s_ipc, "speakerSelect", v, sizeof(v));
         if (ok) st.external = v[0] && !plg_streq(v, "Internal");
+        st.ipc_muted = tv->mute_read;
     } else {
         ipc_str(&s_ipc, "inputSource", v, sizeof(v));
         snprintf(st.input, sizeof(st.input), "%.31s", ok ? v : "");
         ipc_str(&s_ipc, "volume", v, sizeof(v));
         st.ipc_volume = ok && isdigit((unsigned char)v[0]) ? percent(atoi(v)) : -1;
         ipc_str(&s_ipc, "mute", v, sizeof(v));
-        st.ipc_muted = !ok ? -1 : plg_streq(v, "muteOn") ? 1 : plg_streq(v, "muteOff") ? 0 : -1;
+        tv->mute_read = !ok ? -1 : plg_streq(v, "muteOn") ? 1 : plg_streq(v, "muteOff") ? 0 : -1;
         ipc_str(&s_ipc, "speakerSelect", v, sizeof(v));
         if (ok) tv->no_speaker = !v[0]; /* it is read on its own then */
         if (v[0]) st.external = ok && !plg_streq(v, "Internal");
+        if (!ok || v[0] || tv->can[M_SPEAKER] == CAN_NOT) st.ipc_muted = tv->mute_read; /* else with the speaker, read next */
     }
     if (tv->read_began <= tv->input_at) { /* the read is older than a command */
         st.input[0] = st.app[0] = '\0';
@@ -365,10 +369,10 @@ static void state_report(const hdev_t *d, const watch_t *t, hub_state_t *h) {
     if (s->art && tv->art_off && tv->on && strcmp(h->power, "on") == 0) h->power = "off";
     if (!tv->on || s->art || strcmp(h->power, "off") == 0) return;
     h->app = s->app;
-    if (!s->external) {
-        h->volume = tv->upnp.port ? s->volume : s->ipc_volume;
-        h->muted = tv->upnp.port ? s->muted : s->ipc_muted;
-    }
+    /* IP Control off or its token rejected: the speaker is not known any more */
+    const linked_t *l = s->external && !tv->off && !tv->bad_token ? linked_speaker(d) : NULL;
+    h->volume = l ? l->volume : tv->upnp.port ? s->volume : s->ipc_volume;
+    h->muted = l ? l->muted : tv->upnp.port ? s->muted : s->external ? -1 : s->ipc_muted;
     if (!s->input[0] || s->app[0] || !s->app_known) return;
     for (int i = 0; i < d->n_in; i++) if (plg_streq(d->in[i].value, s->input)) { h->input = d->in[i].name; return; }
     if (d->n_in) return; /* the Hub takes only names of the device's list */

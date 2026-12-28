@@ -37,7 +37,11 @@ PLG_FN long plg_json_num(const char *buf, const char *key, long dflt, long lo, l
  *
  * With #define HUB_INPUTS <function> before this file also the device's list of inputs (docs/API.md
  * 3.2), for a plugin that reports the input: inv_input() in the callback. The function says whether a
- * command of the plugin ("PLUGIN:<id>:<command>") selects an input: 1 or 0. */
+ * command of the plugin ("PLUGIN:<id>:<command>") selects an input: 1 or 0.
+ *
+ * With #define HUB_LINKS before this file also the devices that the user linked to it (3.12): v->links in
+ * the callback holds their ids, each in quotes. And v->state = 1 after inv_start() reads the state of every
+ * device instead (GET /api/device-state, 13.5): dev is then an entry of that list, without its "commands". */
 #ifdef HUB_INPUTS
 static int HUB_INPUTS(const char *cmd);
 #endif
@@ -52,6 +56,11 @@ typedef struct {
     size_t ilen;
     char item[400];
     struct { char name[64], cmd[64]; } in[16], cmd[24]; /* cmd: a command of the device that selects an input */
+#endif
+#ifdef HUB_LINKS
+    int state, in_links;
+    size_t llen;
+    char links[400]; /* a longer list is cut: the last id then has no closing quote */
 #endif
 } inv_t;
 
@@ -118,6 +127,12 @@ PLG_FN void inv_char(inv_t *v, char c, void (*device)(const char *dev, const cha
 #ifdef HUB_INPUTS
     if (v->list && v->depth == 5 && v->ilen < sizeof(v->item) - 1) v->item[v->ilen++] = c;
 #endif
+#ifdef HUB_LINKS
+    if (v->in_links && v->depth == 4 && c != ']' && v->llen < sizeof(v->links) - 1) {
+        v->links[v->llen++] = c;
+        v->links[v->llen] = '\0';
+    }
+#endif
     if (v->in_str) {
         if (v->esc) v->esc = 0;
         else if (c == '\\') v->esc = 1;
@@ -134,6 +149,10 @@ PLG_FN void inv_char(inv_t *v, char c, void (*device)(const char *dev, const cha
                       v->len >= 11 && memcmp(v->dev + v->len - 11, "\"commands\":", 11) == 0 ? 2 : 0;
         }
         if (v->depth == 5) v->ilen = 0;
+#endif
+#ifdef HUB_LINKS
+        if (v->depth == 3) v->llen = 0, v->links[0] = '\0';
+        if (v->depth == 4) v->in_links = c == '[' && v->len >= 16 && v->len < sizeof(v->dev) - 1 && memcmp(v->dev + v->len - 16, "\"linkedDevices\":", 16) == 0;
 #endif
         if (v->depth == 4) {
             size_t n = v->len;
@@ -170,6 +189,11 @@ PLG_FN int inv_step(inv_t *v, short revents, void (*device)(const char *dev, con
     int over = plg_mono_ms() >= v->deadline;
     if (!over && !revents) return 0;
     if (!over && !v->sent) { /* the request fits the empty send buffer */
+#ifdef HUB_LINKS
+        static const char st[] = "GET /api/device-state HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        if (v->state) v->sent = send(v->fd, st, sizeof(st) - 1, MSG_NOSIGNAL) == (ssize_t)sizeof(st) - 1;
+        else
+#endif
         v->sent = send(v->fd, get, sizeof(get) - 1, MSG_NOSIGNAL) == (ssize_t)sizeof(get) - 1;
         if (v->sent) return 0;
         over = 1;

@@ -161,9 +161,24 @@ by year). The plugin learns the TV's MAC while it is on; or set **MAC Address** 
 `Volume`, `MuteOn` and `MuteOff` need no pairing: they use UPnP, which the plugin finds by itself.
 `VolumeUp` and `VolumeDown` stay remote keys, because the TV repeats a held key itself.
 
-With a soundbar as the TV's speaker the TV changes the soundbar, but it does not notice when the volume
-was changed on the soundbar. It then shows an old value, and setting that same value may do nothing. For a
-Samsung soundbar on the network use its own plugin for the volume.
+### With a soundbar or receiver
+
+With a soundbar as the TV's speaker the TV changes the soundbar, but it does not notice a change made on the
+soundbar: with its remote or buttons, by infrared or over the network. Its number then stays old until its next own
+volume key (`VolumeUp`, `VolumeDown`), and is right from then on (measured on a QE65Q90R with an HW-Q90R on eARC).
+While it is old, setting that same value with `Volume` may do nothing.
+
+So link the TV and the soundbar in the Hub (**Linked devices**) when the soundbar has a plugin that reports its
+volume, such as `samsung-soundbar`. The plugin then reports as the volume of the TV:
+
+| The TV plays through | Reported volume and mute |
+|---|---|
+| its own speakers, or it is not known (that needs IP Control) | the TV's own |
+| an external speaker, and exactly one linked device reports a volume | those of the linked device |
+| an external speaker, and no linked device reports a volume, or several do | the TV's own, which can be old. The mute only over UPnP: IP Control says "not muted" then, even when it is |
+
+The plugin only reads what the linked device reports to the Hub. It never sends it a command: `Volume`, `MuteOn`,
+`MuteOff` and the volume keys of this device go to the TV. This needs a Hub with the capability `plugin_events`.
 
 ## State
 
@@ -200,7 +215,7 @@ While the TV is on, these are read every 10 s, and 1, 2 and 4 s after a command 
 |---|---|---|
 | input | IP Control | no IP Control, an app is on the screen, the TV does not say whether one is, or right after an input command |
 | app | IP Control | no app, or one that the TV's own short list does not have |
-| volume, muted | UPnP, else IP Control | an external speaker is selected (known only with IP Control) |
+| volume, muted | UPnP, else IP Control. With an external speaker the linked device, see [Volume](#with-a-soundbar-or-receiver) | the TV does not say it |
 
 - The input is reported under the name it has in the device's list of inputs on the Hub. The plugin finds
   it by the command of that input: a `samsung-tv` command, or an infrared one whose name says it
@@ -215,12 +230,14 @@ an infrared one of a combined device. It then only reads the TV, and sends nothi
 
 - After a power command, also one for a device that is linked to the TV, the TV is asked every 0.5 s for up to 15 s.
   A change is reported at once, and so is a TV that was already on or off as the command wants it.
-- After an input or volume command these are read 1, 2 and 4 s later.
+- After an input or volume command these are read 1, 2 and 4 s later. So they are when a linked device goes on or
+  off, because the TV may change its speaker then.
 - When a power or input command changed nothing, the state is reported once more after 2.5 s. So a step with
   `"complete": "verified"` and `"on_fail": "retry"` sends the command again when the TV did not take it. Its
   `timeout_ms` has to be longer than the TV needs to say `on`: a slower TV gets the command twice, which does no
   harm with separate codes for on and off.
 - A change in the Hub's device list counts at once.
+- A new volume of a linked device is reported within about a second.
 
 Older firmware sends no events. The plugin then sees such a change with its usual reads: `on` can come 2 s late,
 or 5 s after a long standby.
