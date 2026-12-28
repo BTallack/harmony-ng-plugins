@@ -17,7 +17,7 @@ permissions:
 jobs:
   purge:
     name: Purge jsDelivr
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.actor == 'iranl' && 'self-hosted' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
 
