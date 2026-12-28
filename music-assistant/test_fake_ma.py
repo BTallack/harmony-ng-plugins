@@ -106,9 +106,15 @@ def dev(i, player='living room', source='plugin', **cfg):
 devices = []
 
 
+MEDIA = [None]  # the Hub has the capability device_state_media; None: it is still starting
+
+
 class Hub(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = json.dumps({'devices': devices}).encode()
+        if self.path == '/api/status' and MEDIA[0] is None:
+            return self.send_error(503)
+        body = json.dumps({'capabilities': ['device_state'] + ['device_state_media'] * MEDIA[0]} if self.path == '/api/status'
+                          else {'devices': devices}).encode()
         self.send_response(200)
         if self.request_version == 'HTTP/1.1':  # a Hub that chunks for who can read it
             self.send_header('Transfer-Encoding', 'chunked')
@@ -355,6 +361,8 @@ def now(i='8'):
     return next(d for d in reports[-1]['states'] if d['device'] == i)
 
 
+check('a Hub that is still starting gets no song details', state('8', available=True) and 'title' not in now())
+MEDIA[0] = True
 plays(raw=True, title='Caf\u00e9 "\u2019 \U0001f3b5', artist='A\\B', album=None, duration=200.7, elapsed_time=42.9,
       elapsed_time_last_updated=time.time())
 check('title, artist and length', wait_for(lambda: state('8', title='Caf\u00e9 "\u2019 \U0001f3b5', artist='A\\B', album=None, duration=200), 5))
@@ -552,6 +560,18 @@ p.log.flush()
 text = open(p.log_path).read() + open(p.status_path).read()
 check('the token is never logged', 'SECRET' not in text)
 check('stops on SIGTERM', p.stop() == 0)
+
+print('[*] a Hub before 4.1')
+MEDIA[0] = False
+devices[:] = [dev('8', token='new')]
+plays(title='T', artist='A', elapsed_time=5, duration=9)
+seen = len(reports)
+p = Plugin(BIN, WORK, 'music-assistant', {'HARMONY_HUB_SOCKET': hub_sock})
+check('gets the player', wait_for(lambda: len(reports) > seen and state('8', available=True, playing='playing'), 6))
+time.sleep(2.5)
+check('and never the song details', all(not {'title', 'artist', 'album', 'elapsed', 'duration'} & set(d)
+                                        for r in reports[seen:] for d in r['states']))
+p.stop()
 if failures:
     sys.exit('[-] %d failed: %s' % (len(failures), ', '.join(failures)))
 print('[+] music-assistant: all passed')

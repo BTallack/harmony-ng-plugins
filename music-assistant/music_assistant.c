@@ -111,6 +111,8 @@ static char s_in[131072];    /* one message; a longer one is cut, and what was c
 static int s_sock = -1;      /* the plugin's datagram socket, for the answers to commands */
 static int s_state_on, s_dirty;
 static uint64_t s_reported;
+static int s_media = -1;     /* the Hub takes the media fields: 1, 0, -1 not known yet */
+static uint64_t s_media_next; /* when to ask the Hub again */
 static uint64_t s_pair_until; /* the Check connection button waits for an answer */
 static int s_pair_check;
 
@@ -825,12 +827,12 @@ static void state_report(int fd) {
         const player_t *p = &s_p[k];
         int here = (s_st == ST_READY || s_away_at) && p->pid[0] && p->available;
         hub_state_t st = {d->id, here, p->on ? "on" : "off", p->vol[d->group], p->muted[d->group], p->playing, NULL};
-        if (strcmp(p->playing, "playing") != 0 && strcmp(p->playing, "paused") != 0) {
-            hub_state_add(&st); /* idle: what the queue still holds does not play */
+        if (s_media != 1 || (strcmp(p->playing, "playing") != 0 && strcmp(p->playing, "paused") != 0)) {
+            hub_state_add(&st); /* idle: what the queue still holds does not play. The Hub clears what an entry leaves out */
             continue;
         }
-        size_t keep = 0; /* an entry of this plugin is at most 130 bytes and its id, escaped */
-        for (int j = i + 1; j < s_ndev; j++) keep += 130 + 2 * strlen(s_dev[j].id);
+        size_t keep = 0; /* an entry of this plugin is less than 160 bytes and its id, escaped */
+        for (int j = i + 1; j < s_ndev; j++) keep += 160 + 2 * strlen(s_dev[j].id);
         hub_state_add_media(&st, &(hub_media_t){p->title, p->artist, p->album, (long)position(p), p->duration}, keep);
     }
     s_reported = plg_mono_ms();
@@ -874,6 +876,16 @@ static int work(int fd) {
     int reports = 0;
     for (int i = 0; i < s_ndev; i++) reports |= s_dev[i].report;
     static int reported_some; /* after the last device goes: one empty report */
+    if (s_state_on && reports && s_media < 0) {
+        if (now >= s_media_next) {
+            s_media = hub_capability("device_state_media");
+            now = plg_mono_ms();
+            s_media_next = now + RETRY_MS;
+            if (s_media >= 0) printf("[*] " ID ": the Hub %s title, artist, album and position\n", s_media ? "takes" : "is older than 4.1 and gets no");
+            if (s_media == 1) s_dirty = 1;
+        }
+        if (s_media < 0) sooner(&timeout, s_media_next, now); /* the Hub is starting */
+    }
     if (s_state_on && (reports || reported_some)) {
         uint64_t at = s_reported + (s_dirty ? STATE_COALESCE_MS : STATE_HEARTBEAT_MS);
         if (!s_reported || now >= at) {
