@@ -136,6 +136,7 @@
       { "name": "CursorLeft", "keyCode": "PLUGIN:denon-avr:CursorLeft" },
       { "name": "CursorRight", "keyCode": "PLUGIN:denon-avr:CursorRight" },
       { "name": "Enter", "keyCode": "PLUGIN:denon-avr:Enter" },
+      { "name": "OK", "keyCode": "PLUGIN:denon-avr:OK" },
       { "name": "Return", "keyCode": "PLUGIN:denon-avr:Return" },
       { "name": "Menu", "keyCode": "PLUGIN:denon-avr:Menu" },
       { "name": "SetupOff", "keyCode": "PLUGIN:denon-avr:SetupOff" },

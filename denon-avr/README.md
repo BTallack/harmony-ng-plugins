@@ -26,7 +26,7 @@ Two-way local network control, Wake-on-LAN, and SSDP auto-discovery for **Denon*
 
 ## Testing
 ```sh
-gcc -Wall -Werror -DDENON_AVR_TEST -I../common test_denon_avr.c -o /tmp/denon_selfcheck
+gcc -Wall -Werror -Wno-unused-function -I../common test_denon_avr.c -o /tmp/denon_selfcheck
 /tmp/denon_selfcheck
 gcc -Wall -Werror -I../common -DHUB_API_PORT=18089 denon_avr.c -o /tmp/denon_avr
 python3 test_fake_denon.py /tmp/denon_avr
