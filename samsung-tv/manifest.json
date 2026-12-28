@@ -18,10 +18,6 @@
     "manifest.json",
     "bin/samsung_tv"
   ],
-  "events": [
-    "config_changed",
-    "command_sent"
-  ],
   "pairing": {
     "supported": true,
     "type": "confirm",
