@@ -67,7 +67,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/bearssl
-          key: bearssl-${{ env.BEARSSL_COMMIT }}
+          key: bearssl-${{ runner.environment }}-${{ env.BEARSSL_COMMIT }}
 
       - name: Fetch BearSSL
         if: steps.cache-bearssl.outputs.cache-hit != 'true'
@@ -112,7 +112,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/bearssl
-          key: bearssl-${{ env.BEARSSL_COMMIT }}
+          key: bearssl-${{ runner.environment }}-${{ env.BEARSSL_COMMIT }}
 
       - name: Fetch BearSSL
         if: steps.cache-bearssl.outputs.cache-hit != 'true'
@@ -261,7 +261,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/bearssl
-          key: bearssl-${{ env.BEARSSL_COMMIT }}
+          key: bearssl-${{ runner.environment }}-${{ env.BEARSSL_COMMIT }}
 
       - name: Fetch BearSSL
         if: steps.cache-bearssl.outputs.cache-hit != 'true'
