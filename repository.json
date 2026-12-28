@@ -137,39 +137,39 @@
     {
       "id": "denon-avr",
       "name": "Denon / Marantz AV Receiver",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "min_harmony_version": "4.0.0",
       "author": "Harmony-NG Community",
       "description": "Two-way local network control for Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery.",
       "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/denon-avr",
-      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin.tar.gz",
-      "sha256": "4e1b43f314bb9bfe9ce98ad9514ddd1fd0f356afc3e66602101f37abacd85e04",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin.tar.gz",
+      "sha256": "da23e98eca6320425f81da047f41a16c97243ac9a9c9052fc7b140aa6f54dda7",
       "next": [
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-v4-time64.tar.gz",
-          "sha256": "4c3ec6716a75f21227ba6e2c156306990d9168db937e456ea0a1d75c51ee6994",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-v4-time64.tar.gz",
+          "sha256": "680234a455640d77c2074cfca4c52c6c0d875f9add0a62115ef116cbd09b39b2",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-linux-arm64.tar.gz",
-          "sha256": "938c063ff1056d30877427ea622a656a3a51584a019c2684d28f3b364c89ccb4",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-linux-arm64.tar.gz",
+          "sha256": "4d98b640a49c3cf4c230fd2b0adf4fa3601a75b8db94a2115639b497acd12611",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-linux-armhf.tar.gz",
-          "sha256": "b238261ae10e73efd7b78dab7feff3c99b6cf7d6aa063942d303ced5e4e2a43b",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-linux-armhf.tar.gz",
+          "sha256": "68b626d53f9347377da03a0afe23dbe487941987b2b3c6e9fd503917c82da862",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
         {
-          "version": "1.0.1",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.1/denon-avr-plugin-linux-x86_64.tar.gz",
-          "sha256": "a201ebd201a539d462677e074381831173572d4374553ca054d17391ac5da17f",
+          "version": "1.0.2",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/denon-avr-v1.0.2/denon-avr-plugin-linux-x86_64.tar.gz",
+          "sha256": "3ecdd25069ebf73670db2fcb9fd31b54aa0b299d99075e7bba890ec6a8a647a6",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
