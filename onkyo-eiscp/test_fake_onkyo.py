@@ -558,7 +558,16 @@ try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
             s.sendto(json.dumps({'event': name, 'data': data}).encode(), p.sock)
 
-    time.sleep(3)  # the reports of the commands above
+    def reports_done(quiet=1.5, timeout=10.0):
+        end = time.time() + timeout
+        with cond:
+            n, since = len(reports), time.time()
+            while time.time() < end and time.time() - since < quiet:
+                cond.wait(0.1)
+                if len(reports) != n:
+                    n, since = len(reports), time.time()
+
+    reports_done()  # those of the commands above
     with fake.lock:
         del fake.queries[:]
     event('command_sent', device='5', command='PowerOn', power='on', transport='ir')
@@ -576,6 +585,23 @@ try:
     event('command_sent', device='5', command='PowerOff', power='off', transport='ir')
     r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('available') is False, 9.0)
     check('a receiver that does not answer after a power off is unavailable within seconds', r is not None)
+    with cond:
+        old = [s for s in (state_of(x, '5') for x in reports[report_mark:]) if s and s.get('available') is not False]
+    check('and its state from before the command is not reported meanwhile', not old)
+    # commands that go on do not put that off
+    fake.mute = False
+    check('it is back', report_with(lambda r: (state_of(r, '5') or {}).get('available') is True, 40.0) is not None)
+    reports_done()
+    fake.mute = True
+    event('command_sent', device='5', command='PowerOff', power='off', transport='ir')
+    mark, t0, gone = report_mark, time.time(), None
+    while time.time() - t0 < 12 and gone is None:
+        time.sleep(1.5)
+        event('command_sent', device='5', command='PowerOff', power='off', transport='ir')
+        with cond:
+            if any((state_of(x, '5') or {}).get('available') is False for x in reports[mark:]):
+                gone = time.time() - t0
+    check('nor do further commands put it off (%s s)' % (gone and round(gone, 1)), gone is not None and gone < 8)
     fake.mute = False
     # off the network for long: the retry interval has grown, a command makes it short again
     late = socket.socket()

@@ -19,7 +19,7 @@ samsung-tv/test_ip_control.py 54
 sonos-upnp/test_state.py 47
 weather 44
 samsung-tv/test_state.py 42
-onkyo-eiscp/test_fake_onkyo.py 41
+onkyo-eiscp/test_fake_onkyo.py 59
 sonos-upnp/test_household.py 38
 lg-webos/test_fake_lg.py 34
 samsung-tv/test_wake.py 33

@@ -1619,18 +1619,19 @@ PLG_FN void tick_devices(void) {
             dev_settle_power(d, now);
             if (d->event_ask_ms && now >= d->event_ask_ms) {
                 d->event_ask_ms = 0;
-                d->event_answer_ms = now + EVENT_ANSWER_MS;
+                /* not later for a further command: that would put off noticing a dead connection */
+                if (!d->event_answer_ms) d->event_answer_ms = now + EVENT_ANSWER_MS;
                 d->last_poll_ms = now;
                 dev_queries(d);
                 if (d->sock < 0) continue;
             }
-            if (d->event_answer_ms && d->last_rx_ms + EVENT_ANSWER_MS > d->event_answer_ms) d->event_answer_ms = 0;
             if (d->event_answer_ms && now >= d->event_answer_ms) {
                 printf("[-] " ID ": %s:%d stopped answering\n", d->host, d->port);
                 dev_close(d, 1);
                 continue;
             }
-            if (d->event_still_ms && now >= d->event_still_ms) {
+            /* not while an answer is due: the state from before the command may be old */
+            if (d->event_still_ms && !d->event_answer_ms && now >= d->event_still_ms) {
                 d->event_still_ms = 0;
                 mark_dirty();
             }
@@ -1723,6 +1724,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 d->last_rx_ms = plg_mono_ms();
+                d->event_answer_ms = 0; /* anything it sends shows that the connection works */
                 dev_rx_feed(d, chunk, (size_t)n);
             }
             /* after the receivers' events: a command may close a socket or start a
