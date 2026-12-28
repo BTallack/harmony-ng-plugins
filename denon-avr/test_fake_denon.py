@@ -19,6 +19,7 @@ class FakeDenon:
         self.power = "STANDBY"
         self.zm = "OFF"
         self.z2 = "OFF"
+        self.z3 = "OFF"
         self.z2_vol = "20"
         self.z2_mute = "MUOFF"
         self.z2_in = "TUNER"
@@ -100,6 +101,15 @@ class FakeDenon:
             if cmd == "Z2ON":
                 self.z2 = "ON"
                 return ["Z2ON"]
+            if cmd == "Z2OFF":
+                self.z2 = "OFF"
+                return ["Z2OFF"]
+            if cmd == "Z3ON":
+                self.z3 = "ON"
+                return ["Z3ON"]
+            if cmd == "Z3OFF":
+                self.z3 = "OFF"
+                return ["Z3OFF"]
             if cmd.startswith("Z2") and len(cmd) > 2:
                 self.z2_in = cmd[2:]
                 return [f"Z2{self.z2_in}"]
@@ -323,15 +333,27 @@ def main():
             assert send_cmd("d2", "5", "MuteToggle")["ok"] is True
             assert wait_for(lambda: latest_states.get("5", {}).get("muted") is False)
 
-            # Zone 1 PowerOff sends ZMOFF (preserves Zone 2), PowerOn sends PWON+ZMON, SystemStandby sends PWSTANDBY
+            # Zone 1 PowerOff sends ZMOFF, PowerOn sends ZMON only (no PWON), SystemStandby sends PWSTANDBY
+            avr.telnet_cmds.clear()
             assert send_cmd("d3", "5", "PowerOff")["ok"] is True
             assert wait_for(lambda: latest_states.get("5", {}).get("power") == "off")
             assert "ZMOFF" in avr.telnet_cmds
+            avr.telnet_cmds.clear()
             assert send_cmd("d4", "5", "PowerOn")["ok"] is True
             assert wait_for(lambda: latest_states.get("5", {}).get("power") == "on")
-            assert "PWON" in avr.telnet_cmds and "ZMON" in avr.telnet_cmds
+            assert "ZMON" in avr.telnet_cmds and "PWON" not in avr.telnet_cmds, avr.telnet_cmds
             assert send_cmd("d5", "5", "SystemStandby")["ok"] is True
             assert wait_for(lambda: "PWSTANDBY" in avr.telnet_cmds)
+
+            # Optional explicit Zone2On/Off and Zone3On/Off commands from Zone 1 device
+            assert send_cmd("z2on", "5", "Zone2On")["ok"] is True
+            assert wait_for(lambda: avr.z2 == "ON")
+            assert send_cmd("z2off", "5", "Zone2Off")["ok"] is True
+            assert wait_for(lambda: avr.z2 == "OFF")
+            assert send_cmd("z3on", "5", "Zone3On")["ok"] is True
+            assert wait_for(lambda: avr.z3 == "ON")
+            assert send_cmd("z3off", "5", "Zone3Off")["ok"] is True
+            assert wait_for(lambda: avr.z3 == "OFF")
 
             # Command-only devices (Zone 2, HTTP fallback, WoL) must NOT leak to device_state
             assert send_cmd("z1", "6", "PowerOn", zone=2)["ok"] is True
@@ -344,8 +366,9 @@ def main():
             # Sending another command reopens cleanly.
             assert send_cmd("z3", "6", "InputDVD", zone=2)["ok"] is True
             assert wait_for(lambda: avr.z2_in == "DVD")
+            avr.http_cmds.clear()
             assert send_cmd("h1", "7", "PowerOn", port=dead_port, http_port=h_port)["ok"] is True
-            assert wait_for(lambda: "PWON" in avr.http_cmds and "ZMON" in avr.http_cmds)
+            assert wait_for(lambda: "ZMON" in avr.http_cmds) and "PWON" not in avr.http_cmds, avr.http_cmds
             assert send_cmd("w1", "8", "PowerOn", port=dead_port, http_port=dead_port, mac="11:22:33:44:55:66")["ok"] is True
             assert send_cmd("b1", "5", "BogusCmd")["ok"] is False
             time.sleep(0.4)

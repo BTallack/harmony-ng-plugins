@@ -14,7 +14,7 @@ Two-way local network control, Wake-on-LAN, and SSDP auto-discovery for **Denon*
 
 ## Features
 - **Push-based live `device_state`:** Streams loopback `GET /api/inventory` (`HTTP/1.0`, no total response size cap, string-aware `inputs` parsing), reports **only** devices with `"stateSource": "plugin"` (never ad-hoc command-only devices), and delivers instant Telnet updates (`PW`, `ZM`, `Z2`, `Z3`, `MV`, `MVMAX`, `MU`, `SI`, `MS`) including half-dB volume resolution (`MV455` = `45.5`) while respecting the Hub's ≥1.1 s rate limit.
-- **Safe multi-zone power:** Zone 1 `PowerOff` sends `ZMOFF` (turns off Main Zone without killing Zone 2/3 listeners), and Zone 1 `PowerOn` sends `PWON` + `ZMON`. Use `SystemStandby` (`PWSTANDBY`) to power off all zones.
+- **Safe multi-zone power:** Zone 1 `PowerOn` sends `ZMON` and `PowerOff` sends `ZMOFF`, affecting only the Main Zone and leaving Zone 2/3 in their current state. Use `SystemStandby` (`PWSTANDBY`) to power off all zones, and optional `Zone2On`/`Zone2Off`/`Zone3On`/`Zone3Off` commands (or separate `zone: 2`/`3` devices) for independent zone power control.
 - **Proportional `0–100%` volume slider:** Maps `0–100%` linearly onto `0..(MVMAX/10)` (e.g. `50%` → `MV40` when `MVMAX 80`).
 - **HTTP XML fallback:** Automatic fallback to port `8080` (2016+) and port `80` (2012–2015) with offline backoff when Telnet is refused or `"transport": "http"` is set.
 - **Multi-zone:** `zone` = `1` (Main), `2`, or `3`.
