@@ -69,10 +69,15 @@ int main(void) {
     assert(z2.power == 1 && z2.vol_tenths == 325 && z2.muted == 0);
     assert(strcmp(z2.input_code, "BD") == 0 && strcmp(z2.input_name, "InputBluRay") == 0);
 
-    /* PowerOff -> ZMOFF, SystemStandby -> PWSTANDBY, Volume 50% of 80 -> MV40 */
+    /* PowerOn -> ZMON, PowerOff -> ZMOFF, SystemStandby -> PWSTANDBY, explicit Zone2/3 On/Off, Volume 50% of 80 -> MV40 */
     char cmd[64];
+    assert(build_ascii_command(1, 800, "PowerOn", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "ZMON") == 0);
     assert(build_ascii_command(1, 800, "PowerOff", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "ZMOFF") == 0);
     assert(build_ascii_command(1, 800, "SystemStandby", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "PWSTANDBY") == 0);
+    assert(build_ascii_command(1, 800, "Zone2On", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "Z2ON") == 0);
+    assert(build_ascii_command(1, 800, "Zone2Off", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "Z2OFF") == 0);
+    assert(build_ascii_command(1, 800, "Zone3On", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "Z3ON") == 0);
+    assert(build_ascii_command(1, 800, "Zone3Off", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "Z3OFF") == 0);
     assert(build_ascii_command(1, 800, "Volume", 50, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MV40") == 0);
     assert(build_ascii_command(1, 800, "Volume", 100, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "MV80") == 0);
     assert(build_ascii_command(2, 980, "InputCable", 0, cmd, sizeof(cmd)) == 0 && strcmp(cmd, "Z2SAT/CBL") == 0);
