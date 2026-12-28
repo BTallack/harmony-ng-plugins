@@ -114,7 +114,8 @@ menu is grey). Then nothing changes it, the soundbar's own remote neither, and t
 try again.
 
 **A game console can do the same.** With an Xbox on the same TV, the TV chose Game for picture and sound by
-itself, and the soundbar showed "Not Available" at each press of the key. No sound mode command works then.
+itself, and no sound mode command works then: the soundbar shows "Not Available". It also shows that once when
+the TV changes to the console, without any command of the Hub.
 Over the network the soundbar still told the mode from before, so what the plugin reads can be wrong while the
 TV holds the mode: a command for that old mode is answered as done and changes nothing.
 
