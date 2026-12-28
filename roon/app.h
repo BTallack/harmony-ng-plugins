@@ -674,11 +674,11 @@ static const char *ask_new(const char *what, const char *p, const char *buf, ask
         if (a->key[0]) s_hold_until = 0; /* it may be a Play */
         int n = snprintf(a->args, sizeof(a->args), "{\"hierarchy\":\"%s\",\"multi_session_key\":\"hng-%d\"", a->h, a->slot);
         if (z) n += snprintf(a->args + n, sizeof(a->args) - (size_t)n, ",\"zone_or_output_id\":\"%s\"", esc(zone));
-        if ((size_t)n >= sizeof(a->args)) return "too long";
+        if (n < 0 || (size_t)n >= sizeof(a->args)) return "too long";
         if (a->key[0]) n += snprintf(a->args + n, sizeof(a->args) - (size_t)n, ",\"item_key\":\"%s\"}", esc(a->key));
         else if (num(p, "back", 0)) n += snprintf(a->args + n, sizeof(a->args) - (size_t)n, ",\"pop_levels\":1}");
         else n += snprintf(a->args + n, sizeof(a->args) - (size_t)n, ",\"pop_all\":true}");
-        return (size_t)n >= sizeof(a->args) ? "too long" : NULL;
+        return n < 0 || (size_t)n >= sizeof(a->args) ? "too long" : NULL;
     }
     if (strcmp(what, "set") == 0) {
         static const char *const loops[] = {"disabled", "loop", "loop_one"};
