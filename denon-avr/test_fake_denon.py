@@ -332,6 +332,21 @@ def main():
             assert wait_for(lambda: abs(latest_states.get("5", {}).get("volume", 0) - 1.0) < 0.01)
             assert send_cmd("d2", "5", "MuteToggle")["ok"] is True
             assert wait_for(lambda: latest_states.get("5", {}).get("muted") is False)
+            assert send_cmd("d2b", "5", "VolumeMute")["ok"] is True
+            assert wait_for(lambda: latest_states.get("5", {}).get("muted") is True)
+
+            # Canonical Harmony navigation/menu commands and legacy CursorUp alias
+            avr.telnet_cmds.clear()
+            for req_id, cmd_name, wire in [
+                ("n1", "DirectionUp", "MNCUP"),
+                ("n2", "Select", "MNENT"),
+                ("n3", "Back", "MNRTN"),
+                ("n4", "Options", "MNOPT"),
+                ("n5", "CursorUp", "MNCUP"),
+            ]:
+                assert send_cmd(req_id, "5", cmd_name)["ok"] is True
+                assert wait_for(lambda w=wire: w in avr.telnet_cmds), avr.telnet_cmds
+            assert avr.telnet_cmds.count("MNCUP") >= 2, avr.telnet_cmds
 
             # Zone 1 PowerOff sends ZMOFF, PowerOn sends ZMON only (no PWON), SystemStandby sends PWSTANDBY
             avr.telnet_cmds.clear()
