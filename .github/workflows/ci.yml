@@ -25,6 +25,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # On the self-hosted runners the checkout belongs to another user, and git refuses such a repository
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: '*'
   # Same toolchain as the Hub firmware build (harmony-hub-control release.yml)
   TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2
   TOOLCHAIN_SHA256: a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f
@@ -110,7 +114,8 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     env:
       PLUGINS: ${{ needs.changes.outputs.plugins }}
-    runs-on: ${{ (github.event_name == 'pull_request' && github.actor == 'iranl' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'iranl') && 'self-hosted' || 'ubuntu-latest' }}
+    # not self-hosted with harmony-matter: its Rust build needs more memory than those runners have
+    runs-on: ${{ (needs.changes.outputs.rust != 'true' && github.event_name == 'pull_request' && github.actor == 'iranl' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'iranl') && 'self-hosted' || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -270,7 +275,8 @@ jobs:
     env:
       PLUGINS: ${{ needs.changes.outputs.plugins }}
     timeout-minutes: 30
-    runs-on: ${{ (github.event_name == 'pull_request' && github.actor == 'iranl' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'iranl') && 'self-hosted' || 'ubuntu-latest' }}
+    # not self-hosted with harmony-matter: its Rust build needs more memory than those runners have
+    runs-on: ${{ (needs.changes.outputs.rust != 'true' && github.event_name == 'pull_request' && github.actor == 'iranl' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'iranl') && 'self-hosted' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
 
