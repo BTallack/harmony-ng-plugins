@@ -387,6 +387,51 @@
       }
     },
     {
+      "id": "lyrion",
+      "name": "Lyrion Music Server",
+      "version": "0.1.0",
+      "min_harmony_version": "4.0.0",
+      "author": "guyp2k",
+      "description": "Control a player of Lyrion Music Server (LMS, Squeezebox): play, pause, stop, skip, seek, shuffle and repeat. Reports what it plays to the Hub: state, title, artist, album and time.",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lyrion",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin.tar.gz",
+      "sha256": "f661941af06fd669b16b0edb14c44bd4fd7eaa936061dcaf5222f62db61195fb",
+      "next": [
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-v4-time64.tar.gz",
+          "sha256": "1bed6496ccbd04752fa93e03d8a3e4ce0f8516bac1ccff569f4fd8d5e86879b9",
+          "min_harmony_version": "4.0.0",
+          "platform": "v4-time64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-linux-arm64.tar.gz",
+          "sha256": "f00fdbf1c8effc8a0cacfad0b66597bc841f899b5b7e710f866a69335fc2c8fb",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-arm64"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-linux-armhf.tar.gz",
+          "sha256": "8a9de1aee074e574b3b60874161d87abc3d5e5879fb6e9a24d624b4e95ee0957",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-armhf"
+        },
+        {
+          "version": "0.1.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/lyrion-v0.1.0/lyrion-plugin-linux-x86_64.tar.gz",
+          "sha256": "2f5086dd910a4a3957789f2722c695ce1a1584162ca41ed4b2e37c3a65de9db6",
+          "min_harmony_version": "4.0.0",
+          "platform": "linux-x86_64"
+        }
+      ],
+      "device_definition": {
+        "device_type": "lyrion",
+        "display_name": "Lyrion Player"
+      }
+    },
+    {
       "id": "mantelmount-udp",
       "name": "MantelMount MM860 (UDP)",
       "version": "1.0.0",
