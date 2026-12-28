@@ -13,9 +13,11 @@
 #define STBI_NO_LINEAR
 #define STBI_NO_THREAD_LOCALS
 #define STBI_MAX_DIMENSIONS 256
+#define STBI_ASSERT(x) ((void)0) /* assert() would put the path of the build into the binary */
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STBI_WRITE_NO_STDIO
+#define STBIW_ASSERT(x) ((void)0)
 #include "stb_image_write.h"
 #pragma GCC diagnostic pop
 
