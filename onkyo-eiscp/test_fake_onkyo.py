@@ -25,6 +25,7 @@ class FakeOnkyo:
         self.lock = threading.Lock()
         self.cmds = queue.Queue()
         self.queries = []
+        self.mute = False  # takes the bytes, answers nothing
         self.srv = socket.socket()
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind(('127.0.0.1', 0))
@@ -51,6 +52,8 @@ class FakeOnkyo:
         return ''
 
     def send(self, c, msg):
+        if self.mute:
+            return
         try:
             c.sendall(frame(msg))
         except OSError:
@@ -546,6 +549,83 @@ try:
     send('9', 'PowerOn', id='r10', config={'host': '127.0.0.1', 'port': closed_port})
     rep = wait_reply('r10')
     check('unreachable receiver answered with a refusal', rep and rep.get('ok') is False)
+
+    # 13. events of the Hub: a command that did not go through the plugin
+    def event(name, **data):
+        global report_mark
+        with cond:
+            report_mark = len(reports)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(json.dumps({'event': name, 'data': data}).encode(), p.sock)
+
+    def reports_done(quiet=1.5, timeout=10.0):
+        end = time.time() + timeout
+        with cond:
+            n, since = len(reports), time.time()
+            while time.time() < end and time.time() - since < quiet:
+                cond.wait(0.1)
+                if len(reports) != n:
+                    n, since = len(reports), time.time()
+
+    reports_done()  # those of the commands above
+    with fake.lock:
+        del fake.queries[:]
+    event('command_sent', device='5', command='PowerOn', power='on', transport='ir')
+    t0 = time.time()
+    r = report_with(lambda r: state_of(r, '5'), 6.0)
+    dt = time.time() - t0
+    check('an unchanged state is reported once after an infrared power command (%.1f s)' % dt,
+          r is not None and state_of(r, '5').get('power') == 'on' and dt < 4.5)
+    with fake.lock:
+        asked = fake.queries.count('PWR')
+    check('and was asked before', asked >= 1)
+    check('no command went to the receiver', fake.cmd(0.3) is None)
+    # the receiver leaves without a word: its connection is not kept for 40 s
+    fake.mute = True
+    event('command_sent', device='5', command='PowerOff', power='off', transport='ir')
+    r = report_with(lambda r: state_of(r, '5') and state_of(r, '5').get('available') is False, 9.0)
+    check('a receiver that does not answer after a power off is unavailable within seconds', r is not None)
+    with cond:
+        old = [s for s in (state_of(x, '5') for x in reports[report_mark:]) if s and s.get('available') is not False]
+    check('and its state from before the command is not reported meanwhile', not old)
+    # commands that go on do not put that off
+    fake.mute = False
+    check('it is back', report_with(lambda r: (state_of(r, '5') or {}).get('available') is True, 40.0) is not None)
+    reports_done()
+    fake.mute = True
+    event('command_sent', device='5', command='PowerOff', power='off', transport='ir')
+    mark, t0, gone = report_mark, time.time(), None
+    while time.time() - t0 < 12 and gone is None:
+        time.sleep(1.5)
+        event('command_sent', device='5', command='PowerOff', power='off', transport='ir')
+        with cond:
+            if any((state_of(x, '5') or {}).get('available') is False for x in reports[mark:]):
+                gone = time.time() - t0
+    check('nor do further commands put it off (%s s)' % (gone and round(gone, 1)), gone is not None and gone < 8)
+    fake.mute = False
+    # off the network for long: the retry interval has grown, a command makes it short again
+    late = socket.socket()
+    late.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    late.bind(('127.0.0.1', closed_port))
+    late.listen(4)
+    late.settimeout(5)
+    event('command_sent', device='9', command='PowerOn', power='on', transport='ir')
+    try:
+        late.accept()[0].close()
+        came = True
+    except OSError:
+        came = False
+    late.close()
+    check('a receiver that was off for long is connected within seconds after its power on', came)
+    with open(devfile) as f:
+        devs = json.load(f)
+    devs['devices'].append({'id': '21', 'plugin': 'onkyo-eiscp', 'stateSource': 'plugin',
+                            'config': {'host': '127.0.0.1', 'port': closed_port}})
+    with open(devfile + '.new', 'w') as f:
+        json.dump(devs, f)
+    os.rename(devfile + '.new', devfile)
+    event('config_changed', files=['devices'])
+    check('a changed device list is read at once', report_with(lambda r: state_of(r, '21'), 5.0) is not None)
 
     # reports are ordered and sane
     with cond:
