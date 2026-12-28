@@ -1,0 +1,225 @@
+{
+  "id": "ps3",
+  "name": "PlayStation 3 (BD remote)",
+  "version": "1.0.0",
+  "min_harmony_version": "4.0.2",
+  "kind": "device",
+  "platform": "any",
+  "author": "Harmony-NG Community",
+  "description": "Control a PlayStation 3 over Bluetooth: the Hub pairs as Sony's BD Remote Control and sends its keys, holds included. With the PS3 Blu-ray remote plugin, a BD remote can drive the PS3 key for key.",
+  "output_definition": {
+    "transport": "bluetooth-bd-v1",
+    "pairing_profile": "ps3",
+    "pairing_hint": "On the PS3: Settings > Accessory Settings > Manage Bluetooth Devices > Register New Device, then pair the Hub as a PS3 remote under Bluetooth."
+  },
+  "device_definition": {
+    "device_type": "ps3",
+    "display_name": "PlayStation 3",
+    "default_commands": [
+      {
+        "name": "PS",
+        "keyCode": "PS3:43"
+      },
+      {
+        "name": "DirectionUp",
+        "keyCode": "PS3:54"
+      },
+      {
+        "name": "DirectionDown",
+        "keyCode": "PS3:56"
+      },
+      {
+        "name": "DirectionLeft",
+        "keyCode": "PS3:57"
+      },
+      {
+        "name": "DirectionRight",
+        "keyCode": "PS3:55"
+      },
+      {
+        "name": "Select",
+        "keyCode": "PS3:0B"
+      },
+      {
+        "name": "Circle",
+        "keyCode": "PS3:5D"
+      },
+      {
+        "name": "Start",
+        "keyCode": "PS3:53"
+      },
+      {
+        "name": "SelectButton",
+        "keyCode": "PS3:50"
+      },
+      {
+        "name": "Triangle",
+        "keyCode": "PS3:5C"
+      },
+      {
+        "name": "Cross",
+        "keyCode": "PS3:5E"
+      },
+      {
+        "name": "Square",
+        "keyCode": "PS3:5F"
+      },
+      {
+        "name": "L1",
+        "keyCode": "PS3:5A"
+      },
+      {
+        "name": "R1",
+        "keyCode": "PS3:5B"
+      },
+      {
+        "name": "L2",
+        "keyCode": "PS3:58"
+      },
+      {
+        "name": "R2",
+        "keyCode": "PS3:59"
+      },
+      {
+        "name": "L3",
+        "keyCode": "PS3:51"
+      },
+      {
+        "name": "R3",
+        "keyCode": "PS3:52"
+      },
+      {
+        "name": "Play",
+        "keyCode": "PS3:32"
+      },
+      {
+        "name": "Pause",
+        "keyCode": "PS3:39"
+      },
+      {
+        "name": "Stop",
+        "keyCode": "PS3:38"
+      },
+      {
+        "name": "Rewind",
+        "keyCode": "PS3:33"
+      },
+      {
+        "name": "FastForward",
+        "keyCode": "PS3:34"
+      },
+      {
+        "name": "PreviousTrack",
+        "keyCode": "PS3:30"
+      },
+      {
+        "name": "NextTrack",
+        "keyCode": "PS3:31"
+      },
+      {
+        "name": "StepBack",
+        "keyCode": "PS3:60"
+      },
+      {
+        "name": "StepForward",
+        "keyCode": "PS3:61"
+      },
+      {
+        "name": "TopMenu",
+        "keyCode": "PS3:1A"
+      },
+      {
+        "name": "PopUpMenu",
+        "keyCode": "PS3:40"
+      },
+      {
+        "name": "Return",
+        "keyCode": "PS3:0E"
+      },
+      {
+        "name": "Eject",
+        "keyCode": "PS3:16"
+      },
+      {
+        "name": "Display",
+        "keyCode": "PS3:70"
+      },
+      {
+        "name": "Subtitle",
+        "keyCode": "PS3:63"
+      },
+      {
+        "name": "Audio",
+        "keyCode": "PS3:64"
+      },
+      {
+        "name": "Angle",
+        "keyCode": "PS3:65"
+      },
+      {
+        "name": "Time",
+        "keyCode": "PS3:28"
+      },
+      {
+        "name": "Clear",
+        "keyCode": "PS3:0F"
+      },
+      {
+        "name": "Red",
+        "keyCode": "PS3:81"
+      },
+      {
+        "name": "Green",
+        "keyCode": "PS3:82"
+      },
+      {
+        "name": "Yellow",
+        "keyCode": "PS3:83"
+      },
+      {
+        "name": "Blue",
+        "keyCode": "PS3:80"
+      },
+      {
+        "name": "Number1",
+        "keyCode": "PS3:00"
+      },
+      {
+        "name": "Number2",
+        "keyCode": "PS3:01"
+      },
+      {
+        "name": "Number3",
+        "keyCode": "PS3:02"
+      },
+      {
+        "name": "Number4",
+        "keyCode": "PS3:03"
+      },
+      {
+        "name": "Number5",
+        "keyCode": "PS3:04"
+      },
+      {
+        "name": "Number6",
+        "keyCode": "PS3:05"
+      },
+      {
+        "name": "Number7",
+        "keyCode": "PS3:06"
+      },
+      {
+        "name": "Number8",
+        "keyCode": "PS3:07"
+      },
+      {
+        "name": "Number9",
+        "keyCode": "PS3:08"
+      },
+      {
+        "name": "Number0",
+        "keyCode": "PS3:09"
+      }
+    ]
+  }
+}

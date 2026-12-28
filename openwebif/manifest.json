@@ -2,6 +2,7 @@
   "id": "openwebif",
   "name": "OpenWebif for Enigma2",
   "version": "0.1.0",
+  "platform": "v4-time64",
   "author": "Maximilian Schaar",
   "description": "Local Enigma2 remote for trusted LANs. Optional HTTP Basic authentication.",
   "entrypoint": "bin/openwebif",

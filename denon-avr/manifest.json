@@ -1,7 +1,8 @@
 {
   "id": "denon-avr",
   "name": "Denon / Marantz AV Receiver",
-  "version": "1.0.0",
+  "version": "1.0.2",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Two-way local network control for Denon and Marantz AV receivers (AVR-S/X, AVC-X, DRA, NR/SR/Cinema/AV): persistent Telnet push state (TCP 23) with HTTP XML fallback (8080/80), Wake-on-LAN, multi-zone, and SSDP discovery.",
@@ -72,6 +73,7 @@
       { "name": "MuteOn", "keyCode": "PLUGIN:denon-avr:MuteOn" },
       { "name": "MuteOff", "keyCode": "PLUGIN:denon-avr:MuteOff" },
       { "name": "MuteToggle", "keyCode": "PLUGIN:denon-avr:MuteToggle" },
+      { "name": "VolumeMute", "keyCode": "PLUGIN:denon-avr:VolumeMute" },
       { "name": "InputTV", "keyCode": "PLUGIN:denon-avr:InputTV" },
       { "name": "InputBluRay", "keyCode": "PLUGIN:denon-avr:InputBluRay" },
       { "name": "InputDVD", "keyCode": "PLUGIN:denon-avr:InputDVD" },
@@ -92,12 +94,25 @@
       { "name": "SoundDirect", "keyCode": "PLUGIN:denon-avr:SoundDirect" },
       { "name": "SoundPureDirect", "keyCode": "PLUGIN:denon-avr:SoundPureDirect" },
       { "name": "SoundAuto", "keyCode": "PLUGIN:denon-avr:SoundAuto" },
-      { "name": "SoundMultiChStereo", "keyCode": "PLUGIN:denon-avr:SoundMultiChStereo" }
+      { "name": "SoundMultiChStereo", "keyCode": "PLUGIN:denon-avr:SoundMultiChStereo" },
+      { "name": "DirectionUp", "keyCode": "PLUGIN:denon-avr:DirectionUp" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:denon-avr:DirectionDown" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:denon-avr:DirectionLeft" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:denon-avr:DirectionRight" },
+      { "name": "Select", "keyCode": "PLUGIN:denon-avr:Select" },
+      { "name": "Back", "keyCode": "PLUGIN:denon-avr:Back" },
+      { "name": "Setup", "keyCode": "PLUGIN:denon-avr:Setup" },
+      { "name": "Options", "keyCode": "PLUGIN:denon-avr:Options" },
+      { "name": "Info", "keyCode": "PLUGIN:denon-avr:Info" }
     ],
     "optional_commands": [
       { "name": "WakeOnLan", "keyCode": "PLUGIN:denon-avr:WakeOnLan" },
       { "name": "MainZoneOn", "keyCode": "PLUGIN:denon-avr:MainZoneOn" },
       { "name": "MainZoneOff", "keyCode": "PLUGIN:denon-avr:MainZoneOff" },
+      { "name": "Zone2On", "keyCode": "PLUGIN:denon-avr:Zone2On" },
+      { "name": "Zone2Off", "keyCode": "PLUGIN:denon-avr:Zone2Off" },
+      { "name": "Zone3On", "keyCode": "PLUGIN:denon-avr:Zone3On" },
+      { "name": "Zone3Off", "keyCode": "PLUGIN:denon-avr:Zone3Off" },
       { "name": "SystemStandby", "keyCode": "PLUGIN:denon-avr:SystemStandby" },
       { "name": "InputAux2", "keyCode": "PLUGIN:denon-avr:InputAux2" },
       { "name": "Input8K", "keyCode": "PLUGIN:denon-avr:Input8K" },
@@ -122,10 +137,12 @@
       { "name": "CursorLeft", "keyCode": "PLUGIN:denon-avr:CursorLeft" },
       { "name": "CursorRight", "keyCode": "PLUGIN:denon-avr:CursorRight" },
       { "name": "Enter", "keyCode": "PLUGIN:denon-avr:Enter" },
+      { "name": "OK", "keyCode": "PLUGIN:denon-avr:OK" },
       { "name": "Return", "keyCode": "PLUGIN:denon-avr:Return" },
-      { "name": "Setup", "keyCode": "PLUGIN:denon-avr:Setup" },
+      { "name": "Menu", "keyCode": "PLUGIN:denon-avr:Menu" },
+      { "name": "SetupOff", "keyCode": "PLUGIN:denon-avr:SetupOff" },
       { "name": "Option", "keyCode": "PLUGIN:denon-avr:Option" },
-      { "name": "Info", "keyCode": "PLUGIN:denon-avr:Info" }
+      { "name": "Exit", "keyCode": "PLUGIN:denon-avr:Exit" }
     ]
   }
 }

@@ -33,7 +33,9 @@ CI builds and tests it with the other plugins, so it stays correct.
    `lg-webos` (two WebSockets), `wol` (listen pairing with a host).
 4. Add it to `build_plugins.sh`: `build_c my-device my_device.c my_device` (TLS: add
    `"$BEARSSL_LINK"`), and to the packaging list. Add its test to `scripts/run_host_tests.sh`:
-   `build_tv my-device my_device.c test_my_device.py`.
+   `build_tv my-device my_device.c test_my_device.py`. A test that needs its own lines goes into
+   `if mine my-device; then ... fi`, so that CI runs it on one of its machines. When it takes longer than
+   about 10 s, add its time to `scripts/host_test_times.txt`.
 5. Test against a fake device: `test_my_plugin.py` (Python, `scripts/fake_ws.py` has the Plugin
    helper and a fake WebSocket/TLS server).
 6. Run `./build_plugins.sh` and commit the rebuilt `*/bin/` files with the change (CI fails when
@@ -50,9 +52,9 @@ CI builds and tests it with the other plugins, so it stays correct.
 - One `poll()` loop is the smallest design (threads work on the Linux 6.18 Hub system, but
   every thread costs RAM). Network calls with short timeouts: the socket queue fills while the
   plugin waits.
-- Set `"min_harmony_version": "4.0.0"` in `manifest.json`: the plugins link the Linux 6.18
-  system's shared C library, and an older Hub refuses them instead of installing a plugin that
-  cannot start.
+- Keep `"platform": "v4-time64"` in `manifest.json` (the Hub's C library; the Linux builds get their own):
+  without it a Hub refuses a dev install. Set `"min_harmony_version": "4.0.1"` or newer: older ones do not
+  check the platform, and would install a plugin that cannot start.
 - State that must survive an update in `plg_data_dir()` (`/data/harmony/plugin-data/<id>`):
   it is flash, write only what changed (`plg_write_file` does). Runtime files in `/tmp/plugins`.
 - A remote button sends press, repeats and release: act once for one-shot commands, release a

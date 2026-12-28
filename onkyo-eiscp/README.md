@@ -105,6 +105,15 @@ notifications, sends a report at least every 25 s, and coalesces changes (at mos
 second). All state is kept in RAM only; nothing is written to flash. Up to 8 receivers are
 supported by one plugin process.
 
+On a Hub that sends plugin events (`command_sent`, `config_changed`) it also notices commands that do
+not go through it, such as an infrared one:
+
+- After a power or input command the state is asked 1 s later, and reported once also when it stayed the
+  same, so a `verified` step can send an infrared command again that the receiver did not take. A
+  receiver that does not answer that question for 4 s is connected again.
+- After any command but a power off, a receiver that is off the network is retried every 3 s for 90 s.
+- A changed device list is read at once.
+
 ## Tests
 
 The host tests run without a Hub: a fake eISCP receiver, a fake Hub plugin socket and a state
@@ -129,6 +138,6 @@ or through `scripts/run_host_tests.sh`.
   Connections are made without blocking the plugin, so such a receiver delays no command to
   another one; it is retried every 3 s, then less often (up to once a minute) while it keeps
   failing, and at once when a command is sent to it (the command waits up to 1.2 s for the
-  connection). A host name is resolved when connecting; an IP address needs no lookup.
+  connection). An infrared command keeps the 3 s on a Hub with plugin events (see above). A host name is resolved when connecting; an IP address needs no lookup.
 - Sending never waits either: a receiver that stops reading (a half-open connection) keeps its
   unsent packets for up to 2 s, then the connection is closed and made again.

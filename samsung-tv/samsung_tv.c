@@ -6,6 +6,7 @@
  * remote control cannot do (control.h). One poll() loop, no threads. Remote control protocol as in samsungtvws (MIT). */
 #define PRIVATE_LOG
 #define HUB_INPUTS input_command /* the device's inputs, for the state report */
+#define HUB_LINKS /* the devices linked to it, for the volume (links.h) */
 #include "events.h"
 #include "hub_devices.h"
 #include "lookup.h"
@@ -409,6 +410,7 @@ typedef struct {
     char id[64], host[64];
     int n_in;
     struct { char name[64], value[32]; } in[12]; /* its inputs: the name on the Hub, and the TV's */
+    char links[sizeof(((inv_t *)0)->links)];     /* the devices linked to it, as in the list */
 } hdev_t;
 
 /* The IP Control settings of every samsung-tv device: a pairing datagram does not carry them */
@@ -636,6 +638,7 @@ static void inv_device(const char *dev, const char *cfg) {
     if (strcmp(v, "plugin") != 0) return;
     plg_json_str(dev, "id", d->id, sizeof(d->id));
     snprintf(d->host, sizeof(d->host), "%s", host);
+    snprintf(d->links, sizeof(d->links), "%s", s_inv.links);
     for (int i = 0; i < s_nnew; i++) if (strcmp(s_new[i].id, d->id) == 0) return; /* refused with the whole report */
     const char *name, *cmd, *value;
     for (int i = 0; d->n_in < (int)(sizeof(d->in) / sizeof(d->in[0])) && (name = inv_input(&s_inv, i, &cmd)); i++) {
@@ -660,6 +663,7 @@ static watch_t *watch_take(const char *host) {
     return t;
 }
 
+static void linked_again(void);
 /* The whole list was read: it replaces the devices known until now. A TV that stays keeps its state. */
 static void inv_done(void) {
     int same = s_nnew == s_ndev;
@@ -668,6 +672,7 @@ static void inv_done(void) {
     memcpy(s_dev, s_new, sizeof(s_dev));
     s_ndev = s_nnew;
     s_dirty = 1;
+    linked_again();
     printf("[*] " ID ": reporting the power of %d device(s) to the Hub\n", s_ndev);
     for (int i = 0; i < MAX_WATCH; i++) {
         int used = 0;
@@ -744,6 +749,7 @@ static int ipc_token(const char *host, char *out, size_t sz) {
 }
 
 #include "control.h"
+#include "links.h"
 #include "state.h"
 #include "apps.h"
 
@@ -894,6 +900,7 @@ static void pair_start(const char *host, int port, long timeout_s) {
 static void on_event(const char *name, const char *buf) {
     char id[64], cmd[64], power[8], input[64], action[12];
     if (strcmp(name, "config_changed") == 0 && plg_json_has(buf, "files", "devices")) s_inv.next = 0; /* also after a read that is under way */
+    if (strcmp(name, "device_state") == 0) linked_event(buf);
     if (strcmp(name, "command_sent") != 0) return;
     plg_json_str(buf, "device", id, sizeof(id));
     plg_json_str(buf, "command", cmd, sizeof(cmd));
@@ -1129,7 +1136,7 @@ int main(int argc, char **argv) {
     }
     while (plg_running) {
         if (s_probe && probe_step(argv[2], out)) return 0;
-        struct pollfd pfd[6 + MAX_WATCH + N_NAMES] = { { .fd = fd, .events = POLLIN }, { .fd = s_ws.fd, .events = POLLIN },
+        struct pollfd pfd[7 + MAX_WATCH + N_NAMES] = { { .fd = fd, .events = POLLIN }, { .fd = s_ws.fd, .events = POLLIN },
                                             { .fd = s_inv.fd, .events = s_inv.sent ? POLLIN : POLLOUT },
                                             { .fd = s_ipc.fd, .events = s_ipc.events },
                                             { .fd = s_upnp.fd, .events = s_upnp.events },
@@ -1138,6 +1145,8 @@ int main(int argc, char **argv) {
         uint64_t now = plg_mono_ms(), wake = ws_pending(&s_ws) ? now : now + (busy ? 100 : 1000);
         if (reports && report_at() < wake) wake = report_at();
         if (reports && s_inv.fd < 0 && s_inv.next < wake) wake = s_inv.next;
+        if (reports && linked_due() < wake) wake = linked_due();
+        pfd[6 + MAX_WATCH + N_NAMES] = (struct pollfd){ .fd = s_states_of.fd, .events = s_states_of.sent ? POLLIN : POLLOUT };
         if (ipc_due(&s_ipc) < wake) wake = ipc_due(&s_ipc);
         if (upnp_due(&s_upnp) < wake) wake = upnp_due(&s_upnp);
         if (upnp_due(&s_http) < wake) wake = upnp_due(&s_http);
@@ -1155,7 +1164,7 @@ int main(int argc, char **argv) {
             pfd[6 + MAX_WATCH + i] = (struct pollfd){ .fd = lookup_fd(&s_name[i]), .events = POLLIN };
             if (lookup_due(&s_name[i]) < wake) wake = lookup_due(&s_name[i]);
         }
-        int pr = poll(pfd, 6 + MAX_WATCH + N_NAMES, wake > now ? (int)(wake - now) : 0);
+        int pr = poll(pfd, 7 + MAX_WATCH + N_NAMES, wake > now ? (int)(wake - now) : 0);
         if (pr < 0 && errno != EINTR) break;
         for (int i = 0; i < N_NAMES; i++) {
             int ended = lookup_step(&s_name[i], pr > 0 ? pfd[6 + MAX_WATCH + i].revents : 0);
@@ -1190,6 +1199,8 @@ int main(int argc, char **argv) {
             if (reports) inv_done();
         }
         if (reports && s_inv.fd < 0 && plg_mono_ms() >= s_inv.next) list_read();
+        if (s_states_of.fd >= 0 && inv_step(&s_states_of, pfd[6 + MAX_WATCH + N_NAMES].revents, linked_state)) linked_done();
+        if (reports && plg_mono_ms() >= linked_due()) linked_read();
         /* a report only when no command waits: it could be a power command, and the report older */
         if (pr > 0 && (pfd[0].revents & POLLIN)) {
             if (plg_recv(fd, buf, sizeof(buf), 0) > 0) take(buf);
@@ -1206,6 +1217,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < MAX_WATCH; i++) watch_close(&s_watch[i]);
     for (int i = 0; i < N_NAMES; i++) lookup_stop(&s_name[i]);
     if (s_inv.fd >= 0) close(s_inv.fd);
+    if (s_states_of.fd >= 0) close(s_states_of.fd);
     ipc_stop(&s_ipc);
     upnp_stop(&s_upnp);
     upnp_stop(&s_http);

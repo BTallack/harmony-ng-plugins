@@ -98,20 +98,31 @@ mode, whatever the command says.
 
 ### Sound mode
 
-Some soundbars of the older kind have no command for the sound mode: it can only be read. The HW-Q90R and the
-HW-Q900T are two of them.
+Some soundbars of the older kind have no command for the sound mode: it can only be read. The HW-Q90R, the
+HW-Q900T and the HW-Q950A are three of them.
 The plugin tries the network first. When that does nothing, the Hub sends the SOUND MODE key of the soundbar's
 remote by infrared, and the plugin reads the mode over the network after each press until it is the right one.
-This takes about 4 to 9 s on a HW-Q90R, and the soundbar passes through the modes between. Other commands do not wait for it. It
+This takes about 4 to 9 s on a HW-Q90R and 2 to 5 s on a HW-Q950A, and the soundbar passes through the modes between. Other commands do not wait for it. It
 needs an infrared blaster of the Hub that reaches the soundbar.
 
-The code of that key is in the device's settings. The one there works with the HW-Q90R. If yours needs another
+The code of that key is in the device's settings. The one there works with the HW-Q90R and the HW-Q950A. If yours needs another
 one, learn the key on an infrared device and copy its code. Enter `none` to turn the infrared off: an empty field
 gets the default again.
 
 **While an app plays on the TV, the TV can hold the sound mode** (seen with a 2019 TV: the entry in the TV's
 menu is grey). Then nothing changes it, the soundbar's own remote neither, and the command says so. Pause and
 try again.
+
+**A game console can do the same.** With an Xbox on the same TV, the TV chose Game for picture and sound by
+itself, and no sound mode command works then: the soundbar shows "Not Available". It also shows that once when
+the TV changes to the console, without any command of the Hub.
+Over the network the soundbar still told the mode from before, so what the plugin reads can be wrong while the
+TV holds the mode: a command for that old mode is answered as done and changes nothing.
+
+After the console the soundbar can stay on Game. To get your mode back, end the start steps of your other
+activities with **Switched**, a delay of 5 s and, for example, `SoundAdaptive`. These steps run in the
+background, and nothing is sent when the soundbar is on that mode already. Tested with an Xbox, a 2019 TV and a
+HW-Q90R, also with everything switched off in between.
 
 ### Answers to the Hub
 
@@ -156,11 +167,12 @@ change with its usual reads.
 | | |
 |---|---|
 | On a real HW-Q90R (2019, firmware 1012.6), with the plugin on a Hub | finding it, power, volume with held buttons, mute, the inputs TV, HDMI 1, HDMI 2, Bluetooth and Wi-Fi, the four sound modes by infrared, equalizer presets, bass, treble, woofer, live state, also after its own remote and with the TV switching it on and off |
-| On a HW-Q900T (2020, firmware 1022.0), by its owner, with a test build | finding it, power, volume, mute, the inputs TV, HDMI 1, HDMI 2 and Bluetooth, the sound mode by infrared (8 s), equalizer presets, bass, treble, woofer. Wi-Fi did not switch, also not by hand |
+| On a HW-Q900T (2020, firmware 1022.0), by its owner, with a test build | finding it, power, volume, mute, the inputs TV, HDMI 1, HDMI 2 and Bluetooth, equalizer presets, bass, treble, woofer. The network did not change the sound mode; by infrared it is not tested yet. Wi-Fi did not switch, also not by hand |
+| On a HW-Q950A (2021, firmware 1011.1), by its owner, with version 1.0.1 | power, volume, mute, the inputs HDMI 1, HDMI 2 and Bluetooth, the four sound modes by infrared, woofer, rear level |
 | Its API, by hand on the HW-Q90R | rear level, sleep timer, voice feedback, TV speakers |
-| The same API, by hand, by its owner | HW-Q950A (2021): reading, volume, inputs |
+| The same API, by hand, by its owner | HW-Q950A: bass, treble, an equalizer preset. The network did not change the sound mode. Wi-Fi did not switch; when something else had selected it, the soundbar did not tell its input |
 | Against a simulated soundbar only | everything else, and all of IP control |
-| Needs a tester | IP control on a 2024 or later model; the older API on port 55001; the plugin itself on other models than these two, above all the sound modes; which models without the two APIs answer over UPnP |
+| Needs a tester | IP control on a 2024 or later model; the older API on port 55001; the plugin itself on other models than these three; the sound mode by infrared on a HW-Q900T; which models without the two APIs answer over UPnP |
 
 ### Confirmed models
 
@@ -168,6 +180,7 @@ change with its usual reads.
 |---|---|---|
 | HW-Q90R | older API on port 56001, UPnP | us |
 | HW-Q900T | older API on port 56001 | BTallack |
+| HW-Q950A | older API on port 56001 | aurelmarius |
 
 To add yours, run this on the Hub over SSH and post what it prints in an issue. It only reads, and it prints no
 address, name or number of your device:

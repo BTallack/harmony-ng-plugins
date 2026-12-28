@@ -3,7 +3,7 @@
 fake_tv.py. Built with short times, see scripts/run_host_tests.sh. Usage: test_state.py <binary> <work dir>"""
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fake_tv import FakeHub, FakeTv, HOST, NO_METHOD, REFUSED, Remote, wait_for  # noqa: E402
+from fake_tv import FakeHub, FakeTv, HOST, NO_METHOD, REFUSED, Remote, state_of, wait_for  # noqa: E402
 from fake_upnp import FakeUpnp  # noqa: E402
 from fake_ws import Plugin, check, failures  # noqa: E402
 
@@ -73,18 +73,49 @@ try:
     check('and reported', now(volume=0.23))
     check('Volume 101: refused', isinstance(send('Volume', value=101), str) and tv.volume == 23)
     check('MuteOn, MuteOff', send('MuteOn') is True and tv.mute and now(muted=True) and send('MuteOff') is True and not tv.mute and now(muted=False))
+    t = time.time()
     tv.speaker = 'External'
-    check('external speaker: volume and mute unknown', now(volume=None, muted=None, input='Console'))
-    check('but can be set', send('Volume', value=30) is True and tv.volume == 30 and send('MuteOn') is True and tv.mute and send('MuteOff') is True and not tv.mute)
+    check('external speaker: seen', wait_for(lambda: len([m for m in tv.ipc.methods(t) if m == 'getTVStates']) > 1, 5))
+    t = time.time()
+    check('Volume 30 is set, and reported', send('Volume', value=30) is True and tv.volume == 30 and now(volume=0.3, muted=False, input='Console'))
+    check('MuteOn, MuteOff too', send('MuteOn') is True and tv.mute and now(volume=0.3, muted=True) and send('MuteOff') is True and not tv.mute and now(muted=False))
+    tv.volume = 32
+    check('a new value of the TV: seen', now(volume=0.32, muted=False))
+    check('never unknown meanwhile', not [s for at, s in hub.reports if at > t and None in (s['1']['volume'], s['1']['muted'])])
+    tv.volume = 30
     tv.speaker = 'Internal'
-    check('and back', now(volume=0.3))
+    check('the speakers of the TV again: the same', now(volume=0.3, muted=False))
 
-    tv.states_speaker = False
+    # ---- the volume of a linked device, for an external speaker
+    named['linkedDevices'] = ['7', '9', '2']
+    hub.states = [state_of('5', 0.77, True), state_of('7', 0.41, True), state_of('9'), state_of('2', 0.66, True)]
+    check('the list of states is read', wait_for(lambda: hub.states_asked > 1, 3))
+    time.sleep(1.5)
+    check('the speakers of the TV: its own volume, also when linked', now(volume=0.3, muted=False))
+    t = time.time()
     tv.speaker = 'External'
-    check('a TV that names the speaker only on its own: the same', now(volume=None, input='Console'))
+    check('external speaker, one linked device with a volume: that one', now(volume=0.41, muted=True, input='Console'))
+    check('a device that is not linked: the TV\'s own', now('2', volume=0.3, muted=False))
+    hub.states[1] = state_of('7', 1, None)
+    check('100 %, and a mute it does not know', now(volume=1.0, muted=None))
+    hub.states[1] = state_of('7', 0, False)
+    check('0 %', now(volume=0.0, muted=False))
+    hub.states[2] = state_of('9', 0.2, False)
+    check('two of them with a volume: the TV\'s own', now(volume=0.3, muted=False))
+    hub.states[1] = state_of('7', 0.41, True, available=False)
+    check('one of them is not available: the other', now(volume=0.2, muted=False))
+    hub.states = hub.states[:2]
+    check('none reports a volume: the TV\'s own', now(volume=0.3, muted=False))
+    hub.states[1] = state_of('7', 0.55, True)
+    check('it does again', now(volume=0.55, muted=True))
+    del named['linkedDevices']
+    check('the link is gone: the TV\'s own', now(volume=0.3, muted=False))
+    named['linkedDevices'] = ['7']
+    check('linked again', now(volume=0.55, muted=True))
+    check('Volume still goes to the TV', send('Volume', value=30) is True and tv.volume == 30)
     tv.speaker = 'Internal'
-    check('and back again', now(volume=0.3))
-    tv.states_speaker = True
+    check('the speakers of the TV again: its own', now(volume=0.3, muted=False))
+    del named['linkedDevices']
     tv.volume = 150
     check('a volume that is none: unknown', now(volume=None, power='on'))
     tv.volume = 30
@@ -125,6 +156,25 @@ try:
     tv.volume = 31
     check('no UPnP: the volume of IP Control', now(volume=0.31))
     check('Volume and MuteOn over IP Control', send('Volume', value=12) is True and tv.volume == 12 and send('MuteOn') is True and tv.mute)
+    check('and reported', now(volume=0.12, muted=True))
+    unmuted = lambda: [s for at, s in hub.reports if at > t and s['1']['muted'] is False]
+    t = time.time()
+    tv.speaker = 'External'
+    check('external speaker: the volume stays, the mute of IP Control does not count', now(volume=0.12, muted=None) and not unmuted())
+    named['linkedDevices'] = ['7']
+    check('with a linked device: its volume and mute', now(volume=0.55, muted=True))
+    del named['linkedDevices']
+    check('and without it', now(volume=0.12, muted=None))
+    tv.speaker = 'Internal'
+    check('and back', now(volume=0.12, muted=True))
+    tv.states_speaker = False
+    time.sleep(1.3)  # a change is reported at once only when the last report is older than 1.1 s
+    t = time.time()
+    tv.speaker = 'External'
+    check('a TV that names the speaker only on its own: the same', now(volume=0.12, muted=None) and not unmuted())
+    tv.speaker = 'Internal'
+    check('and back again', now(volume=0.12, muted=True) and not unmuted())
+    tv.states_speaker = True
     # it moved: found by a search
     tv.upnp = FakeUpnp(tv, 9200, 19900, '/other/desc.xml')
     tv.upnp.control = 'http://10.1.2.3:9200/rc/control'
@@ -153,13 +203,22 @@ try:
     tv.power_state = True
 
     # ---- without IP Control
-    hub.devices = [device('1', ip_control=False)]
+    tv.speaker = 'External'
+    hub.devices[0]['linkedDevices'] = ['7']
+    check('a linked device', now(volume=0.55, muted=True))
+    hub.devices = [dict(device('1', ip_control=False), linkedDevices=['7'])]
     send.cfg['ip_control'] = False
-    check('IP Control off: volume only', now(power='on', input=None, app=None, volume=0.15))
+    check('IP Control off: volume only, the TV\'s own, because its speaker is not known', now(power='on', input=None, app=None, volume=0.15))
     time.sleep(0.3)
     t = time.time()
     time.sleep(2)
     check('and it is not asked', tv.ipc.methods(t) == [])
+    hub.devices = [dict(device('1'), linkedDevices=['7'])]
+    check('on again', now(volume=0.55))
+    tv.ipc.tokens.clear()
+    check('the TV rejects the token: its own volume, because its speaker is not known', now(power='on', volume=0.15))
+    hub.devices = [dict(device('1', ip_control=False), linkedDevices=['7'])]
+    time.sleep(1.5)
     tv.remote_off()
     tv.mute = False
     check('no remote connection: VolumeUp, VolumeDown, VolumeMute over UPnP', send('VolumeUp') is True and tv.volume == 16 and send('VolumeDown') is True

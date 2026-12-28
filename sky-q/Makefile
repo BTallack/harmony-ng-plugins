@@ -1,4 +1,4 @@
-# Host build and test (x86 gcc). The Hub binaries come from ../build_plugins.sh (v4, v4-time64).
+# Host build and test (x86 gcc). The Hub binaries come from ../build_plugins.sh.
 CC ?= gcc
 CFLAGS ?= -Wall -Werror -Os
 SRC = skyq_plugin.c skyq_protocol.c

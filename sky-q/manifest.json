@@ -2,6 +2,7 @@
   "id": "sky-q",
   "name": "Sky Q",
   "version": "0.1.0",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "author": "derFrink",
   "description": "Sky Q receivers over the local network: remote keys (TCP 49160) and discrete PowerOn/PowerOff from the box's standby state (port 9006).",

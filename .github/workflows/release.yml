@@ -1,134 +1,81 @@
 name: Release Plugins
 
-# For each plugin whose manifest version has no release yet, publishes a GitHub release
-# <id>-v<version> with <id>-plugin.tar.gz (v4 Hubs), <id>-plugin-v4-time64.tar.gz (v4-time64
-# Hubs), and <id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz (harmony-ng-linux) built by CI; an
-# existing release without any of the extra platform archives gets them added. A manifest
-# "platforms" list limits a plugin to those (hdmi-cec: the linux-* archives only). Then rewrites
+# The last job of a CI run on main (ci.yml calls it when everything passed): for each plugin whose
+# manifest version has no release yet, publishes a GitHub release <id>-v<version> with
+# <id>-plugin-v4-time64.tar.gz (Hubs) and
+# <id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz (harmony-ng-linux), the archives that run built and
+# tested; an existing release without any of the extra platform archives gets them added. A manifest
+# "platforms" list limits a plugin to those (hdmi-cec: the linux-* archives only):
+# scripts/publish_releases.py. Then rewrites
 # repository.json from the published assets (download_url + SHA-256 the Hub checks) and commits
-# it to main. Bump "version" in a plugin's manifest.json to release a new version.
+# it to main (scripts/publish_index.sh). Bump "version" in a plugin's manifest.json to release a new
+# version. By hand: run ci.yml ("Build & Test Plugins") on main.
 on:
-  push:
-    branches: [main]
-    paths: ['*/manifest.json']
-  workflow_dispatch:
-
-concurrency:
-  group: release-plugins
-  cancel-in-progress: false
+  workflow_call:
+    secrets:
+      OTA_SIGNING_KEY:
+        required: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    permissions:
-      contents: read
-      actions: read # the check for a docs-only change (ci.yml)
-    uses: ./.github/workflows/ci.yml
-    with:
-      hub_only: false
-
   publish:
     name: Publish releases & repository.json
-    needs: build
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
 
+      # Without it the signature on main would not match the new repository.json
+      - name: Is the signing key there?
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          [ -n "$OTA_SIGNING_KEY" ] || { echo "::error::the secret OTA_SIGNING_KEY is missing"; exit 1; }
+
+      # Runs on main go one after the other, in the order of the pushes. Only one that somebody starts
+      # again can be older than what is published: it must not put older versions back into
+      # repository.json, or release older code. The run of the newer commit releases what is missing.
+      - name: Is this still the code of main?
+        id: current
+        run: |
+          differs=0
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            git fetch -q --depth=1 origin main
+            git diff --quiet HEAD FETCH_HEAD -- . ':!repository.json*' ':!*.md' || differs=$?
+          fi
+          case $differs in
+            0) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            1) echo "::notice::main has newer code by now: the run of its newest commit releases it" ;;
+            *) exit "$differs" ;;
+          esac
+
+      # of the Hub and of each Linux platform; the run has only those of the plugins that it built
       - name: Download plugin archives
+        if: steps.current.outputs.publish == 'true'
         uses: actions/download-artifact@v8
         with:
-          name: plugin-archives
-          path: dist
-
-      - name: Download Linux plugin archives (arm64)
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin-archives-linux-arm64
-          path: dist
-
-      - name: Download Linux plugin archives (armhf)
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin-archives-linux-armhf
-          path: dist
-
-      - name: Download Linux plugin archives (x86_64)
-        uses: actions/download-artifact@v8
-        with:
-          name: plugin-archives-linux-x86_64
+          pattern: plugin-archives*
+          merge-multiple: true
           path: dist
 
       - name: Create releases for new versions
+        if: steps.current.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p released
-          EXTRA_PLATFORMS="v4-time64 linux-arm64 linux-armhf linux-x86_64"
-          for m in */manifest.json; do
-            id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["id"])' "$m")
-            ver=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8-sig"))["version"])' "$m")
-            # the platforms it is built for: manifest "platforms", or every one
-            plats=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1], encoding="utf-8-sig")).get("platforms", sys.argv[2].split())))' \
-              "$m" "v4 $EXTRA_PLATFORMS")
-            tag="$id-v$ver"
-            files=()
-            dl_patterns=()
-            for plat in $plats; do
-              if [ "$plat" = v4 ]; then f="$id-plugin.tar.gz"; else f="$id-plugin-$plat.tar.gz"; fi
-              files+=("dist/$f")
-              dl_patterns+=(--pattern "$f")
-            done
-            if gh release view "$tag" >/dev/null 2>&1; then
-              echo "$tag already released"
-              existing=$(gh release view "$tag" --json assets -q '.assets[].name')
-              for f in "${files[@]}"; do
-                if ! printf '%s\n' "$existing" | grep -qx "${f#dist/}"; then
-                  gh release upload "$tag" "$f"
-                  echo "::notice::$tag: ${f#dist/} added"
-                fi
-              done
-            else
-              {
-                printf '%s %s\n\n' "$id" "$ver"
-                for f in "${files[@]}"; do
-                  printf 'SHA-256 of %s: `%s`\n' "${f#dist/}" "$(sha256sum "$f" | cut -d' ' -f1)"
-                done
-                printf '\nBuilt from %s.\n' "$GITHUB_SHA"
-              } > notes.md
-              gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "$id $ver" --notes-file notes.md
-              echo "::notice::released $tag"
-            fi
-            # repository.json takes the SHA-256 of what is published, not of this build
-            gh release download "$tag" "${dl_patterns[@]}" --dir released --clobber
-          done
+        run: python3 scripts/publish_releases.py dist released
 
       - name: Update repository.json
+        if: steps.current.outputs.publish == 'true'
         env:
           OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          python3 scripts/gen_repository.py . released
-          if [ -n "${OTA_SIGNING_KEY:-}" ]; then
-            curl -fsSL -o /tmp/ota_sign.c https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/tools/ota_sign.c
-            curl -fsSL -o /tmp/tweetnacl.c https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/payload/source/tweetnacl.c
-            curl -fsSL -o /tmp/tweetnacl.h https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/payload/source/tweetnacl.h
-            gcc -O2 -I/tmp -o /tmp/ota_sign /tmp/ota_sign.c /tmp/tweetnacl.c
-            /tmp/ota_sign sign repository.json > repository.json.sig
-          fi
-          if git diff --quiet -- repository.json && [ -z "${OTA_SIGNING_KEY:-}" -o -z "$(git status --porcelain repository.json.sig)" ]; then
-            echo "repository.json unchanged"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add repository.json
-          [ -f repository.json.sig ] && git add repository.json.sig
-          git commit -m "chore(repo): update repository.json from releases [skip ci]"
-          git pull --rebase origin main
-          git push origin HEAD:main
+          for f in tools/ota_sign.c payload/source/tweetnacl.c payload/source/tweetnacl.h; do
+            curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/$(basename "$f")" "https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/$f"
+          done
+          gcc -O2 -I"$RUNNER_TEMP" -o "$RUNNER_TEMP/ota_sign" "$RUNNER_TEMP/ota_sign.c" "$RUNNER_TEMP/tweetnacl.c"
+          bash scripts/publish_index.sh released "$RUNNER_TEMP/ota_sign"

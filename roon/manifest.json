@@ -1,0 +1,55 @@
+{
+  "id": "roon",
+  "name": "Roon",
+  "version": "0.3.0",
+  "platform": "v4-time64",
+  "min_harmony_version": "4.0.0",
+  "author": "guyp2k",
+  "description": "Control a Roon zone over the Roon API: play, pause, stop, skip, seek, shuffle, repeat and Roon Radio. Reports what the zone plays to the Hub: state, title, artist, album and time.",
+  "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/roon",
+  "entrypoint": "bin/roon",
+  "apps": true,
+  "requires_libs": [
+    "libbearssl.so.0"
+  ],
+  "files": [
+    "manifest.json",
+    "bin/roon"
+  ],
+  "pairing": {
+    "supported": true,
+    "type": "listen",
+    "requires_host": false,
+    "timeout_s": 55,
+    "title": "Connect to Roon",
+    "button_label": "Connect",
+    "description": "The Hub asks Roon to let it in and looks for the zone.",
+    "instructions": "Save the device with the Roon Server's address first, then press Connect. The first time, open Roon within 50 seconds, go to Settings, Extensions, and press Enable next to Harmony Hub."
+  },
+  "device_definition": {
+    "device_type": "roon",
+    "display_name": "Roon Zone",
+    "config_fields": [
+      { "key": "host", "label": "Roon Server address", "type": "string", "placeholder": "192.168.1.20" },
+      { "key": "port", "label": "Port", "type": "number", "default": 9330 },
+      { "key": "zone", "label": "Zone, by its name in Roon (Connect lists them)", "type": "string", "placeholder": "Living Room" },
+      { "key": "seek_step", "label": "Seconds per seek (arrows, held Rewind / Fast Forward)", "type": "number", "default": 10 }
+    ],
+    "default_commands": [
+      { "name": "PlayPause", "keyCode": "PLUGIN:roon:PlayPause" },
+      { "name": "Play", "keyCode": "PLUGIN:roon:Play" },
+      { "name": "Pause", "keyCode": "PLUGIN:roon:Pause" },
+      { "name": "Stop", "keyCode": "PLUGIN:roon:Stop" },
+      { "name": "Next", "keyCode": "PLUGIN:roon:Next" },
+      { "name": "Previous", "keyCode": "PLUGIN:roon:Previous" },
+      { "name": "SeekBack", "keyCode": "PLUGIN:roon:SeekBack" },
+      { "name": "SeekForward", "keyCode": "PLUGIN:roon:SeekForward" },
+      { "name": "Rewind", "keyCode": "PLUGIN:roon:Rewind" },
+      { "name": "FastForward", "keyCode": "PLUGIN:roon:FastForward" },
+      { "name": "ShuffleToggle", "keyCode": "PLUGIN:roon:ShuffleToggle" },
+      { "name": "RepeatToggle", "keyCode": "PLUGIN:roon:RepeatToggle" },
+      { "name": "RadioToggle", "keyCode": "PLUGIN:roon:RadioToggle" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:roon:PowerOff" }
+    ]
+  }
+}

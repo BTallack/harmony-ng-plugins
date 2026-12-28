@@ -130,6 +130,16 @@ static const map_entry_t s_direct_cmds[] = {
     {"EcoOff",        "ECOOFF"},
     {"DynamicEQOn",   "PSDYNEQ ON"},
     {"DynamicEQOff",  "PSDYNEQ OFF"},
+    {"DirectionUp",    "MNCUP"},
+    {"DirectionDown",  "MNCDN"},
+    {"DirectionLeft",  "MNCLT"},
+    {"DirectionRight", "MNCRT"},
+    {"Select",         "MNENT"},
+    {"OK",             "MNENT"},
+    {"Back",           "MNRTN"},
+    {"Exit",           "MNRTN"},
+    {"Menu",           "MNMEN ON"},
+    {"Options",        "MNOPT"},
     {"CursorUp",      "MNCUP"},
     {"CursorDown",    "MNCDN"},
     {"CursorLeft",    "MNCLT"},
@@ -142,6 +152,10 @@ static const map_entry_t s_direct_cmds[] = {
     {"Info",          "MNINF"},
     {"MainZoneOn",    "ZMON"},
     {"MainZoneOff",   "ZMOFF"},
+    {"Zone2On",       "Z2ON"},
+    {"Zone2Off",      "Z2OFF"},
+    {"Zone3On",       "Z3ON"},
+    {"Zone3Off",      "Z3OFF"},
     {"SystemStandby", "PWSTANDBY"},
     {NULL, NULL}
 };
@@ -486,7 +500,8 @@ static void dev_close(denon_dev_t *d, int report) {
 static int build_ascii_command(int zone, int max_vol_tenths, const char *cmd, long value,
                                char *out, size_t out_sz) {
     if (plg_streq(cmd, "PowerOn")) {
-        snprintf(out, out_sz, "%s", zone == 2 ? "Z2ON" : zone == 3 ? "Z3ON" : "PWON");
+        /* Zone 1 uses ZMON so Zone 2/3 stay in their current power state; PWON restores other zones on some AVRs. */
+        snprintf(out, out_sz, "%s", zone == 2 ? "Z2ON" : zone == 3 ? "Z3ON" : "ZMON");
         return 0;
     }
     if (plg_streq(cmd, "PowerOff")) {
@@ -627,14 +642,9 @@ static void apply_line(denon_dev_t *d, const char *line) {
                (strcmp(line + 2, "ON") == 0 || strcmp(line + 2, "OFF") == 0));
         if (d->toggle_pending == 1 && is_pwr) {
             if (d->power >= 0) {
-                if (d->zone == 1 && !d->power) {
-                    dev_send_telnet(d, "PWON");
-                    dev_send_telnet(d, "ZMON");
-                } else {
-                    char cmd[32];
-                    build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
-                    dev_send_telnet(d, cmd);
-                }
+                char cmd[32];
+                build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
+                dev_send_telnet(d, cmd);
             }
             d->toggle_pending = 0;
             d->toggle_until_ms = 0;
@@ -763,11 +773,10 @@ static int run_command_on_dev(denon_dev_t *d, const plg_msg_t *m, int *used_wol,
 
     if (plg_streq(m->command, "PowerOn") && d->zone == 1) {
         if (!d->force_http && d->sock >= 0) {
-            if (dev_send_telnet(d, "PWON") == 0 && dev_send_telnet(d, "ZMON") == 0) return 0;
+            if (dev_send_telnet(d, "ZMON") == 0) return 0;
         }
-        int hrc = http_send_cmd(d, "PWON");
+        int hrc = http_send_cmd(d, "ZMON");
         if (hrc == 0) {
-            (void)http_send_cmd(d, "ZMON");
             if (!d->mac_learned) { wol_learn(plg_data_dir(ID), d->host); d->mac_learned = 1; }
             if (d->report_state) d->next_http_poll_ms = 0;
             return 0;
@@ -784,9 +793,6 @@ static int run_command_on_dev(denon_dev_t *d, const plg_msg_t *m, int *used_wol,
     if (plg_streq(m->command, "PowerToggle") || plg_streq(m->command, "Power")) {
         if (d->sock >= 0 && !d->force_http) {
             if (d->power >= 0) {
-                if (d->zone == 1 && !d->power) {
-                    return (dev_send_telnet(d, "PWON") == 0 && dev_send_telnet(d, "ZMON") == 0) ? 0 : -1;
-                }
                 char cmd[32];
                 build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
                 return dev_send_telnet(d, cmd);
@@ -797,11 +803,6 @@ static int run_command_on_dev(denon_dev_t *d, const plg_msg_t *m, int *used_wol,
             return 0;
         }
         if (http_poll_state(d) == 0 && d->power >= 0) {
-            if (d->zone == 1 && !d->power) {
-                int r = http_send_cmd(d, "PWON");
-                if (r == 0) (void)http_send_cmd(d, "ZMON");
-                return r == 0 ? 0 : -1;
-            }
             char cmd[32];
             build_ascii_command(d->zone, d->max_vol_tenths, d->power ? "PowerOff" : "PowerOn", 0, cmd, sizeof(cmd));
             return http_send_cmd(d, cmd) == 0 ? 0 : -1;

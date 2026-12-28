@@ -2,6 +2,7 @@
   "id": "switch2-wake",
   "name": "Nintendo Switch 2 BT Wake",
   "version": "1.3.0",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "on_demand": true,
   "author": "Harmony-NG Community",

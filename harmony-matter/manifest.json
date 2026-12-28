@@ -2,6 +2,7 @@
   "id": "harmony-matter",
   "name": "Matter bridge (Apple Home, Google Home)",
   "version": "0.4.0",
+  "platform": "v4-time64",
   "author": "Harmony-NG Community",
   "description": "The Hub's activities in Apple Home and Google Home as Matter on/off devices, and the remote's smart-home keys as Matter buttons: on the local network, with no cloud. Turns on the Hub's IPv6.",
   "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",

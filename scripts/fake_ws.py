@@ -2,7 +2,8 @@
 
 FakeWsServer(port, tls=True, on_open=..., on_text=...) accepts connections in a thread; each
 connection is a Conn with .path, .send(text), .close() and .closed. on_open(conn) runs after
-the upgrade, on_text(conn, text) for every text frame. Pings are answered.
+the upgrade, on_text(conn, text) for every text frame, on_binary(conn, data) for every binary one.
+Pings are answered.
 Also: plugin helpers (start the plugin, send a datagram, read the status file, check()).
 """
 import base64, hashlib, json, os, socket, ssl, subprocess, threading, time
@@ -52,8 +53,8 @@ class Conn:
 
 
 class FakeWsServer:
-    def __init__(self, port, work, tls=True, on_open=None, on_text=None, cert_name='tv'):
-        self.on_open, self.on_text = on_open, on_text
+    def __init__(self, port, work, tls=True, on_open=None, on_text=None, cert_name='tv', on_binary=None):
+        self.on_open, self.on_text, self.on_binary = on_open, on_text, on_binary
         self.conns = []
         self.answer_pings = True   # False: a TV that went away without closing
         self.ctx = None
@@ -111,6 +112,8 @@ class FakeWsServer:
                     c._frame(10, data)
                 elif op == 1 and self.on_text:
                     self.on_text(c, data.decode())
+                elif op == 2 and self.on_binary:
+                    self.on_binary(c, data)
         except (OSError, ssl.SSLError, IndexError, ValueError):
             pass
         finally:
