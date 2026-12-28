@@ -1,0 +1,42 @@
+# Seconds of each host test on a CI machine (two runs of 2026-12-28), for scripts/host_groups.sh.
+# <test> as in run_host_tests.sh: the name after "mine", or <plugin>/<test file>[:PART] of a build_tv
+# line. Only the balance of the groups depends on it: a test without a line runs too. Tests of a few
+# seconds need none.
+android-tv:state 140
+eversolo/test_fake_eversolo.py 135
+samsung-tv/test_fake_samsung.py:state 130
+wiim/test_fake_wiim.py 113
+samsung-soundbar/test_ip_control.py 99
+sonos-upnp/test_fake_sonos.py 95
+music-assistant/test_fake_ma.py 93
+sky-q 78
+samsung-soundbar/test_soundbar.py:state 72
+samsung-soundbar/test_soundbar.py:commands 59
+android-tv 54
+samsung-tv/test_ip_control.py 54
+sonos-upnp/test_state.py 47
+weather 44
+samsung-tv/test_state.py 42
+onkyo-eiscp/test_fake_onkyo.py 41
+sonos-upnp/test_household.py 38
+lg-webos/test_fake_lg.py 34
+samsung-tv/test_wake.py 33
+samsung-soundbar/test_soundbar.py:finding 32
+samsung-tv/test_events.py 32
+samsung-tv/test_commands.py 32
+samsung-soundbar/test_soundbar.py:sound 27
+sony-bravia/test_fake_bravia.py 25
+samsung-soundbar/test_soundbar.py:events 24
+sony-theatre-quad/test_fake_quad.py 23
+xbox 23
+samsung-tv/test_fake_samsung.py:keys 22
+samsung-soundbar/test_ip_control.py:events 20
+android-adb/test_fake_adb.py 20
+template/test_my_plugin.py 18
+samsung-tv/test_apps.py 16
+apple-tv/test_fake_apple_tv.py 12
+mantelmount-udp 11
+wol 9
+fire-tv/test_fake_fire_tv.py 6
+ps5-remote 6
+switch2-wake 5

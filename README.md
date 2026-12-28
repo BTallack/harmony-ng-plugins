@@ -109,10 +109,13 @@ See [`devices/README.md`](devices/README.md) for template schema specifications,
 │   ├── check_bd_plugins.py      # the BD Remote input and PS3 output plugins share one code space
 │   ├── bearssl_exports.txt      # Names the Hub's libbearssl.so.0 exports (copy of the firmware's)
 │   ├── fake_ws.py               # Fake WebSocket/TLS device and plugin helpers for the tests
+│   ├── publish_releases.py      # Releases new plugin versions (release.yml)
+│   ├── publish_index.sh         # Pushes the new repository.json to main (release.yml)
+│   ├── host_groups.sh           # Deals the host tests to the CI machines (host_test_times.txt)
 │   └── run_host_tests.sh        # Host tests (every plugin against a fake device)
 └── .github/workflows/
-    ├── ci.yml                   # Build + host tests on every push and pull request
-    └── release.yml              # Releases new plugin versions, updates repository.json
+    ├── ci.yml                   # Build + host tests on every pull request and push to main
+    └── release.yml              # Last job on main: releases new plugin versions, updates repository.json
 ```
 
 ## Building, Testing & Releasing
@@ -123,7 +126,7 @@ toolchain and BearSSL, or `TOOLCHAIN_BIN` and `BEARSSL_DIR` set):
 ```bash
 PLATFORM=v4-time64 ./build_plugins.sh                # dist/<id>-plugin-v4-time64.tar.gz
 ./build_plugins.sh                                   # dist/<id>-plugin.tar.gz + repository.json
-BEARSSL_DIR=../harmony-hub-control/build/tmp/bearssl scripts/run_host_tests.sh
+BEARSSL_DIR=../harmony-hub-control/build/tmp/bearssl bash scripts/run_host_tests.sh
 ```
 
 `harmony-matter` is written in Rust and needs more (see [its README](harmony-matter/README.md#build)); a
@@ -145,7 +148,10 @@ omitted from the packaged `manifest.json`, so Linux plugins do not require `libb
 target host. With a musl toolchain, `-static` is enabled by default (`STATIC=1`) so the binaries run
 on any Linux distribution with zero runtime shared-library dependencies (override with `STATIC=0|1`).
 
-**CI** (`ci.yml`) runs the same on every push and pull request. It fetches the Bootlin MIPS
+**CI** (`ci.yml`) runs the same on every pull request and push to `main`, and by hand for any other
+branch that has this file (**Actions**, **Build & Test Plugins**, **Run workflow**). A change of only Markdown files skips it.
+The host tests run in six groups at the same time; with `HOST_GROUP=2 HOST_GROUPS=6` in
+front, the local command above runs one of them. It fetches the Bootlin MIPS
 uClibc toolchains of both Hub platforms (pinned by SHA-256) and BearSSL (pinned commit), and uploads
 the Hub archives as the `plugin-archives` artifact. Its `build-linux` job cross-compiles
 `linux-arm64`, `linux-armhf`, and `linux-x86_64` with pinned Bootlin `2026.08-1` musl toolchains,
@@ -156,8 +162,8 @@ its Hub build (content or executable bit): a change to a plugin's source, a shar
 not `repository.json`).
 
 **Releases** (`release.yml`): bump `version` in a plugin's `manifest.json` and push to `main`
-(or run the workflow by hand). For each plugin version without a release, the workflow
-creates the release `<id>-v<version>` with the CI-built `<id>-plugin.tar.gz`,
+(or run `ci.yml` on `main` by hand). When everything passed, the last job of that CI run releases each
+plugin version that has no release yet. It creates the release `<id>-v<version>` with the CI-built `<id>-plugin.tar.gz`,
 `<id>-plugin-v4-time64.tar.gz`, and `<id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz` (an existing
 release missing any of those extra platform archives gets them added). It then rewrites
 `repository.json` from the published assets (download URL and SHA-256, which the Hub checks

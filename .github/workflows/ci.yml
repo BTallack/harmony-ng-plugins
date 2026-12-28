@@ -1,28 +1,26 @@
 name: Build & Test Plugins
 
 # Builds every plugin for the Hub (MIPS32 uClibc), for both Hub platforms (v4: Bootlin 2017.05;
-# v4-time64: Bootlin 2026.08-1, 64-bit time_t), runs the host tests, and uploads the plugin
-# archives. The release workflow calls this one and publishes its archives.
+# v4-time64: Bootlin 2026.08-1, 64-bit time_t) and for Linux, runs the host tests, and uploads the
+# plugin archives. On main the last job publishes the archives of new plugin versions (release.yml):
+# the ones this run built and tested. By hand (workflow_dispatch) it runs for a branch without a pull
+# request (one that has this file); on main it also releases what is still missing.
 on:
   push:
-    branches: ['**']
-    tags-ignore: ['**']
+    branches: [main]
   pull_request:
-  workflow_call:
-    inputs:
-      hub_only:
-        description: Build only the Hub platforms (release.yml publishes only those)
-        type: boolean
-        default: false
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-# a new push to a pull request or main cancels the run of its older head;
-# release.yml (workflow_call) has its own workflow name and is not cancelled
+# As in harmony-ng: a new push to a pull request cancels the run of its older head, which nobody reads
+# any more. On main one run goes at a time and is never cancelled (its last job publishes releases);
+# only the newest push waits behind it, and replaces the one that waited. The next run also covers the
+# replaced pushes: job "changes" compares with the last commit whose run succeeded.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow == 'Build & Test Plugins') && 'main' || github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow == 'Build & Test Plugins') }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # Same toolchain as the Hub firmware build (harmony-hub-control release.yml)
@@ -48,17 +46,51 @@ jobs:
       actions: read
     uses: Harmony-NG/.github/.github/workflows/docs-only.yml@main
 
-  build:
-    name: Build plugins & host tests
+  # The host tests on six machines at the same time. scripts/host_groups.sh deals them by their times;
+  # scripts/test_host_groups.sh checks that the matrix runs groups 1 to HOST_GROUPS. harmony-matter
+  # (Rust) is in the job "build", which has its toolchain.
+  tests:
+    name: Host tests (group ${{ matrix.group }} of 6)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache BearSSL sources
+        id: cache-bearssl
+        uses: actions/cache@v5
+        with:
+          path: ~/bearssl
+          key: bearssl-${{ env.BEARSSL_COMMIT }}
+
+      - name: Fetch BearSSL
+        if: steps.cache-bearssl.outputs.cache-hit != 'true'
+        run: sh scripts/get_bearssl.sh ~/bearssl
+
+      - name: Host tests (group ${{ matrix.group }} of 6)
+        env:
+          HOST_GROUP: ${{ matrix.group }}
+          HOST_GROUPS: 6
+        run: BEARSSL_DIR="$HOME/bearssl" bash scripts/run_host_tests.sh
+
+  build:
+    name: Build plugins
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
       - name: Cache Bootlin MIPS Toolchain
         id: cache-toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/toolchains
           key: bootlin-mips32-uclibc-2017.05-a75aeb0f82ea-2026.08-1-bc4529aec622
@@ -68,29 +100,27 @@ jobs:
         run: |
           mkdir -p ~/toolchains
           # Pinned by SHA-256 as well as by name (the cache keeps whatever was fetched once)
-          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "$TOOLCHAIN_URL"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/toolchain.tar.bz2" "$TOOLCHAIN_URL"
           echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
           tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C ~/toolchains/
-          curl -fsSL -o "$RUNNER_TEMP/toolchain64.tar.xz" "$TOOLCHAIN64_URL"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/toolchain64.tar.xz" "$TOOLCHAIN64_URL"
           echo "$TOOLCHAIN64_SHA256  $RUNNER_TEMP/toolchain64.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/toolchain64.tar.xz" -C ~/toolchains/
 
       - name: Cache BearSSL sources
         id: cache-bearssl
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/bearssl
           key: bearssl-${{ env.BEARSSL_COMMIT }}
 
       - name: Fetch BearSSL
         if: steps.cache-bearssl.outputs.cache-hit != 'true'
-        run: |
-          git clone "$BEARSSL_GIT" ~/bearssl
-          git -C ~/bearssl checkout --detach "$BEARSSL_COMMIT"
+        run: sh scripts/get_bearssl.sh ~/bearssl
 
       - name: Cache the harmony-matter toolchain
         id: cache-matter
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/toolchains-matter
           key: bootlin-mips32-musl-2025.08-1-35b434d3ae1a
@@ -99,15 +129,16 @@ jobs:
         if: steps.cache-matter.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/toolchains-matter
-          curl -fsSL -o "$RUNNER_TEMP/matter.tar.xz" "$MATTER_TC_URL"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/matter.tar.xz" "$MATTER_TC_URL"
           echo "$MATTER_TC_SHA256  $RUNNER_TEMP/matter.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/matter.tar.xz" -C ~/toolchains-matter/
 
       - name: Install Rust for harmony-matter
         run: rustup toolchain install "$MATTER_NIGHTLY" --profile minimal --component rust-src
 
-      - name: Cache the harmony-matter build
-        uses: actions/cache@v4
+      - name: Restore the harmony-matter build
+        id: cache-matter-build
+        uses: actions/cache/restore@v5
         with:
           path: |
             ~/.cargo/registry
@@ -125,11 +156,13 @@ jobs:
         run: |
           # The plugins link against a libbearssl.so.0 built with this list: a name the Hub's
           # library lacks must fail here, not on the Hub
-          curl -fsSL -o "$RUNNER_TEMP/exports.txt" https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/build/bearssl_exports.txt
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/exports.txt" https://raw.githubusercontent.com/Harmony-NG/harmony-ng/main/build/bearssl_exports.txt
           diff <(grep -v '^#' "$RUNNER_TEMP/exports.txt") <(grep -v '^#' scripts/bearssl_exports.txt) \
             || { echo "::error::scripts/bearssl_exports.txt names differ from harmony-ng build/bearssl_exports.txt"; exit 1; }
 
-      - name: Host tests
+      - name: Host tests of harmony-matter
+        env:
+          HOST_GROUP: rust
         run: bash scripts/run_host_tests.sh
 
       - name: Build plugins for the Hub
@@ -166,10 +199,19 @@ jobs:
           path: dist/*-plugin*.tar.gz
           if-no-files-found: error
 
+      # half a gigabyte: only main keeps one, pull requests read it
+      - name: Save the harmony-matter build
+        if: github.ref == 'refs/heads/main' && steps.cache-matter-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            build/harmony-matter
+          key: ${{ steps.cache-matter-build.outputs.cache-primary-key }}
+
   # The same plugins for harmony-ng on generic Linux (harmony-ng-linux: Raspberry Pi, Debian,
   # Ubuntu, Alpine, x86_64), cross-compiled with Bootlin 2026.08-1 musl toolchains and static
-  # BearSSL so the binaries run on any distro with zero shared library dependencies. Not released
-  # yet: the archives are artifacts of this run.
+  # BearSSL so the binaries run on any distro with zero shared library dependencies.
   build-linux:
     name: Build plugins for ${{ matrix.platform }}
     strategy:
@@ -191,10 +233,8 @@ jobs:
             rust_target: x86_64-unknown-linux-musl
             tc_sha256: 78d3a4683d6ac47b5ee73bd5bce210b55eb93dff1b137c61298af97eb0d2b5a6
             expect_file: x86-64
-    # Not in a release: release.yml publishes only the Hub platforms, and its publish job waits on
-    # every job of this workflow.
     needs: changes
-    if: ${{ !inputs.hub_only && needs.changes.outputs.code == 'true' }}
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -202,7 +242,7 @@ jobs:
 
       - name: Cache Bootlin musl Toolchain (${{ matrix.platform }})
         id: cache-toolchain
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/toolchains/${{ matrix.tc_arch }}-musl
           key: bootlin-${{ matrix.tc_arch }}-musl-2026.08-1-${{ matrix.tc_sha256 }}
@@ -212,22 +252,20 @@ jobs:
         run: |
           mkdir -p ~/toolchains/${{ matrix.tc_arch }}-musl
           url="https://toolchains.bootlin.com/downloads/releases/toolchains/${{ matrix.tc_arch }}/tarballs/${{ matrix.tc_arch }}--musl--stable-2026.08-1.tar.xz"
-          curl -fsSL -o "$RUNNER_TEMP/tc.tar.xz" "$url"
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/tc.tar.xz" "$url"
           echo "${{ matrix.tc_sha256 }}  $RUNNER_TEMP/tc.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/tc.tar.xz" -C ~/toolchains/${{ matrix.tc_arch }}-musl/
 
       - name: Cache BearSSL sources
         id: cache-bearssl
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/bearssl
           key: bearssl-${{ env.BEARSSL_COMMIT }}
 
       - name: Fetch BearSSL
         if: steps.cache-bearssl.outputs.cache-hit != 'true'
-        run: |
-          git clone "$BEARSSL_GIT" ~/bearssl
-          git -C ~/bearssl checkout --detach "$BEARSSL_COMMIT"
+        run: sh scripts/get_bearssl.sh ~/bearssl
 
       - name: Install the Rust target for harmony-matter
         run: rustup target add ${{ matrix.rust_target }}
@@ -259,3 +297,14 @@ jobs:
           name: plugin-archives-${{ matrix.platform }}
           path: dist/*-plugin-${{ matrix.platform }}.tar.gz
           if-no-files-found: error
+
+  # Only after everything above passed, with the archives of this run. A docs-only push skips it.
+  release:
+    name: Release
+    needs: [tests, build, build-linux]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'Harmony-NG/harmony-ng-plugins'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    secrets:
+      OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
