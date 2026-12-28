@@ -821,11 +821,43 @@ static void test_signal(void) {
     printf("  PASS incoming signal\n");
 }
 
+static void test_events(void) {
+    s_ndevs = 2;
+    memset(s_devs, 0, sizeof(s_devs));
+    for (int i = 0; i < 2; i++) s_devs[i].sock = s_devs[i].cfd = -1;
+    strcpy(s_devs[0].device_id, "3");
+    strcpy(s_devs[1].device_id, "4");
+    s_devs[1].sock = 1000; /* connected, never used here */
+    handle_datagram(-1, "{\"event\": \"command_sent\", \"data\": {\"device\": \"7\", \"command\": \"PowerOn\", \"power\": \"on\"}}");
+    assert(!s_devs[0].eager_until_ms && !s_devs[1].event_ask_ms); /* of no device here */
+    handle_datagram(-1, "{\"event\": \"command_sent\", \"data\": {\"device\": \"7\", \"command\": \"Info\", \"linkedTo\": [\"3\", \"4\"]}}");
+    assert(!s_devs[0].eager_until_ms && !s_devs[1].event_ask_ms); /* a linked device: its power only */
+    handle_datagram(-1, "{\"event\": \"command_sent\", \"data\": {\"device\": \"3\", \"command\": \"PowerOff\", \"power\": \"off\"}}");
+    assert(!s_devs[0].eager_until_ms); /* going off: nothing to wait for */
+    handle_datagram(-1, "{\"event\": \"command_sent\", \"data\": {\"device\": \"7\", \"command\": \"PowerOn\", \"power\": \"on\", \"linkedTo\": [\"3\", \"4\"]}}");
+    assert(s_devs[0].eager_until_ms && !s_devs[0].event_ask_ms); /* not connected: retried soon */
+    assert(s_devs[1].event_ask_ms && s_devs[1].event_still_ms > s_devs[1].event_ask_ms);
+    s_devs[1].event_ask_ms = s_devs[1].event_still_ms = 0;
+    handle_datagram(-1, "{\"event\": \"command_sent\", \"data\": {\"device\": \"4\", \"command\": \"VolumeUp\"}}");
+    assert(!s_devs[1].event_ask_ms); /* the receiver tells it itself */
+    handle_datagram(-1, "{\"event\": \"command_sent\", \"data\": {\"device\": \"4\", \"command\": \"InputGame\", \"input\": \"Game\"}}");
+    assert(s_devs[1].event_ask_ms);
+    s_last_reload_ms = 5;
+    handle_datagram(-1, "{\"event\": \"config_changed\", \"data\": {\"files\": [\"activities\"]}}");
+    assert(s_last_reload_ms == 5);
+    handle_datagram(-1, "{\"event\": \"config_changed\", \"data\": {\"files\": [\"devices\"]}}");
+    assert(s_last_reload_ms == 0);
+    s_ndevs = 0;
+    memset(s_devs, 0, sizeof(s_devs));
+    printf("  PASS events of the Hub\n");
+}
+
 int main(void) {
     printf("[*] onkyo_eiscp unit tests\n");
     test_upsert();
     test_file_host_wins();
     test_connect_backoff();
+    test_events();
     test_send_never_blocks();
     test_drain_hub();
     test_large_devices_file();
