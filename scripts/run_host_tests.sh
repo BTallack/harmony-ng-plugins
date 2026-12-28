@@ -227,6 +227,10 @@ build_tv sonos-upnp sonos_upnp.c test_state.py -DSONOS_TIMEOUT_MS=1000 '-DSSDP_A
     -DINVENTORY_MS=1500
 build_tv music-assistant music_assistant.c test_fake_ma.py -DHUB_API_PORT=18090 -DINVENTORY_MS=1500 -DSTATE_HEARTBEAT_MS=3000 \
     -DRETRY_MS=500 -DJOB_TTL_MS=2500 -DRESULT_TIMEOUT_MS=1500 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve
+ROON=(-DHUB_API_PORT=18090 -DINVENTORY_MS=1500 -DSTATE_HEARTBEAT_MS=3000 -DRETRY_MS=500 -DJOB_TTL_MS=2500
+    -DANSWER_MS=1500 -DQUIET_MS=2500 -DPAIR_MS=4000 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve)
+PART=keys build_tv roon roon.c test_fake_roon.py "${ROON[@]}"
+PART=app build_tv roon roon.c test_fake_roon.py "${ROON[@]}"
 if mine weather; then
     echo "[*] weather against a fake Open-Meteo"
     "$ROOT/weather/run_tests.sh" "$WORK/weather_e2e"

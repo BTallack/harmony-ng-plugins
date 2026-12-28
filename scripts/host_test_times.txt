@@ -9,6 +9,8 @@ wiim/test_fake_wiim.py 113
 samsung-soundbar/test_ip_control.py 99
 sonos-upnp/test_fake_sonos.py 95
 music-assistant/test_fake_ma.py 93
+roon/test_fake_roon.py:app 90
+roon/test_fake_roon.py:keys 85
 sky-q 78
 samsung-soundbar/test_soundbar.py:state 72
 samsung-soundbar/test_soundbar.py:commands 59
