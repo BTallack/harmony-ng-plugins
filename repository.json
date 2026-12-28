@@ -873,9 +873,9 @@
       "sha256": "8dc623c81a14af88f157a88152ee625a290f081dfacfecd88078e67980a934e0",
       "next": [
         {
-          "version": "1.5.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin.tar.gz",
-          "sha256": "c5d7247f4952299f6e3f4b7e3094425f63f80b7493664bf22ab9cef5641906e1",
+          "version": "1.6.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.6.0/samsung-tv-plugin.tar.gz",
+          "sha256": "cb10bb197713a6b504404818e66a746bd6542ea4082f120cbe7546cbc3d18b1f",
           "min_harmony_version": "4.0.0"
         },
         {
@@ -885,9 +885,9 @@
           "platform": "v4-time64"
         },
         {
-          "version": "1.5.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-v4-time64.tar.gz",
-          "sha256": "6c73042a76a5c75763485e67b649f6c893ace6142d450e164c10d82c4c9a504c",
+          "version": "1.6.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.6.0/samsung-tv-plugin-v4-time64.tar.gz",
+          "sha256": "574d2ec6b260e3a3229d2c385e396c528030c28993fbe8730317d63e093aa240",
           "min_harmony_version": "4.0.0",
           "platform": "v4-time64"
         },
@@ -898,9 +898,9 @@
           "platform": "linux-arm64"
         },
         {
-          "version": "1.5.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-linux-arm64.tar.gz",
-          "sha256": "7981e282eb714e6a2a6c9bed7b2132c1b6d6cfc1ea884b08665da811923e3a0e",
+          "version": "1.6.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.6.0/samsung-tv-plugin-linux-arm64.tar.gz",
+          "sha256": "e68ab9d6095c978a84a151ee0930dbb7402f831fe32a0d6e81675ecc79d5eefa",
           "min_harmony_version": "4.0.0",
           "platform": "linux-arm64"
         },
@@ -911,9 +911,9 @@
           "platform": "linux-armhf"
         },
         {
-          "version": "1.5.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-linux-armhf.tar.gz",
-          "sha256": "417b9a8b898f02dce3944e2f8993b09587472dcc4236ff6fa8e46bae724d4d04",
+          "version": "1.6.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.6.0/samsung-tv-plugin-linux-armhf.tar.gz",
+          "sha256": "641a10cf371c9a85f4102296c236974fe36468d16b8eb1cbfab1272e29cbcea1",
           "min_harmony_version": "4.0.0",
           "platform": "linux-armhf"
         },
@@ -924,9 +924,9 @@
           "platform": "linux-x86_64"
         },
         {
-          "version": "1.5.0",
-          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.5.0/samsung-tv-plugin-linux-x86_64.tar.gz",
-          "sha256": "e99b1301c78f483a07a898ff33bbff679663766d3d912839407140d2c03c41bc",
+          "version": "1.6.0",
+          "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/samsung-tv-v1.6.0/samsung-tv-plugin-linux-x86_64.tar.gz",
+          "sha256": "4f6363a0797d8c72f64ba2edaa3f4c9d47388fbc8d867ff13fe29b38debbc44b",
           "min_harmony_version": "4.0.0",
           "platform": "linux-x86_64"
         }
