@@ -231,6 +231,11 @@ ROON=(-DHUB_API_PORT=18090 -DINVENTORY_MS=1500 -DSTATE_HEARTBEAT_MS=3000 -DRETRY
     -DANSWER_MS=1500 -DQUIET_MS=2500 -DPAIR_MS=4000 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve)
 PART=keys build_tv roon roon.c test_fake_roon.py "${ROON[@]}"
 PART=app build_tv roon roon.c test_fake_roon.py "${ROON[@]}"
+LYRION=(-DHUB_API_PORT=18090 -DINVENTORY_MS=1500 -DSTATE_HEARTBEAT_MS=3000 -DRETRY_MS=500 -DJOB_TTL_MS=2500
+    -DANSWER_MS=1500 -DTELL_S=1 -DPAIR_MS=4000 -include "$ROOT/scripts/slow_resolve.h" -DPLG_RESOLVE=slow_resolve)
+PART=keys build_tv lyrion lyrion.c test_fake_lyrion.py "${LYRION[@]}"
+PART=app build_tv lyrion lyrion.c test_fake_lyrion.py "${LYRION[@]}"
+PART=outages build_tv lyrion lyrion.c test_fake_lyrion.py "${LYRION[@]}"
 if mine weather; then
     echo "[*] weather against a fake Open-Meteo"
     "$ROOT/weather/run_tests.sh" "$WORK/weather_e2e"

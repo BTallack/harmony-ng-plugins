@@ -20,6 +20,9 @@ sonos-upnp/test_state.py 47
 weather 44
 samsung-tv/test_state.py 42
 onkyo-eiscp/test_fake_onkyo.py 41
+lyrion/test_fake_lyrion.py:app 40
+lyrion/test_fake_lyrion.py:keys 40
+lyrion/test_fake_lyrion.py:outages 40
 sonos-upnp/test_household.py 38
 lg-webos/test_fake_lg.py 34
 samsung-tv/test_wake.py 33
