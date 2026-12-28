@@ -9,6 +9,7 @@
  * made without blocking it (a receiver that does not answer delays no other). */
 #include <stdarg.h>
 #include "plugin.h"
+#include "events.h"
 
 #define ID "onkyo-eiscp"
 #define DEFAULT_PORT 60128
@@ -21,6 +22,10 @@
 #define CONNECT_TIMEOUT_MS 1200
 #define CONNECT_RETRY_MS 3000
 #define CONNECT_BACKOFF_MAX_MS 60000
+#define EAGER_MS 90000           /* after a command of the Hub the retry interval stays short: a receiver starts its network late */
+#define EVENT_ASK_MS 1000         /* after a command that did not go through the plugin its state is asked, */
+#define EVENT_ANSWER_MS 4000      /* the connection is dropped when nothing came by then, */
+#define EVENT_STILL_MS 2500       /* and a state that stayed the same is reported once */
 #define MAX_PENDING 4
 #define POLL_MS 15000
 #define SILENCE_MS 40000
@@ -86,6 +91,10 @@ typedef struct {
     uint64_t last_rx_ms;
     uint64_t last_poll_ms;
     uint64_t last_connect_try_ms;
+    uint64_t eager_until_ms;  /* a command went to it: retried every CONNECT_RETRY_MS until then */
+    uint64_t event_ask_ms;    /* ask the state then, 0 not */
+    uint64_t event_answer_ms; /* an answer has to come until then, 0 not waiting */
+    uint64_t event_still_ms;  /* report then also without a change, 0 not */
 } onkyo_dev_t;
 
 static onkyo_dev_t s_devs[MAX_DEVS];
@@ -123,6 +132,7 @@ PLG_FN void dev_reset_state(onkyo_dev_t *d) {
     d->toggles = 0;
     d->power_hold_until_ms = 0;
     d->power_seen = -1;
+    d->event_ask_ms = d->event_answer_ms = d->event_still_ms = 0;
     d->rx_len = 0;
     d->tx_len = 0;
     d->nri_left = 0;
@@ -1466,7 +1476,34 @@ PLG_FN int dev_ready_for_command(onkyo_dev_t *d, int hub_fd, const plg_msg_t *m)
     return 0;
 }
 
+/* What happened on the Hub without this plugin, such as an infrared command. Only questions
+ * follow, never a command. */
+PLG_FN void on_event(const char *name, const char *buf) {
+    if (plg_streq(name, "config_changed") && plg_json_has(buf, "files", "devices")) s_last_reload_ms = 0;
+    if (!plg_streq(name, "command_sent")) return;
+    char id[64], power[8], input[64];
+    plg_json_str(buf, "device", id, sizeof(id));
+    plg_json_str(buf, "power", power, sizeof(power));
+    plg_json_str(buf, "input", input, sizeof(input));
+    uint64_t now = plg_mono_ms();
+    for (int i = 0; i < s_ndevs; i++) {
+        onkyo_dev_t *d = &s_devs[i];
+        int own = id[0] && strcmp(id, d->device_id) == 0;
+        /* a linked device counts with its power only: a TV can switch its receiver */
+        if (!own && !(power[0] && plg_json_has(buf, "linkedTo", d->device_id))) continue;
+        if (strcmp(power, "off") != 0) d->eager_until_ms = now + EAGER_MS;
+        if (d->sock < 0 || (!power[0] && !input[0])) continue; /* the rest it notifies itself */
+        d->event_ask_ms = now + EVENT_ASK_MS;
+        d->event_still_ms = now + EVENT_STILL_MS;
+    }
+}
+
 PLG_FN void handle_datagram(int hub_fd, const char *buf) {
+    char event[32];
+    if (plg_event(buf, event, sizeof(event))) { /* first: an event is never a command */
+        on_event(event, buf);
+        return;
+    }
     plg_msg_t m;
     plg_parse(buf, &m);
     if (!m.command[0]) return;
@@ -1570,7 +1607,7 @@ PLG_FN void tick_devices(void) {
                     dev_connect_failed(d);
                 }
             } else if (!d->last_connect_try_ms ||
-                       now - d->last_connect_try_ms >= connect_backoff_ms(d->connect_fails)) {
+                       now - d->last_connect_try_ms >= (now < d->eager_until_ms ? CONNECT_RETRY_MS : connect_backoff_ms(d->connect_fails))) {
                 dev_connect_start(d);
             }
         } else {
@@ -1580,6 +1617,23 @@ PLG_FN void tick_devices(void) {
                 continue;
             }
             dev_settle_power(d, now);
+            if (d->event_ask_ms && now >= d->event_ask_ms) {
+                d->event_ask_ms = 0;
+                d->event_answer_ms = now + EVENT_ANSWER_MS;
+                d->last_poll_ms = now;
+                dev_queries(d);
+                if (d->sock < 0) continue;
+            }
+            if (d->event_answer_ms && d->last_rx_ms + EVENT_ANSWER_MS > d->event_answer_ms) d->event_answer_ms = 0;
+            if (d->event_answer_ms && now >= d->event_answer_ms) {
+                printf("[-] " ID ": %s:%d stopped answering\n", d->host, d->port);
+                dev_close(d, 1);
+                continue;
+            }
+            if (d->event_still_ms && now >= d->event_still_ms) {
+                d->event_still_ms = 0;
+                mark_dirty();
+            }
             if (d->ask_signal_ms && now >= d->ask_signal_ms) {
                 d->ask_signal_ms = 0;
                 if (dev_send(d, "IFAQSTN") != 0) continue;
