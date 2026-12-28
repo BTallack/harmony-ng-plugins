@@ -29,6 +29,22 @@ int main(void) {
     s_dns = "10.0.0.6";
     s_alias[a].dns_until = 0;
     assert(resolve_direct(&j) == 0 && strcmp(s_cur.pip, "10.0.0.6") == 0);
+
+    state_t st;
+    memset(&st, 0, sizeof(st));
+    snprintf(st.title, sizeof(st.title), "%s", "Valid Song");
+    np_parse_stream_content("Artist -   ", &st);
+    assert(strcmp(st.title, "Valid Song") == 0);
+    assert(strcmp(st.artist, "Artist") == 0);
+    np_parse_stream_content("Artist - \t\n", &st);
+    assert(strcmp(st.title, "Valid Song") == 0);
+    assert(strcmp(st.artist, "Artist") == 0);
+    np_parse_stream_content("   ", &st);
+    assert(strcmp(st.title, "Valid Song") == 0);
+    np_parse_stream_content("New Artist - New Title", &st);
+    assert(strcmp(st.title, "New Title") == 0);
+    assert(strcmp(st.artist, "New Artist") == 0);
+
     puts("sonos-upnp self-check: all passed");
     return 0;
 }
