@@ -71,8 +71,8 @@ Set the device's **State source** to the plugin (`"stateSource": "plugin"`).
 ## The Lyrion app on a screen remote
 
 A remote with a screen can show what plays with its cover, choose a player, browse and open the queue. That is a
-separate app for the remote; it asks this plugin through the Hub's `plugin.call` (Hub software that has it), and
-the questions and answers are described at the top of [app.h](app.h).
+separate app for the remote; it asks this plugin through the Hub's `plugin.call` (Hub software that has it;
+`"apps": true` in the manifest lets apps in), and the questions and answers are described at the top of [app.h](app.h).
 
 - **The player** is that of the Lyrion Player device in the activity that runs. Without such an activity it is the
   player of the only Lyrion Player device, or none when there are several.
@@ -81,8 +81,8 @@ the questions and answers are described at the top of [app.h](app.h).
   and goes back to the device's own, as do another activity, a restart, and a player that goes.
 - **Browsing**: favorites, radio, apps, playlists, albums and artists. Music starts only with Play Now, or with a
   track picked in the queue. A search, or anything else that wants typing, cannot be picked.
-- **Short answers.** The radio brings a remote 200 to 450 bytes a second, and the Hub gives an answer up after
-  4 s. An answer has at most 440 bytes; players and lists come in parts of up to 360. A cover is made small
+- **Short answers.** The radio brings a remote 200 to 450 bytes a second, and everything else on
+  it waits meanwhile. An answer has at most 440 bytes; players and lists come in parts of up to 360. A cover is made small
   first and comes in parts of 180 bytes.
 
 ## Test

@@ -923,7 +923,7 @@ static const char *run_command(const char *buf, const plg_msg_t *m) {
 static void handle(const char *buf) {
     plg_msg_t m;
     plg_parse(buf, &m);
-    if (plg_streq(m.command, "app")) { /* first: its action is the app's word */
+    if (plg_streq(m.command, "app")) { /* a question of a remote's app: before all else */
         app_ask(buf, &m);
         return;
     }

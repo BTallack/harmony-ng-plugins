@@ -322,7 +322,7 @@ def app(what, slot=1, **params):
     """A question of the app: the answer's data, or the reason as text"""
     global n_id
     n_id += 1
-    p.send('app', what, id='c%d' % n_id, slot=slot, params=params)
+    p.send('app', 'ask', ask=what, id='c%d' % n_id, slot=slot, params=params)
     r = reply(6)
     size.append(len(json.dumps(r.get('data'), ensure_ascii=False, separators=(',', ':')).encode()) if r else 0)
     return r['data'] if r and r['ok'] else r and r['reason']
@@ -572,6 +572,11 @@ if PART in ('', 'app'):
     time.sleep(.3)
     check('a picture the server does not have', 'no such picture' in str(cover(img())))
     check('a key that is not one', 'no such picture' in str(app('cover', key='x', size=92, at=0)))
+    p.clear_status()
+    n_id += 1
+    p.send('app', 'start_pair', ask='nothing', id='c%d' % n_id, app='lyrion', slot=1, params={'action': 'start_pair', 'host': '127.0.0.9'})
+    r = reply(6)
+    check('an app never starts pairing', r and not r['ok'] and not p.status(1))
     long = '\u0416"' * 60
     lms.set(A6, queue=[track(5, long, long, long)], cur=0)
     time.sleep(.3)

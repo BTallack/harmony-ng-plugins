@@ -1,7 +1,7 @@
 /* What an app on a screen remote asks (docs/REMOTE_PLUGINS.md of the Hub: the gateway's plugin.call).
- * A question comes as the command "app" with an action and params; its answer is the reply's "data".
- * The radio brings a remote 200 to 450 bytes a second, everything else on it waits meanwhile, and the
- * Hub gives an answer up after 4 s: they are short, and what is longer comes in parts.
+ * A question comes as the command "app" with "ask" and params; its answer is the reply's "data".
+ * The radio brings a remote 200 to 450 bytes a second and everything else on it waits meanwhile: answers
+ * are short, and what is longer comes in parts.
  *
  *   now     {"seq"}               what the chosen player does; only the time when nothing else changed
  *   players {"seq"|"from"}        the players, the chosen one first; from: the rest, when "n" says there are more
@@ -691,7 +691,7 @@ static const char *app_set(const char *p) {
 static void app_ask(const char *buf, const plg_msg_t *m) {
     char what[24], id[80];
     const char *p = val(buf, "params"), *why = NULL;
-    str(buf, "action", what, sizeof(what));
+    str(buf, "ask", what, sizeof(what));
     if (s_st != ST_READY && !s_away_at) {
         refuse(m->id, s_ndev ? "The Hub is not connected to Lyrion" : "Add a Lyrion Player device on the Hub first");
         return;

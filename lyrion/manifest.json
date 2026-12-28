@@ -7,6 +7,7 @@
   "description": "Control a player of Lyrion Music Server (LMS, Squeezebox): play, pause, stop, skip, seek, shuffle and repeat. Reports what it plays to the Hub: state, title, artist, album and time.",
   "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/lyrion",
   "entrypoint": "bin/lyrion",
+  "apps": true,
   "files": [
     "manifest.json",
     "bin/lyrion"
