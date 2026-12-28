@@ -113,6 +113,16 @@ gets the default again.
 menu is grey). Then nothing changes it, the soundbar's own remote neither, and the command says so. Pause and
 try again.
 
+**A game console can do the same.** With an Xbox on the same TV, the TV chose Game for picture and sound by
+itself, and the soundbar showed "Not Available" at each press of the key. No sound mode command works then.
+Over the network the soundbar still told the mode from before, so what the plugin reads can be wrong while the
+TV holds the mode: a command for that old mode is answered as done and changes nothing.
+
+After the console the soundbar can stay on Game. To get your mode back, end the start steps of your other
+activities with **Switched**, a delay of 5 s and, for example, `SoundAdaptive`. These steps run in the
+background, and nothing is sent when the soundbar is on that mode already. Tested with an Xbox, a 2019 TV and a
+HW-Q90R, also with everything switched off in between.
+
 ### Answers to the Hub
 
 The plugin answers each command when the soundbar confirmed it, or when the value read back is the new one. For
