@@ -2,6 +2,7 @@
   "id": "fire-tv",
   "name": "Amazon Fire TV Remote",
   "version": "1.0.0",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Fire TV sticks, cubes and Fire TV Edition sets over the local service of the Fire TV remote app: 4-digit PIN pairing, navigation, playback, apps, text and wake. No ADB or developer mode.",

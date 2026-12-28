@@ -100,7 +100,7 @@ differs from the C plugins in this repository:
 
 - **Static, about 2 MB** (880 KB packed), over the 500 KB guideline and under the Hub's 1 MiB
   archive limit. The Matter protocol and its cryptography are most of it. One static binary serves
-  both Hub platforms.
+  the Hub.
 - **Not committed**: CI builds it from the source and `Cargo.lock` for every release. A development
   install that pulls files from the repository therefore does not work: upload the archive from
   `dist/`.

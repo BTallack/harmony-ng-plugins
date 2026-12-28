@@ -2,13 +2,10 @@
 set -eu
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
-# PLATFORM: the Hub system the plugins are for (harmony-ng payload/source/ota_source.h).
-#   v4         uClibc-ng 1.0.24 (Bootlin 2017.05, 32-bit time_t): the binaries go to <plugin>/bin/
-#              (committed: a dev install pulls them) and dist/<id>-plugin.tar.gz
-#   v4-time64  uClibc-ng 1.0.59 (Bootlin 2026.08-1, 64-bit time_t, an ABI break): the binaries go
-#              to build/v4-time64/<plugin>/bin/, the manifest gets "platform": "v4-time64", the
-#              archive is dist/<id>-plugin-v4-time64.tar.gz. Build it before v4: the v4 build
-#              writes repository.json and adds these archives as release blocks.
+# PLATFORM: the system the plugins are for (harmony-ng payload/source/ota_source.h).
+#   v4-time64  the Hub: uClibc-ng 1.0.59 (Bootlin 2026.08-1, 64-bit time_t): the binaries go to
+#              <plugin>/bin/ (committed: a dev install pulls them, with the manifest next to them) and
+#              dist/<id>-plugin-v4-time64.tar.gz. This build also writes repository.json.
 #   linux-arm64, linux-armhf, linux-x86_64
 #              harmony-ng on generic Linux (harmony-ng-linux, e.g. Raspberry Pi, Debian, Alpine,
 #              generic x86_64): BearSSL is linked statically, binaries go to build/<platform>/<plugin>/bin/,
@@ -16,8 +13,8 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 #              dist/<id>-plugin-<platform>.tar.gz. With a musl toolchain (recommended for distro-
 #              independent binaries), -static is enabled automatically. Override with TOOLCHAIN_BIN,
 #              CROSS_PREFIX, or CC/AR/STRIP/READELF.
-PLATFORM="${PLATFORM:-v4}"
-# PLUGINS: only these, for example PLUGINS="wol xbox" (CI: the ones a change touches). The v4 build
+PLATFORM="${PLATFORM:-v4-time64}"
+# PLUGINS: only these, for example PLUGINS="wol xbox" (CI: the ones a change touches). The Hub build
 # then leaves repository.json as it is. Not set, or "all": every plugin.
 PLUGINS="${PLUGINS-all}"
 wants() {
@@ -25,10 +22,9 @@ wants() {
 }
 IS_LINUX=0
 case "$PLATFORM" in
-    v4) TC_DIRS="mips32--uclibc--stable" ;;   # Bootlin 2017.05 unpacks without its version
     v4-time64) TC_DIRS="mips32--uclibc--stable-2026.08-1*" ;;
     linux-arm64|linux-armhf|linux-x86_64) TC_DIRS=""; IS_LINUX=1 ;;
-    *) echo "[!] Unknown PLATFORM $PLATFORM (v4, v4-time64, linux-arm64, linux-armhf or linux-x86_64)" >&2; exit 1 ;;
+    *) echo "[!] Unknown PLATFORM $PLATFORM (v4-time64, linux-arm64, linux-armhf or linux-x86_64)" >&2; exit 1 ;;
 esac
 # Toolchain and BearSSL: TOOLCHAIN_BIN and BEARSSL_DIR when set (CI), else from the
 # harmony-hub-control checkout next to this repo (or HARMONY_REPO_ROOT)
@@ -115,22 +111,15 @@ if [ "$IS_LINUX" = 1 ]; then
         CFLAGS="$CFLAGS -static"
     fi
 else
-    if printf '#include <features.h>\n' | $CC -dM -E -x c - 2>/dev/null | grep -q '__UCLIBC_USE_TIME64__'; then
-        CC_PLATFORM=v4-time64
-    else
-        CC_PLATFORM=v4
-    fi
-    if [ "$CC_PLATFORM" != "$PLATFORM" ]; then
-        echo "[!] $(command -v $CC || echo $CC) builds for $CC_PLATFORM, not PLATFORM=$PLATFORM (set TOOLCHAIN_BIN)" >&2
+    if ! printf '#include <features.h>\n' | $CC -dM -E -x c - 2>/dev/null | grep -q '__UCLIBC_USE_TIME64__'; then
+        echo "[!] $(command -v $CC || echo $CC) has no 64-bit time_t, not PLATFORM=$PLATFORM (set TOOLCHAIN_BIN)" >&2
         exit 1
     fi
 fi
-if [ "$PLATFORM" = v4 ]; then
-    OUT="$PLUGINS_ROOT"
-    SUFFIX=""
-else
+if [ "$IS_LINUX" = 1 ]; then
     OUT="$PLUGINS_ROOT/build/$PLATFORM"
-    SUFFIX="-$PLATFORM"
+else
+    OUT="$PLUGINS_ROOT"
 fi
 BEARSSL_DIR="${BEARSSL_DIR:-$REPO_ROOT/build/tmp/bearssl}"
 if [ ! -d "$BEARSSL_DIR/src" ]; then
@@ -270,7 +259,7 @@ can_build_matter() {
     [ -z "${CI:-}" ] || return 0
     command -v cargo >/dev/null 2>&1 || return 1
     case "$PLATFORM" in
-        v4|v4-time64) [ -n "${MATTER_TOOLCHAIN_BIN:-}" ] ;;
+        v4-time64) [ -n "${MATTER_TOOLCHAIN_BIN:-}" ] ;;
         *) command -v rustup >/dev/null 2>&1 ;;
     esac
 }
@@ -329,27 +318,29 @@ mkdir -p "$PLUGINS_ROOT/dist"
 for p in openwebif roku-ecp ps5-wake switch2-wake wol sony-bravia sony-audio sony-theatre-quad onkyo-eiscp yamaha-musiccast denon-avr fire-tv android-adb samsung-tv samsung-soundbar lg-webos ps5-remote ps5-ava android-tv apple-tv sonos-upnp sky-q wiim eversolo weather music-assistant roon lyrion mantelmount-udp xbox $ONLY_SOME; do
     wants "$p" || continue
     echo "[*] Packaging $p..."
-    if [ "$PLATFORM" != v4 ]; then
-        # the manifest names the platform: the Hub refuses a plugin of another platform.
-        # On linux-* BearSSL is statically linked, so drop requires_libs.
+    # The manifest names the platform: the Hub refuses a plugin of another platform, or of none.
+    if [ "$IS_LINUX" = 1 ]; then
+        # BearSSL is statically linked, so drop requires_libs
         python3 -c '
 import json, sys
 m = json.load(open(sys.argv[1], encoding="utf-8-sig"))
 m["platform"] = sys.argv[3]
 m.pop("platforms", None)  # which platforms it is built for: of no use to the Hub
-if sys.argv[4] == "1":
-    m.pop("requires_libs", None)
+m.pop("requires_libs", None)
 open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(json.dumps(m, indent=2, ensure_ascii=False) + "\n")
-' "$PLUGINS_ROOT/$p/manifest.json" "$OUT/$p/manifest.json" "$PLATFORM" "$IS_LINUX"
+' "$PLUGINS_ROOT/$p/manifest.json" "$OUT/$p/manifest.json" "$PLATFORM"
+    elif ! python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1], encoding="utf-8-sig")).get("platform") != "v4-time64")' "$PLUGINS_ROOT/$p/manifest.json"; then
+        echo "[!] $p/manifest.json needs \"platform\": \"v4-time64\"" >&2
+        exit 1
     fi
     tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
-        -cf - -C "$OUT/${p}" manifest.json bin/ | gzip -n -9 > "$PLUGINS_ROOT/dist/${p}-plugin${SUFFIX}.tar.gz"
-    echo "[+] Created dist/${p}-plugin${SUFFIX}.tar.gz ($(ls -lh "$PLUGINS_ROOT/dist/${p}-plugin${SUFFIX}.tar.gz" | awk '{print $5}'))"
+        -cf - -C "$OUT/${p}" manifest.json bin/ | gzip -n -9 > "$PLUGINS_ROOT/dist/${p}-plugin-$PLATFORM.tar.gz"
+    echo "[+] Created dist/${p}-plugin-$PLATFORM.tar.gz ($(ls -lh "$PLUGINS_ROOT/dist/${p}-plugin-$PLATFORM.tar.gz" | awk '{print $5}'))"
 done
 
 # 7b. Data-only plugins, every manifest with "platform": "any": manifest.json alone, no binary.
-# One archive serves both platforms, so only the v4 build makes it.
-if [ "$PLATFORM" = v4 ]; then
+# One archive serves every platform, so only the Hub build makes it.
+if [ "$IS_LINUX" = 0 ]; then
     DATA_ONLY=$(python3 -c 'import glob, json, os, sys
 for m in sorted(glob.glob(os.path.join(sys.argv[1], "*", "manifest.json"))):
     if json.load(open(m, encoding="utf-8-sig")).get("platform") == "any": print(os.path.basename(os.path.dirname(m)))' "$PLUGINS_ROOT")
@@ -365,9 +356,9 @@ for m in sorted(glob.glob(os.path.join(sys.argv[1], "*", "manifest.json"))):
 fi
 
 # 8. repository.json from the manifests, with the SHA-256 of each archive just built (for local
-# testing: the release workflow rewrites it from the published release assets). The v4 build
-# writes it: v4-time64 archives in dist/ become release blocks of their entries. It needs every archive.
-if [ "$PLATFORM" = v4 ] && [ "$PLUGINS" = all ]; then
+# testing: the release workflow rewrites it from the published release assets). The Hub build
+# writes it, also with the linux-* archives that are in dist/. It needs every archive.
+if [ "$IS_LINUX" = 0 ] && [ "$PLUGINS" = all ]; then
     python3 "$PLUGINS_ROOT/scripts/gen_repository.py" "$PLUGINS_ROOT" "$PLUGINS_ROOT/dist"
 fi
 echo "=== Plugins compiled and packaged successfully: ${PLUGINS:-none} ==="

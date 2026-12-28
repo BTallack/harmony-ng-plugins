@@ -2,6 +2,7 @@
   "id": "weather",
   "name": "Weather",
   "version": "1.0.0",
+  "platform": "v4-time64",
   "min_harmony_version": "4.1.0",
   "author": "guyp2k",
   "description": "The weather of a town from Open-Meteo (free, no account), for the Weather app on the touchscreen remotes: now, the next 6 hours and the next 5 days. The Hub sends the town's rounded position to open-meteo.com four times an hour.",

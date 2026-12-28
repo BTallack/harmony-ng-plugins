@@ -2,6 +2,7 @@
   "id": "samsung-tv",
   "name": "Samsung Smart TV (Tizen)",
   "version": "1.6.0",
+  "platform": "v4-time64",
   "author": "Harmony-NG Community",
   "description": "Control Samsung Smart TVs (Tizen, 2016 and later) over the local network: every remote key with holds, apps, text, volume, power state, Wake-on-LAN for PowerOn, and with IP Control direct inputs, picture, sound and speaker.",
   "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/samsung-tv",

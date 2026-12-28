@@ -26,7 +26,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 REPO = os.environ['GITHUB_REPOSITORY']
-EXTRA_PLATFORMS = ('v4-time64', 'linux-arm64', 'linux-armhf', 'linux-x86_64')
+PLATFORMS = ('v4-time64', 'linux-arm64', 'linux-armhf', 'linux-x86_64')
 # seconds before the next try, for GitHub's 5xx answers
 WAITS = [float(s) for s in os.environ.get('PUBLISH_WAITS', '5 15 45').split()]
 
@@ -38,13 +38,11 @@ def sha256(path):
 
 def archives_of(manifest):
     """The archive names of a plugin: of its manifest "platforms", or of every one. A data-only plugin
-    ("platform": "any") has one archive for every Hub, the v4 build's."""
-    if manifest.get('platform') == 'any':
-        platforms = ['v4']
-    else:
-        platforms = manifest.get('platforms', ['v4', *EXTRA_PLATFORMS])
+    ("platform": "any") has one archive for every Hub."""
     pid = manifest['id']
-    return [f'{pid}-plugin.tar.gz' if p == 'v4' else f'{pid}-plugin-{p}.tar.gz' for p in platforms]
+    if manifest.get('platform') == 'any':
+        return [f'{pid}-plugin.tar.gz']
+    return [f'{pid}-plugin-{p}.tar.gz' for p in manifest.get('platforms', PLATFORMS)]
 
 
 def list_releases():

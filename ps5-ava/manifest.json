@@ -2,6 +2,7 @@
   "id": "ps5-ava",
   "name": "PlayStation 5 (AVA1 / ps5upload)",
   "version": "1.0.0",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "author": "Harmony-NG Community",
   "description": "Control a jailbroken PlayStation 5 running ps5upload over AVA1 (TCP 9120): launch PPSA titles or app names, kill/suspend/resume apps, browser, toast notifications, and Standby/Shutdown/Reboot with Noise XX + 6-digit CPace pairing.",

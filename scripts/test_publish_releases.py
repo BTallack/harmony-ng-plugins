@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'publish_releases.py')
-ALL = ['-plugin', '-plugin-v4-time64', '-plugin-linux-arm64', '-plugin-linux-armhf', '-plugin-linux-x86_64']
+ALL = ['-plugin-v4-time64', '-plugin-linux-arm64', '-plugin-linux-armhf', '-plugin-linux-x86_64']
 # keeps its releases in state.json: {tag: {archive: text}}; "fail" lists what the next calls do (curl
 # runs several times at once: it writes only its line in calls, and "fail" holds for each of them)
 FAKE = r'''#!/usr/bin/env python3
@@ -57,7 +57,7 @@ def run(manifests, releases=None, fail=None, build='new', unbuilt=()):
             os.makedirs(f'{d}/{m["id"]}')
             with open(f'{d}/{m["id"]}/manifest.json', 'w') as f:
                 json.dump(m, f)
-            for a in [] if m['id'] in unbuilt else ALL:
+            for a in [] if m['id'] in unbuilt else [*ALL, '-plugin']:
                 with open(f'{d}/dist/{m["id"]}{a}.tar.gz', 'w') as f:
                     f.write(f'{build} {m["id"]}{a}')
         with open(f'{d}/state.json', 'w') as f:
@@ -99,13 +99,13 @@ ok('the archives of both for repository.json', got == {**files('a', 'new'), **fi
 old = {'a-v1.0.0': files('a', 'old')}
 r, rel, got, calls = run([A], old)
 ok('a released version stays: its own archives, not the ones of this build',
-   r.returncode == 0 and rel == old and got == files('a', 'old') and count(calls, 'curl') == 5, r)
+   r.returncode == 0 and rel == old and got == files('a', 'old') and count(calls, 'curl') == 4, r)
 r, rel, got, calls = run([A], {'a-v1.0.0': files('a', 'old', ALL[:2])})
 want = {**files('a', 'old', ALL[:2]), **files('a', 'new', ALL[2:])}
 ok('missing platforms are added, the others stay', r.returncode == 0 and rel['a-v1.0.0'] == want == got, r)
 r, rel, got, calls = run([{**A, 'platform': 'any'}, {**B, 'platforms': ['linux-arm64', 'linux-armhf']}])
-ok('only the archives of its platforms', rel == {'a-v1.0.0': files('a', 'new', ALL[:1]),
-                                                 'b-v2.0.0': files('b', 'new', ALL[2:4])}, r)
+ok('only the archives of its platforms', rel == {'a-v1.0.0': files('a', 'new', ['-plugin']),
+                                                 'b-v2.0.0': files('b', 'new', ALL[1:3])}, r)
 
 r, rel, got, calls = run([A, B], {**old, 'b-v1.0.0': {}}, unbuilt=('a',))
 ok('a plugin this run did not build: its published archives', r.returncode == 0 and got == {**files('a', 'old'), **files('b', 'new')}, r)

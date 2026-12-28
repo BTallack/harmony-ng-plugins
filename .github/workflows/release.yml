@@ -2,7 +2,7 @@ name: Release Plugins
 
 # The last job of a CI run on main (ci.yml calls it when everything passed): for each plugin whose
 # manifest version has no release yet, publishes a GitHub release <id>-v<version> with
-# <id>-plugin.tar.gz (v4 Hubs), <id>-plugin-v4-time64.tar.gz (v4-time64 Hubs), and
+# <id>-plugin-v4-time64.tar.gz (Hubs) and
 # <id>-plugin-linux-{arm64,armhf,x86_64}.tar.gz (harmony-ng-linux), the archives that run built and
 # tested; an existing release without any of the extra platform archives gets them added. A manifest
 # "platforms" list limits a plugin to those (hdmi-cec: the linux-* archives only):

@@ -2,6 +2,7 @@
   "id": "lyrion",
   "name": "Lyrion Music Server",
   "version": "0.1.0",
+  "platform": "v4-time64",
   "min_harmony_version": "4.0.0",
   "author": "guyp2k",
   "description": "Control a player of Lyrion Music Server (LMS, Squeezebox): play, pause, stop, skip, seek, shuffle and repeat. Reports what it plays to the Hub: state, title, artist, album and time.",
